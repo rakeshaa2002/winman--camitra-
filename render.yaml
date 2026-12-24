@@ -6,7 +6,7 @@ services:
     region: singapore          # the nearest to India
     plan: free                 # sleeps after 15 minutes without visitors; 0.5c-512mb ($7 a month) stays awake
     healthCheckPath: /healthz
-    autoDeployTrigger: commit
+    autoDeployTrigger: checksPass   # a push goes live only after GitHub's checks (.github/workflows/check.yml) have passed
     envVars:
       - key: DATABASE_URL
         fromDatabase:

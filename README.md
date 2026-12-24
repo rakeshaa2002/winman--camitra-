@@ -123,7 +123,12 @@ One web service (Django serves the API and the built page) and one PostgreSQL 17
 3. Other users: `/admin/` -> Users -> Add. After saving, choose the firm and the role (preparer, reviewer, partner). A return is
    approved by somebody other than its preparer, so a firm needs at least two users. Rename the firm under `/admin/` -> Firms.
 
-Do not make the service by hand (New -> Web Service): that way it has no database and no settings, and cannot start.
+Do not make the service by hand (New -> Web Service): that way it has no database and no settings, and cannot start
+(`DATABASE_URL` missing in its log).
+
+**From a push to the live site.** Every push to `main` runs `.github/workflows/check.yml` on GitHub: all tests against PostgreSQL 17, the
+types of the page, and the Docker image built, started and used with the limits of the free plan. Render waits for these checks
+(`autoDeployTrigger: checksPass`) and deploys only when all of them have passed; with a failed check the site stays on the version before.
 
 What to know:
 
