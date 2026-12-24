@@ -1,0 +1,311 @@
+// A table that is typed into: one row is open at a time, the rest is text, so that a return with many invoices stays quick.
+// A change in a row is saved when the field is left; a new row with Enter. What can be typed, the tax and every check come
+// from the server.
+import { memo, useEffect, useRef, useState } from "react";
+import { dmy, inr, parseTyped } from "../format";
+import type { Block, Column, GridRow, Known, ListEntry, Value, Values } from "../gstApi";
+import Combo from "./Combo";
+import { LONG, nearRows, useNear } from "./useNear";
+
+const NUMBERS = new Set(["amount", "quantity", "number"]);
+const WIDTH: Record<string, number> = { text: 112, gstin: 152, date: 122, amount: 106, quantity: 84, number: 84, rate: 74, state: 160, yesno: 84, item: 176, customer: 184, supplier: 184, choice: 168, span: 118, unit: 150, period: 128 };
+const widthOf = (c: Column) => (c.name === "igst_same_state" ? 196 : WIDTH[c.kind ?? "text"] ?? 110); // that one has a long name
+const LIST: Record<string, string> = { state: "states", unit: "units", rate: "rates", span: "spans", item: "items", customer: "customers", supplier: "suppliers", period: "periods" };
+const PICK = 28; // the column of the tick boxes
+/** A row can be ticked for deleting several at once: at its first rate, if it can be deleted at all. */
+const pickable = (r: GridRow) => r.row_id !== null && r.can_delete && r.line_no <= 1;
+type Lists = Record<string, ListEntry[]>;
+/** The name of a row on the screen. Rows that are always there go by their place: they get a number only when first saved. */
+export const rowKey = (block: Block, r: GridRow) => (r.row_id === null || block.rows.some((x) => x.row_id === null) || r.values.supply_kind !== undefined && !block.can_add ? `n${block.rows.indexOf(r)}` : `${r.row_id}:${r.line_no}`);
+type Draft = Record<string, string>;
+
+const isTax = (c: Column) => !!c.of_line && ["igst", "cgst", "sgst"].includes(c.name);
+const plain = (v: string) => (v.includes(".") ? v.replace(/\.?0+$/, "") : v);
+const named = (list: ListEntry[] | undefined, v: Value) => list?.find((x) => String(x.value) === String(v))?.label ?? String(v ?? "");
+
+function shownText(c: Column, v: Value, lists: Lists): string {
+  if (v === null || v === undefined || v === "") return "";
+  switch (c.kind) {
+    case "amount": return inr(String(v), { paise: /[1-9]/.test(String(v).split(".")[1] ?? "") });
+    case "quantity": return Number(v) ? plain(String(v)) : "";
+    case "rate": return `${plain(String(v))}%`;
+    case "date": return dmy(String(v));
+    case "yesno": return v ? "Yes" : "No";
+    case "choice": return c.options?.find((o) => o.value === v)?.label ?? String(v);
+    case "state": case "unit": case "span": case "item": case "period": return named(lists[LIST[c.kind]], v);
+    default: return String(v);
+  }
+}
+
+/** The value as the field holds it while it is typed. */
+function asDraft(c: Column, v: Value, lists: Lists): string {
+  if (v === null || v === undefined) return "";
+  if (c.kind === "yesno") return v ? "yes" : "no";
+  if (c.kind === "rate") return plain(String(v));
+  if (c.kind === "item") return v === "" ? "" : named(lists.items, v);
+  if (NUMBERS.has(c.kind ?? "")) return Number(v) ? plain(String(v)) : "";
+  return String(v);
+}
+const forServer = (c: Column, t: string): Value => (NUMBERS.has(c.kind ?? "") ? parseTyped(t) ?? "" : c.kind === "yesno" ? t === "yes" : t.trim());
+
+export interface AskMaster { kind: "customers" | "suppliers" | "items"; typed: string; done: (e: ListEntry) => void }
+
+export default function GstGrid({ block, lists, busy, onSave, onRemove, onRemoveMany, onKeep, onKnown, onMaster, onDirty, error }: {
+  block: Block; lists: Lists; busy: boolean; error: { row: string; text: string } | null;
+  /** several rows, with one confirmation */ onRemoveMany: (rows: GridRow[]) => void;
+  /** row null: a new one. Tells whether it was taken. */
+  onSave: (row: GridRow | null, values: Values) => Promise<boolean>;
+  onRemove: (row: GridRow) => void; onKeep: (row: GridRow) => void; onKnown: (docNo: string) => Promise<Known>; onMaster: (ask: AskMaster) => void; onDirty: (dirty: boolean) => void;
+}) {
+  const [open, setOpen] = useState<{ key: string; field?: string } | null>(null);
+  const table = useRef<HTMLTableElement>(null);
+  const [fresh, setFresh] = useState(0);
+  const go = (i: number, field: string) => {
+    if (i >= 0 && i < block.rows.length) setOpen({ key: rowKey(block, block.rows[i]), field });
+    else if (i >= block.rows.length) table.current?.querySelector<HTMLElement>("tr.new-row input:not([disabled]), tr.new-row select:not([disabled])")?.focus();
+  };
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [menu, setMenu] = useState<{ x: number; y: number; row: GridRow } | null>(null);
+  const can = block.rows.filter(pickable);
+  const chosen = can.filter((r) => picked.has(r.row_id!));
+  useEffect(() => { if (picked.size && chosen.length !== picked.size) setPicked(new Set(chosen.map((r) => r.row_id!))); }, [block.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!menu) return; const away = () => setMenu(null); window.addEventListener("mousedown", away); window.addEventListener("keydown", away); return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", away); }; }, [menu]);
+  const flip = (r: GridRow) => setPicked((s) => { const n = new Set(s); if (!n.delete(r.row_id!)) n.add(r.row_id!); return n; });
+  const onMenu = (e: React.MouseEvent, r: GridRow) => { if (!r.can_delete || r.row_id === null) return; e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, row: r }); };
+  const marks = block.rows.some((r) => r.action || r.amendment || r.amended_in), last = marks ? 104 : 40;
+  const near = useNear(table, block.rows.length);
+  const long = block.rows.length > LONG;
+  const opened = long && open ? block.rows.findIndex((r) => rowKey(block, r) === open.key) : -1; // stays, wherever one scrolls: something may be typed in it
+  const drawn = (i: number) => !long || (i >= near.from && i < near.to) || i === opened;
+  const width = block.columns.reduce((n, c) => n + widthOf(c), last + PICK);
+  const span = block.columns.length + 2;
+  return (
+    <div className={`grid-scroll${long ? " long" : ""}`}>
+      {chosen.length > 0 && <div className="row selection" role="status"><b>{chosen.length} row{chosen.length === 1 ? "" : "s"} selected</b><button className="btn sm danger" disabled={busy} onClick={() => onRemoveMany(chosen)}>Delete selected</button><button className="btn sm" onClick={() => setPicked(new Set())}>Clear</button>
+        <span className="muted small">One confirmation for all of them. What the portal has is only marked.</span></div>}
+      <table className="grid-table" ref={table} style={{ minWidth: width }} aria-rowcount={long ? block.rows.length + 1 : undefined}>
+        <colgroup><col style={{ width: PICK }} />{block.columns.map((c) => <col key={c.name} style={{ width: widthOf(c) }} />)}<col style={{ width: last }} /></colgroup>
+        <thead><tr><th className="pick">{can.length > 1 && <input type="checkbox" aria-label="Select all rows" checked={chosen.length === can.length} onChange={() => setPicked(chosen.length === can.length ? new Set() : new Set(can.map((r) => r.row_id!)))} />}</th>
+          {block.columns.map((c) => <th key={c.name} className={NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""} title={c.hint || undefined}>{c.label}{c.hint && <span className="hint-mark" aria-hidden>?</span>}</th>)}<th>{marks ? "Action" : ""}</th></tr></thead>
+        <tbody>
+          {nearRows(block.rows.length, drawn).map((n) => {
+            if ("skip" in n) return <tr key={`skipped${n.at}`} className="skipped" aria-hidden style={{ height: n.skip * near.height }}><td colSpan={span} /></tr>;
+            const i = n.row, r = block.rows[i];
+            const key = rowKey(block, r);
+            return open?.key === key
+              ? <OpenRow key={key} row={r} columns={block.columns} lists={lists} field={open.field} onSave={(v) => onSave(r, v)} onGo={(d, f) => go(i + d, f)} onLeave={() => setOpen((o) => (o?.key === key ? null : o))} onMaster={onMaster}
+                         onRemove={() => onRemove(r)} onKeep={() => onKeep(r)} error={error?.row === key ? error.text : r.error && `The portal did not take it: ${r.error}`} span={span} picked={picked.has(r.row_id ?? -1)} onPick={() => flip(r)} onMenu={(e) => onMenu(e, r)} />
+              : <TextRow key={key} row={r} columns={block.columns} lists={lists} onOpen={(field) => setOpen({ key, field })} onRemove={() => onRemove(r)} onKeep={() => onKeep(r)} error={error?.row === key ? error.text : r.error && `The portal did not take it: ${r.error}`}
+                         picked={picked.has(r.row_id ?? -1)} onPick={() => flip(r)} onMenu={(e) => onMenu(e, r)} />;
+          })}
+          {block.can_add && <NewRow key={`new${fresh}`} again={fresh > 0} block={block} lists={lists} busy={busy} error={error?.row === "new" ? error.text : ""} onKnown={onKnown} onMaster={onMaster} onDirty={onDirty}
+                                    onUp={(f) => go(block.rows.length - 1, f)} onSave={async (v) => { if (await onSave(null, v)) setFresh((n) => n + 1); }} />}
+          {!block.rows.length && !block.can_add && <tr><td colSpan={span} className="muted">Nothing entered.</td></tr>}
+        </tbody>
+        {block.total && <tfoot><tr><td className="pick" />{block.columns.map((c, i) => <td key={c.name} className="num">{i === 0 ? <span className="txt-left">Total</span> : c.name in block.total! ? shownText({ ...c }, block.total![c.name], lists) || "0" : ""}</td>)}<td /></tr></tfoot>}
+      </table>
+      {menu && <div className="ctx-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+        {chosen.length > 1 && picked.has(menu.row.row_id!)
+          ? <button role="menuitem" onClick={() => { setMenu(null); onRemoveMany(chosen); }}>Delete the {chosen.length} selected rows</button>
+          : <button role="menuitem" onClick={() => { setMenu(null); onRemove(menu.row); }}>Delete{menu.row.on_portal ? " (the portal has it: it is marked)" : ""}</button>}
+      </div>}
+    </div>
+  );
+}
+
+/** The tick box of a row, for deleting several at once. */
+function Pick({ row, picked, onPick }: { row: GridRow; picked: boolean; onPick: () => void }) {
+  return <td className="pick" onMouseDown={(e) => e.stopPropagation()}>{pickable(row) && <input type="checkbox" aria-label="Select this row" checked={picked} onChange={onPick} />}</td>;
+}
+
+const shade = (r: GridRow) => (r.shade === "yellow" ? "sent" : "") + (r.state === "DELETE_REQUESTED" ? " going" : "");
+
+function Buttons({ row, onRemove, onKeep }: { row: GridRow; onRemove: () => void; onKeep: () => void }) {
+  const first = row.line_no <= 1;
+  const mark = row.action ? <span className="badge err" title="The next upload tells the portal to delete it. It stays here until the portal has">{row.action}</span>
+    : first && row.amendment ? <span className="badge indigo" title="An amendment: every rate of what was filed is restated">Amends</span>
+    : first && row.amended_in ? <span className="badge" title={row.amended_in}>Amended</span> : null;
+  if (row.can_keep) return <>{mark}<button className="del" title="It is to be deleted on the portal. Keep it after all" onClick={(e) => { e.stopPropagation(); onKeep(); }}>↺</button></>;
+  return <>{mark}{row.can_delete ? <button className="del" title="Delete this row" aria-label="Delete this row" onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); onRemove(); }}>✕</button> : null}</>;
+}
+
+const TextRow = memo(function TextRow({ row, columns, lists, onOpen, onRemove, onKeep, error, picked, onPick, onMenu }: {
+  row: GridRow; columns: Column[]; lists: Lists; onOpen: (field?: string) => void; onRemove: () => void; onKeep: () => void; error: string; picked: boolean; onPick: () => void; onMenu: (e: React.MouseEvent) => void;
+}) {
+  const can = row.editable.length > 0;
+  return <>
+    <tr className={`text-row ${shade(row)}${picked ? " picked" : ""}`} tabIndex={can ? 0 : -1} title={row.state_label} onContextMenu={onMenu} onFocus={(e) => { if (can && e.target === e.currentTarget) onOpen(); }}>
+      <Pick row={row} picked={picked} onPick={onPick} />
+      {columns.map((c) => {
+        const repeated = row.line_no > 1 && !c.of_line;
+        return <td key={c.name} data-col={c.name} className={`${NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""}${repeated ? " repeated" : ""}`} onMouseDown={(e) => { if (can) { e.preventDefault(); onOpen(c.name); } }}><span className="cell-text">{shownText(c, row.values[c.name], lists)}</span></td>;
+      })}
+      <td className="act"><Buttons row={row} onRemove={onRemove} onKeep={onKeep} /></td>
+    </tr>
+    {error && <tr className="row-error"><td colSpan={columns.length + 2} role="alert">{error}</td></tr>}
+  </>;
+}, (a, b) => a.row === b.row && a.columns === b.columns && a.lists === b.lists && a.error === b.error && a.picked === b.picked);
+
+function Field({ column: c, text, lists, disabled, placeholder, onText, onPick, onLeave, onMaster, autoFocus }: {
+  column: Column; text: string; lists: Lists; disabled?: boolean; placeholder?: string; autoFocus?: boolean; onText: (t: string) => void; onPick: (values: Draft & { item_id?: string }) => void; onLeave: () => void; onMaster: (ask: AskMaster) => void;
+}) {
+  const kind = c.kind ?? "text";
+  const common = { name: c.name, "aria-label": c.label, disabled, autoFocus, title: c.hint || undefined };
+  if (disabled) return <input {...common} className={NUMBERS.has(kind) ? "num" : ""} value={text} readOnly />;
+  if (kind === "customer" || kind === "supplier" || kind === "item") {
+    const master = LIST[kind] as AskMaster["kind"];
+    const pick = (e: ListEntry) => onPick(kind === "item" ? { item_label: e.label, item_id: String(e.value), ...(e.rate !== undefined ? { gst_rate: e.rate } : {}) } : { [c.name]: e.label, counterparty_gstin: String(e.value), place_of_supply: e.state ?? "" });
+    return <Combo name={c.name} label={c.label} text={text} entries={lists[master] ?? []} autoFocus={autoFocus} placeholder={placeholder} onText={onText} onPick={pick} onLeave={onLeave}
+                  onAdd={(typed) => onMaster({ kind: master, typed, done: pick })} addLabel={`+ Add ${kind === "item" ? "goods or a service" : `a ${kind}`} to the master…`} />;
+  }
+  if (kind === "date") return <input {...common} type="date" value={text} onChange={(e) => onText(e.target.value)} onBlur={onLeave} />;
+  const choices = kind === "yesno" ? [{ value: "no", label: "No" }, { value: "yes", label: "Yes" }] : kind === "choice" ? c.options : kind in LIST ? lists[LIST[kind]] : undefined;
+  if (choices) return (
+    <select {...common} value={text} onChange={(e) => onPick({ [c.name]: e.target.value })}>
+      {!choices.some((o) => String(o.value) === text) && <option value={text}>{text}</option>}
+      {choices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+  return <input {...common} className={NUMBERS.has(kind) ? "num" : ""} value={text} placeholder={placeholder} inputMode={NUMBERS.has(kind) ? "decimal" : undefined} style={kind === "gstin" || c.name.endsWith("_no") ? { textTransform: "uppercase" } : undefined}
+                maxLength={kind === "gstin" ? 15 : undefined} onChange={(e) => onText(e.target.value)} onBlur={onLeave} />;
+}
+
+function OpenRow({ row, columns, lists, field, span, error, onSave, onGo, onLeave, onMaster, onRemove, onKeep, picked, onPick, onMenu }: {
+  row: GridRow; columns: Column[]; lists: Lists; field?: string; span: number; error: string; onSave: (v: Values) => Promise<boolean>; onGo: (by: number, field: string) => void; onLeave: () => void; onMaster: (ask: AskMaster) => void;
+  onRemove: () => void; onKeep: () => void; picked: boolean; onPick: () => void; onMenu: (e: React.MouseEvent) => void;
+}) {
+  const tr = useRef<HTMLTableRowElement>(null);
+  const [draft, setDraft] = useState<Draft>({});
+  const sent = useRef<Draft>({}); // what is on its way or saved already: leaving the field again sends nothing twice
+  const editable = (c: Column) => row.editable.includes(c.name);
+  const text = (c: Column) => draft[c.name] ?? asDraft(c, row.values[c.name], lists);
+  useEffect(() => {
+    const cells = [...(tr.current?.querySelectorAll<HTMLInputElement>("td:not(.pick) input:not([disabled]), td:not(.pick) select:not([disabled])") ?? [])];
+    // a further rate of an invoice has no number of its own: then to a plain field, because the arrows of a list belong to the list
+    const el = cells.find((x) => x.name === field) ?? cells.find((x) => x.tagName === "INPUT" && x.type !== "date" && x.getAttribute("role") !== "combobox") ?? cells[0];
+    el?.focus();
+    if (el?.tagName === "INPUT" && el.type !== "date") el.select();
+  }, []);
+
+  const save = async (values: Draft, more: Values = {}): Promise<boolean> => {
+    const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => {
+      const c = columns.find((x) => x.name === k);
+      return c && editable(c) && v !== (sent.current[k] ?? asDraft(c, row.values[k], lists));
+    }));
+    if (!Object.keys(changed).length && !Object.keys(more).length) { setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !(k in values)))); return true; }
+    sent.current = { ...sent.current, ...changed };
+    const ok = await onSave({ ...Object.fromEntries(Object.entries(changed).filter(([k]) => k !== "item_id").map(([k, v]) => [k, forServer(columns.find((c) => c.name === k)!, v)])), ...more });
+    sent.current = {};
+    if (ok) setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => !(k in changed) || v !== changed[k])));
+    return ok;
+  };
+  const leave = async (c?: Column): Promise<boolean> => {
+    if (!c || !(c.name in draft)) return true;
+    if (c.kind === "item") { // only what is in the master counts
+      const emptied = !draft[c.name].trim();
+      setDraft(({ [c.name]: _, ...rest }) => rest);
+      return emptied && row.values[c.name] ? save({}, { item_id: "" }) : true;
+    }
+    return save({ [c.name]: draft[c.name] });
+  };
+  // another row was clicked: the field goes away without being left, and what was typed in it must not
+  const left = useRef(leave);
+  left.current = leave;
+  const at = useRef<string>("");
+  useEffect(() => () => { left.current(columns.find((c) => c.name === at.current)); }, []);
+  const pick = (values: Draft) => {
+    const { item_id, item_label, ...rest } = values;
+    const here = Object.fromEntries(Object.entries(rest).filter(([k]) => columns.some((c) => c.name === k && editable(c))));
+    setDraft((d) => ({ ...d, ...here, ...(item_label !== undefined ? { item_id: item_label } : {}) }));
+    if (item_id !== undefined) save({}, { item_id, ...(here.gst_rate !== undefined ? { gst_rate: here.gst_rate } : {}) }).then(() => setDraft(({ gst_rate: _, ...d }) => Object.fromEntries(Object.entries(d).filter(([k]) => columns.find((c) => c.name === k)?.kind !== "item")))); else save(here);
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    const el = e.target as HTMLInputElement;
+    const go = (by: number) => { e.preventDefault(); if (!e.repeat || e.key !== "Enter") leave(columns.find((c) => c.name === el.name)).then((ok) => ok && onGo(by, el.name)); };
+    if (e.key === "Enter" || (e.key === "ArrowDown" && el.tagName !== "SELECT" && el.type !== "date")) go(1);
+    else if (e.key === "ArrowUp" && el.tagName !== "SELECT" && el.type !== "date") go(-1);
+    else if (e.key === "Escape" && el.name in draft) { e.preventDefault(); e.stopPropagation(); setDraft(({ [el.name]: _, ...rest }) => rest); }
+    else if (e.key === "Delete" && e.ctrlKey && row.can_delete) { e.preventDefault(); onRemove(); }
+  };
+  return <>
+    <tr ref={tr} className={`open ${shade(row)}${picked ? " picked" : ""}`} title={row.state_label} onKeyDown={onKey} onContextMenu={onMenu} onFocus={(e) => { at.current = (e.target as HTMLElement).getAttribute("name") ?? ""; }} onBlur={(e) => { if (e.relatedTarget && !tr.current?.contains(e.relatedTarget as Node)) onLeave(); }}>
+      <Pick row={row} picked={picked} onPick={onPick} />
+      {columns.map((c) => <td key={c.name} data-col={c.name} className={NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""}>
+        {editable(c) ? <Field column={c} text={text(c)} lists={lists} onText={(t) => setDraft((d) => ({ ...d, [c.name]: t }))} onPick={pick} onLeave={() => leave(c)} onMaster={onMaster} /> : <span className="cell-text fixed">{shownText(c, row.values[c.name], lists)}</span>}
+      </td>)}
+      <td className="act"><Buttons row={row} onRemove={onRemove} onKeep={onKeep} /></td>
+    </tr>
+    {error && <tr className="row-error"><td colSpan={span} role="alert">{error}</td></tr>}
+  </>;
+}
+
+function NewRow({ block, lists, busy, again, error, onSave, onKnown, onMaster, onDirty, onUp }: {
+  block: Block; lists: Lists; busy: boolean; again: boolean; error: string; onSave: (v: Values) => void; onKnown: (docNo: string) => Promise<Known>; onMaster: (ask: AskMaster) => void; onDirty: (d: boolean) => void; onUp: (field: string) => void;
+}) {
+  const start = Object.fromEntries(Object.entries(block.start).map(([k, v]) => [k, String(v ?? "")]));
+  const [draft, setDraft] = useState<Draft>(start);
+  const [item, setItem] = useState("");
+  const [known, setKnown] = useState<{ no: string; rates: string[] } | null>(null); // the invoice is there: one more rate of it
+  const asked = useRef("");
+  const dirty = Object.entries(draft).some(([k, v]) => v !== (start[k] ?? ""));
+  useEffect(() => { onDirty(dirty); return () => onDirty(false); }, [dirty]);
+  const first = block.columns.find((c) => !c.read_only && !isTax(c))?.name;
+
+  const lookUp = async () => {
+    const no = (draft.doc_no ?? "").trim().toUpperCase();
+    if (!block.invoices || no === asked.current) return;
+    asked.current = no;
+    if (known) { setKnown(null); setDraft((d) => ({ ...start, doc_no: d.doc_no, ...Object.fromEntries(block.columns.filter((c) => c.of_line && c.name in d).map((c) => [c.name, d[c.name]])) })); }
+    if (!no) return;
+    const found = await onKnown(no);
+    if (found.found && asked.current === no) {
+      setKnown({ no, rates: found.rates ?? [] });
+      setDraft((d) => ({ ...d, ...Object.fromEntries(block.columns.filter((c) => c.name in found.values!).map((c) => [c.name, asDraft(c, found.values![c.name], lists)])) }));
+    }
+  };
+  const leave = (c: Column) => {
+    if (c.name === "doc_no") lookUp();
+    if (c.kind === "item" && !item) setDraft(({ [c.name]: _, ...rest }) => rest);
+    if (c.kind === "customer" || c.kind === "supplier") {
+      const typed = (draft[c.name] ?? "").trim().toLowerCase(), same = (lists[LIST[c.kind]] ?? []).filter((x) => x.label.toLowerCase() === typed);
+      if (typed && same.length === 1 && !draft.counterparty_gstin) pick({ [c.name]: same[0].label, counterparty_gstin: String(same[0].value), place_of_supply: same[0].state ?? "" });
+    }
+    if (c.kind === "gstin" && c.name === "counterparty_gstin") { // from the master, or at least the state it begins with
+      const no = (draft[c.name] ?? "").trim().toUpperCase();
+      const party = (lists.customers ?? lists.suppliers)?.find((x) => x.value === no);
+      setDraft((d) => ({ ...d, ...(party && !d.counterparty_name ? { counterparty_name: party.label } : {}), ...(!d.place_of_supply && no.length > 1 ? { place_of_supply: no.slice(0, 2) } : {}) }));
+    }
+  };
+  const pick = ({ item_id, item_label, ...values }: Draft) => {
+    if (item_id !== undefined) setItem(item_id);
+    setDraft((d) => ({ ...d, ...Object.fromEntries(Object.entries(values).filter(([k]) => block.columns.some((c) => c.name === k))), ...(item_label !== undefined ? { item_id: item_label } : {}) }));
+  };
+  const send = () => {
+    if (busy || !dirty) return;
+    const mine = block.columns.filter((c) => !c.read_only && !isTax(c) && (draft[c.name] ?? "") !== "" && (!known || c.of_line || c.name === "doc_no" || c.name === "counterparty_gstin"));
+    onSave({ ...Object.fromEntries(mine.filter((c) => c.kind !== "item").map((c) => [c.name, forServer(c, draft[c.name])])), ...(item && block.columns.some((c) => c.kind === "item") ? { item_id: item } : {}) });
+  };
+  const onKey = (e: React.KeyboardEvent) => {
+    const el = e.target as HTMLInputElement;
+    if (e.key === "Enter" && !e.repeat && el.tagName !== "BUTTON") { e.preventDefault(); send(); }
+    else if (e.key === "ArrowUp" && el.tagName === "INPUT" && el.type !== "date") { e.preventDefault(); onUp(el.name); }
+  };
+  return <>
+    <tr className="new-row" onKeyDown={onKey}>
+      <td className="pick" />
+      {block.columns.map((c) => {
+        const fixed = !!known && !c.of_line && c.name !== "doc_no";
+        return <td key={c.name} className={NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""}>
+          {c.read_only || isTax(c) ? <span className="cell-text auto" title={c.hint || undefined}>{isTax(c) ? "auto" : ""}</span>
+            : <Field column={c} text={fixed ? shownDraft(c, draft[c.name] ?? "", lists) : draft[c.name] ?? (c.kind === "yesno" ? "no" : "")} lists={lists} disabled={fixed} autoFocus={again && c.name === first}
+                     placeholder={c.name === first ? "New" : c.name === "invoice_value" || (c.name === "cess" && c.of_line) ? "auto" : ""}
+                     onText={(t) => { if (c.kind === "item") setItem(""); setDraft((d) => ({ ...d, [c.name]: t })); }} onPick={pick} onLeave={() => leave(c)} onMaster={onMaster} />}
+        </td>;
+      })}
+      <td className="act"><button className="btn sm primary add-row" title="Save this row (Enter)" aria-label="Save this row" disabled={busy || !dirty} onClick={send}>✓</button></td>
+    </tr>
+    {known && !error && <tr className="row-hint"><td colSpan={block.columns.length + 2} role="status">{known.no} is in this return already, so this is one more rate of it. Rates so far: {known.rates.map((r) => `${r}%`).join(", ")}.</td></tr>}
+    {error && <tr className="row-error"><td colSpan={block.columns.length + 2} role="alert">{error}</td></tr>}
+  </>;
+}
+const shownDraft = (c: Column, t: string, lists: Lists) => (c.kind === "date" ? dmy(t) : c.kind === "yesno" ? (t === "yes" ? "Yes" : "No") : c.kind === "amount" ? inr(t) : c.kind === "choice" ? c.options?.find((o) => o.value === t)?.label ?? t : c.kind === "state" ? named(lists.states, t) : t);

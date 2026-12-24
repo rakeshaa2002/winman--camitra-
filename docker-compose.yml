@@ -1,0 +1,22 @@
+# PostgreSQL for CA Mitra. Optional: a locally installed PostgreSQL 17 works the same way.
+#   docker compose up -d
+# then point backend/.env at it (POSTGRES_HOST=127.0.0.1, POSTGRES_PORT=5433).
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-camitra}
+      POSTGRES_USER: ${POSTGRES_USER:-camitra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the environment or a .env next to this file}
+    ports:
+      - "5433:5432"
+    volumes:
+      - camitra_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-camitra}"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  camitra_pg:

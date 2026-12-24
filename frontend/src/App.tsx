@@ -1,0 +1,107 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { api, auth } from "./api";
+import Login from "./pages/Login";
+import Clients from "./pages/Clients";
+import ClientPage from "./pages/ClientPage";
+import Computations from "./pages/Computations";
+import Sheet from "./pages/Sheet";
+import Imports from "./pages/Imports";
+import ImportReview from "./pages/ImportReview";
+import ItrInfo from "./pages/ItrInfo";
+import PipelinePage from "./pages/PipelinePage";
+import PostFiling from "./pages/PostFiling";
+import ReferencePage from "./pages/ReferencePage";
+import SettingsPage from "./pages/SettingsPage";
+import Gst from "./pages/Gst";
+import GstAnnualPipeline from "./pages/GstAnnualPipeline";
+import GstImport from "./pages/GstImport";
+import GstMasters from "./pages/GstMasters";
+import { GstComparison, GstOnlyIn2a } from "./pages/GstChecks";
+import GstReconcile from "./pages/GstReconcile";
+import GstScreen from "./pages/GstScreen";
+import type { User } from "./types";
+
+export function useMe() {
+  return useQuery<User>({ queryKey: ["me"], queryFn: api.me, enabled: !!auth.token, staleTime: 300_000 });
+}
+
+/** How many documents that were waited for have come in; looked up again every few minutes. */
+function Waited() {
+  const q = useQuery({ queryKey: ["portal-requests", "count"], queryFn: () => api.portalRequests(), refetchInterval: 180_000 });
+  return q.data?.arrived ? <span className="nav-count" title={`${q.data.arrived} document(s) have arrived`}>{q.data.arrived}</span> : null;
+}
+
+/** What the department wants from us: demands, defect notices, returns not verified yet. */
+function Alerts() {
+  const q = useQuery({ queryKey: ["alerts"], queryFn: api.alerts, refetchInterval: 180_000 });
+  return q.data?.length ? <span className="nav-count warn" title={q.data.map((a) => a.text).join("\n")}>{q.data.length}</span> : null;
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  const me = useMe();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const logout = async () => {
+    try { await api.logout(); } catch { /* token may already be gone */ }
+    auth.set(null);
+    qc.clear();
+    nav("/login");
+  };
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <div className="brand"><span className="brand-mark">₹</span>CA Mitra</div>
+        <nav>
+          <NavLink to="/computations">Computations</NavLink>
+          <NavLink to="/clients">Clients</NavLink>
+          <NavLink to="/gst">GST</NavLink>
+          <NavLink to="/pipeline">Pipeline</NavLink>
+          <NavLink to="/imports">Imports<Waited /></NavLink>
+          <NavLink to="/post-filing">After filing<Alerts /></NavLink>
+          <NavLink to="/reference">Where to enter</NavLink>
+          <NavLink to="/settings">Settings</NavLink>
+        </nav>
+        <div className="user">
+          {me.data && <span>{me.data.firm?.name} · {me.data.first_name || me.data.username} ({me.data.role})</span>}
+          <button onClick={logout}>Sign out</button>
+        </div>
+      </header>
+      <main className="page">{children}</main>
+    </div>
+  );
+}
+
+function Private({ children }: { children: React.ReactNode }) {
+  if (!auth.token) return <Navigate to="/login" replace />;
+  return <Shell>{children}</Shell>;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/" element={<Navigate to="/computations" replace />} />
+      <Route path="/computations" element={<Private><Computations /></Private>} />
+      <Route path="/computations/:id" element={<Private><Sheet /></Private>} />
+      <Route path="/computations/:id/info" element={<Private><ItrInfo /></Private>} />
+      <Route path="/pipeline" element={<Private><PipelinePage /></Private>} />
+      <Route path="/reference" element={<Private><ReferencePage /></Private>} />
+      <Route path="/settings" element={<Private><SettingsPage /></Private>} />
+      <Route path="/post-filing" element={<Private><PostFiling /></Private>} />
+      <Route path="/clients" element={<Private><Clients /></Private>} />
+      <Route path="/clients/:id" element={<Private><ClientPage /></Private>} />
+      <Route path="/gst" element={<Private><Gst /></Private>} />
+      <Route path="/gst/annual" element={<Private><GstAnnualPipeline /></Private>} />
+      <Route path="/gst/masters/:clientId" element={<Private><GstMasters /></Private>} />
+      <Route path="/gst/imports/:id" element={<Private><GstImport /></Private>} />
+      <Route path="/gst/:id" element={<Private><GstScreen /></Private>} />
+      <Route path="/gst/:id/reconcile" element={<Private><GstReconcile /></Private>} />
+      <Route path="/gst/:id/comparison" element={<Private><GstComparison /></Private>} />
+      <Route path="/gst/:id/only-in-2a" element={<Private><GstOnlyIn2a /></Private>} />
+      <Route path="/imports" element={<Private><Imports /></Private>} />
+      <Route path="/imports/:id" element={<Private><ImportReview /></Private>} />
+      <Route path="*" element={<Navigate to="/computations" replace />} />
+    </Routes>
+  );
+}

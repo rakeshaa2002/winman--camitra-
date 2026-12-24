@@ -1,0 +1,54 @@
+# Every push: all tests on Linux, and the image built and started the way Render's free plan starts it.
+name: Check
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: camitra
+          POSTGRES_PASSWORD: only-for-tests
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    env:
+      DJANGO_SECRET_KEY: only-for-tests
+      POSTGRES_PASSWORD: only-for-tests
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install -q -r requirements-dev.txt pytest-xdist
+      - run: python manage.py makemigrations --check --dry-run
+      - name: all tests, four at a time
+        shell: bash
+        run: |
+          code=0; python -m pytest tests -n 4 --create-db --tb=short > result.txt 2>&1 || code=$?
+          tail -60 result.txt
+          # the outcome also as notes of the run, which can be read without signing in
+          grep -E "^(FAILED|ERROR) " result.txt | head -9 | cut -c1-300 | sed 's/^/::error::/' || true
+          echo "::notice::$(tail -1 result.txt)"
+          exit $code
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: types of the page
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund && npm run typecheck
+      - name: build
+        shell: bash
+        run: docker build --progress=plain -t ca-mitra . > build.txt 2>&1 || { tail -40 build.txt; grep -iE "error|not found" build.txt | tail -6 | cut -c1-300 | sed 's/^/::error::/'; exit 1; }
+      - name: start it and use it
+        run: bash .github/try-image.sh

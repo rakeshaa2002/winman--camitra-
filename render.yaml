@@ -1,0 +1,31 @@
+# CA Mitra on Render: one web service (the page and the API together) and its database. See "Live on Render" in README.md.
+services:
+  - type: web
+    name: ca-mitra
+    runtime: docker
+    region: singapore          # the nearest to India
+    plan: free                 # sleeps after 15 minutes without visitors; 0.5c-512mb ($7 a month) stays awake
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ca-mitra-db
+          property: connectionString
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: CAMITRA_CREDENTIAL_KEY      # locks the saved portal passwords: never change it, and keep a copy
+        generateValue: true
+      - key: CAMITRA_ADMIN_USER          # the first login
+        value: admin
+      - key: CAMITRA_ADMIN_PASSWORD
+        generateValue: true
+
+databases:
+  - name: ca-mitra-db
+    region: singapore
+    plan: free                 # Render deletes a free database after 30 days and keeps no backup; 0.1c-256mb ($6 a month) is kept
+    postgresMajorVersion: "17"
+    databaseName: camitra
+    user: camitra
+    ipAllowList: []            # only the web service above can reach it

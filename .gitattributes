@@ -1,0 +1,2 @@
+# The image is built on Linux: text files keep Linux line ends, whatever computer they are written on
+* text=auto eol=lf
