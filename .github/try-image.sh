@@ -36,7 +36,9 @@ t=$(date +%s%N); comp=$(ask "${me[@]}" -H 'Content-Type: application/json' -d "{
 t=$(date +%s%N); is "a computation" "$(code "${me[@]}" $AT/api/computations/$comp)" 200; notes+=("opening it $(( ($(date +%s%N) - t) / 1000000 ))ms")
 head -c 3000000 /dev/urandom > proof.pdf
 doc=$(ask "${me[@]}" -F client=$client -F ay=2026-27 -F document_type=OTHER -F file=@proof.pdf $AT/api/documents | jq -r .id)
-is "a Form 16 is read" "$(ask "${me[@]}" -F files=@backend/apps/imports/tests_fixtures/form16_specimen.pdf $AT/api/imports | grep -c DECCAN)" 1
+ask "${me[@]}" -F files=@backend/apps/imports/tests_fixtures/form16_specimen.pdf $AT/api/imports > form16.json
+is "a Form 16 is read" "$(jq -r '.[0].employee_pan' form16.json)" ABCPM4821K
+picture=$(jq -r '.[0].page_images[0].url' form16.json)
 notes+=("memory $(docker stats --no-stream --format '{{.MemUsage}}' site)")
 
 docker rm -f site > /dev/null   # what sleeping and waking does: everything on the disk is gone
@@ -44,6 +46,7 @@ docker run -d --name site --network net --cpus 0.1 --memory 512m --memory-swap 5
   -e DJANGO_SECRET_KEY=only-for-this-test -e CAMITRA_ADMIN_PASSWORD=$PW -e RENDER_EXTERNAL_HOSTNAME=$HOST ca-mitra > /dev/null
 up; notes+=("start after sleeping ${took}s")
 is "the uploaded file is still there" "$(ask "${me[@]}" $AT/api/documents/$doc/file | sha256sum)" "$(sha256sum < proof.pdf)"
+is "and so is the picture of the Form 16" "$(ask "${me[@]}" $AT$picture | head -c 4 | tail -c 3)" PNG
 
 docker exec db psql -U postgres camitra -qc "COMMENT ON TABLE django_migrations IS 'an older version'"
 docker restart site > /dev/null; up; notes+=("start with a new version ${took}s")

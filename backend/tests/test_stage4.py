@@ -555,10 +555,12 @@ def test_lists_are_alphabetical_with_their_sections(api, make_comp):
     assert {o["label"]: o["section"] for o in offers}["Gratuity"] == "10(10)"
 
 
-def test_a_portal_password_cannot_be_found(make_comp, api, client_meera):
+def test_a_portal_password_cannot_be_found(make_comp, api, client_meera, settings):
     """The change log, its file, the search and the rest of this stage never hold the saved password, in clear or sealed."""
     from apps.portal.models import PortalCredential
+    from cryptography.fernet import Fernet
     from test_stage2 import SECRET
+    settings.CAMITRA_CREDENTIAL_KEY = Fernet.generate_key().decode()
     comp = make_comp("old")
     assert api.put(f"/api/clients/{client_meera.id}/credential", {"username": "ABCPM4821K", "password": SECRET}, format="json").status_code == 200
     sealed = PortalCredential.objects.get().sealed_password
