@@ -58,7 +58,17 @@ def prepare(url, version):
             manage("first_login")
 
 
+def missing_settings(env) -> str:
+    """A service that was made by hand has no database and no settings. Its log should say so, and what to do."""
+    missing = [k for k in ("DATABASE_URL", "DJANGO_SECRET_KEY") if not env.get(k)]
+    return missing and (f"cannot start: {' and '.join(missing)} not set. On Render, do not make this service by hand (New > Web Service): delete it and open "
+                        "https://render.com/deploy?repo=https://github.com/rakeshaa2002/winman--camitra- , which makes the site, its database and its settings together.")
+
+
 if __name__ == "__main__":
+    if missing_settings(os.environ):
+        say(missing_settings(os.environ))
+        sys.exit(1)
     prepare(os.environ["DATABASE_URL"], (HERE / "VERSION").read_text().strip())
     say("ready")
     os.execvp("gunicorn", ["gunicorn", "config.wsgi", "--bind", f"0.0.0.0:{os.environ.get('PORT', '10000')}", "--threads", "8",

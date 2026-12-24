@@ -106,6 +106,12 @@ def test_a_key_made_by_the_hosting_company(settings, client_meera, preparer):
     assert vault.open_for(client_meera, preparer, "test")[1] == "Portal#Pass-1"
 
 
+def test_a_service_without_settings_says_what_is_missing():
+    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "DJANGO_SECRET_KEY")}
+    r = subprocess.run([sys.executable, "-X", "utf8", "start.py"], cwd=BACKEND, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 1 and "DATABASE_URL and DJANGO_SECRET_KEY not set" in r.stdout and "render.com/deploy" in r.stdout, r.stderr[-800:]
+
+
 ASK = """
 import django; django.setup()
 from django.conf import settings

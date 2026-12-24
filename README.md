@@ -64,7 +64,7 @@ ca-mitra/
                             gstr4a.py, workbook.py (Excel out and back), routing.py (which table a line goes to), board.py (what the lines come to),
                             targets.py (what is there already), formulas.py, base.py (commit and report), service.py (what the screen does), fetching.py,
                             typed.py (purchases typed into sheets)
-    tests/                  pytest suite (671 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py)
+    tests/                  pytest suite (672 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py)
   frontend/
     src/api.ts, types.ts    typed API client
     src/pages/              Login, Clients, ClientPage, Computations, Sheet, ItrInfo, Imports, ImportReview, PostFiling,
@@ -108,7 +108,7 @@ Demo clients: Meera Rao (the specimen Form 16 in `backend/apps/imports/tests_fix
 Checks:
 
 ```powershell
-cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 671 tests
+cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 672 tests
 cd frontend; npm run typecheck; npm run build
 ..\venv\Scripts\python.exe manage.py print_taxrules              # every rate and limit, for a CA to tick
 ```
@@ -122,6 +122,8 @@ One web service (Django serves the API and the built page) and one PostgreSQL 17
    `CAMITRA_ADMIN_PASSWORD` on the **Environment** page of the service (Render makes one up).
 3. Other users: `/admin/` -> Users -> Add. After saving, choose the firm and the role (preparer, reviewer, partner). A return is
    approved by somebody other than its preparer, so a firm needs at least two users. Rename the firm under `/admin/` -> Firms.
+
+Do not make the service by hand (New -> Web Service): that way it has no database and no settings, and cannot start.
 
 What to know:
 
