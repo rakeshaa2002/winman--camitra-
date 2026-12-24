@@ -68,6 +68,20 @@ def test_a_stored_file_can_be_replaced_and_removed(no_disk, db):
         default_storage.open(name)
 
 
+def test_a_return_opened_twice_at_one_moment(api, client_meera):
+    """The second opening waits for the first before it looks for findings; without that both write them, and one ends with an error."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    made = api.post("/api/computations", {"client": client_meera.id, "ay": "2026-27"}, format="json")
+    assert made.status_code == 201, made.data
+    with CaptureQueriesContext(connection) as seen:
+        assert api.get(f"/api/computations/{made.data['computation']['id']}").status_code == 200
+    asked = [q["sql"] for q in seen.captured_queries]
+    lock = next(i for i, q in enumerate(asked) if "FOR NO KEY UPDATE" in q and "computation_computation" in q)
+    shared = [i for i, q in enumerate(asked) if "documents_validationresult" in q or "practice_returnphase" in q or q.startswith("INSERT")]
+    assert shared and lock < min(shared), asked[:lock + 1]
+
+
 def test_first_login(db, monkeypatch):
     monkeypatch.setenv("CAMITRA_ADMIN_PASSWORD", "short")
     with pytest.raises(CommandError):

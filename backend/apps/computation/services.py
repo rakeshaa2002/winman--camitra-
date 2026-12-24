@@ -689,11 +689,17 @@ def save_schedule(comp: Computation, row: ComputationRow, data: dict, source: st
     return outputs
 
 
+@transaction.atomic
 def recalculate(comp: Computation, run_validation: bool = True) -> dict:
-    """The whole computed tree plus header, totals, issues. One function, server-side."""
+    """The whole computed tree plus header, totals, issues. One function, server-side.
+
+    It also writes: blocks every return has, new findings, the phase. The same return opened twice at one moment (two windows, two
+    people) would write them twice, and one of the two would end with an error; so the second waits until the first has finished.
+    """
     from apps.documents.validation import run_validations  # late import: documents depends on computation
 
     from .tree import build_payload
+    Computation.objects.select_for_update(no_key=True).filter(pk=comp.pk).values_list("pk").first()
     comp.refresh_from_db()
     ensure_default_blocks(comp)
     rules = rules_for(comp.ay, comp.assessee_status)
