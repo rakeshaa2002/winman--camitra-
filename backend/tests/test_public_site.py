@@ -106,10 +106,28 @@ def test_a_key_made_by_the_hosting_company(settings, client_meera, preparer):
     assert vault.open_for(client_meera, preparer, "test")[1] == "Portal#Pass-1"
 
 
-def test_a_service_without_settings_says_what_is_missing():
-    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "DJANGO_SECRET_KEY")}
+@pytest.mark.parametrize("given, said", [
+    ({}, ("DATABASE_URL and DJANGO_SECRET_KEY not set", "render.com/deploy")),
+    ({"DJANGO_SECRET_KEY": "x"}, ("DATABASE_URL not set", "Environment page")),
+    ({"DJANGO_SECRET_KEY": "x", "DATABASE_URL": "my-secret-word"}, ("begins with postgresql://", "Environment page")),
+])
+def test_a_service_without_settings_says_what_is_missing(given, said):
+    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "DJANGO_SECRET_KEY")} | given
     r = subprocess.run([sys.executable, "-X", "utf8", "start.py"], cwd=BACKEND, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
-    assert r.returncode == 1 and "DATABASE_URL and DJANGO_SECRET_KEY not set" in r.stdout and "render.com/deploy" in r.stdout, r.stderr[-800:]
+    assert r.returncode == 1 and all(s in r.stdout for s in said) and "my-secret-word" not in r.stdout + r.stderr, r.stdout + r.stderr[-800:]
+
+
+@pytest.mark.parametrize("pasted, used", [
+    ("postgresql://u:p@dpg-1-a/camitra", "postgresql://u:p@dpg-1-a/camitra"),
+    ("psql 'postgresql://u:p-pooler.x@ep-cool-1a-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require'",
+     "postgresql://u:p-pooler.x@ep-cool-1a.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"),
+    (' DATABASE_URL="postgres://u:p@ep-cool-1a.ap-southeast-1.aws.neon.tech:5432/neondb"\n', "postgres://u:p@ep-cool-1a.ap-southeast-1.aws.neon.tech:5432/neondb"),
+    ("postgresql://u:p@db-pooler.example/shop", "postgresql://u:p@db-pooler.example/shop"),
+    ("neondb", ""), ("", ""),
+])
+def test_the_address_of_the_database_as_it_is_pasted(pasted, used):
+    from config.dburl import database_url
+    assert database_url(pasted) == used
 
 
 ASK = """

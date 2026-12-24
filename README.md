@@ -64,7 +64,7 @@ ca-mitra/
                             gstr4a.py, workbook.py (Excel out and back), routing.py (which table a line goes to), board.py (what the lines come to),
                             targets.py (what is there already), formulas.py, base.py (commit and report), service.py (what the screen does), fetching.py,
                             typed.py (purchases typed into sheets)
-    tests/                  pytest suite (672 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py)
+    tests/                  pytest suite (680 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py)
   frontend/
     src/api.ts, types.ts    typed API client
     src/pages/              Login, Clients, ClientPage, Computations, Sheet, ItrInfo, Imports, ImportReview, PostFiling,
@@ -108,19 +108,23 @@ Demo clients: Meera Rao (the specimen Form 16 in `backend/apps/imports/tests_fix
 Checks:
 
 ```powershell
-cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 672 tests
+cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 680 tests
 cd frontend; npm run typecheck; npm run build
 ..\venv\Scripts\python.exe manage.py print_taxrules              # every rate and limit, for a CA to tick
 ```
 
 ## Live on Render
 
-One web service (Django serves the API and the built page) and one PostgreSQL 17 database, both described in `render.yaml`.
+One web service on Render (Django serves the API and the built page), described in `render.yaml`, and a PostgreSQL 17 database at Neon.
+Render itself allows only one free database in a workspace and deletes it after 30 days.
 
-1. Open <https://render.com/deploy?repo=https://github.com/rakeshaa2002/winman--camitra->, sign in, press **Deploy Blueprint**.
-2. When the service `ca-mitra` is live, open its address. The first login is `admin`; its password is the value of
+1. At <https://console.neon.tech> make a project: PostgreSQL 17, region **AWS Asia Pacific (Singapore)**, the same city as the web service.
+   Press **Connect** and copy the connection string. It holds the password of the database: it belongs on Render and nowhere else.
+2. Open <https://render.com/deploy?repo=https://github.com/rakeshaa2002/winman--camitra->, sign in, paste the string as `DATABASE_URL`,
+   press **Deploy Blueprint**. For a service that is there already: its **Environment** page.
+3. When the service `ca-mitra` is live, open its address. The first login is `admin`; its password is the value of
    `CAMITRA_ADMIN_PASSWORD` on the **Environment** page of the service (Render makes one up).
-3. Other users: `/admin/` -> Users -> Add. After saving, choose the firm and the role (preparer, reviewer, partner). A return is
+4. Other users: `/admin/` -> Users -> Add. After saving, choose the firm and the role (preparer, reviewer, partner). A return is
    approved by somebody other than its preparer, so a firm needs at least two users. Rename the firm under `/admin/` -> Firms.
 
 Do not make the service by hand (New -> Web Service): that way it has no database and no settings, and cannot start
@@ -132,9 +136,10 @@ types of the page, and the Docker image built, started and used with the limits 
 
 What to know:
 
-- **Free plan.** The site sleeps after 15 minutes without visitors and needs about a minute to wake. **Render deletes a free database 30 days
-  after it was made (14 days of grace) and keeps no backup of it**: put `plan: 0.1c-256mb` under `databases` in `render.yaml` before real
-  clients are entered. `plan: 0.5c-512mb` for the web service keeps the site awake.
+- **Free plans.** The site sleeps after 15 minutes without visitors and needs about a minute to wake; `plan: 0.5c-512mb` in `render.yaml` keeps
+  it awake ($7 a month). Neon's free plan: 1 GB, 100 compute hours a month, asleep after 5 minutes (awake again within a second), and a way
+  back of at most 6 hours. That is no backup: take one of your own (`pg_dump`) or a paid plan before real clients are entered.
+- The string may be pasted as Neon shows it: `config/dburl.py` takes off quotes and `psql`, and uses the direct address instead of the pooler.
 - **Never change `CAMITRA_CREDENTIAL_KEY`**, and keep a copy of it: without it the saved portal passwords cannot be read.
 - Uploads are kept in the database (`apps/core/storage.py`), because the disk of the server is emptied at every restart.
 - `seed --demo` is never run there: its logins have a password that stands in this file.

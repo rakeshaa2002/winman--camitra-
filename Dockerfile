@@ -34,7 +34,7 @@ RUN su postgres -c "/usr/lib/postgresql/17/bin/initdb -D /tmp/db -E UTF8 --local
  && export DATABASE_URL=postgresql://postgres@127.0.0.1/camitra DJANGO_SECRET_KEY=not-used-here \
  && python manage.py migrate --noinput --verbosity 0 && python manage.py seed \
  && pg_dump --no-owner --no-privileges --no-comments --inserts --rows-per-insert=500 -f /first.sql "$DATABASE_URL" \
- && sed -i -E '/^\\(un)?restrict /d' /first.sql && gzip -9 /first.sql
+ && sed -i -E '/^\\(un)?restrict /d; /^SET transaction_timeout/d' /first.sql && gzip -9 /first.sql
 
 # 4. what runs
 FROM server

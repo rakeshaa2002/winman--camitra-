@@ -14,7 +14,7 @@ docker run -d --name db --network net -e POSTGRES_PASSWORD=x postgres:17 > /dev/
 until docker exec db psql -h 127.0.0.1 -U postgres -qc "select 1" > /dev/null 2>&1; do sleep 1; done
 docker exec db psql -U postgres -qc "CREATE ROLE camitra LOGIN PASSWORD 'x'" -c "CREATE DATABASE camitra OWNER camitra"
 docker update --cpus 0.1 db > /dev/null
-docker run -d --name site --network net --cpus 0.1 --memory 512m --memory-swap 512m -p 10000:10000 -e DATABASE_URL=postgresql://camitra:x@db/camitra \
+docker run -d --name site --network net --cpus 0.1 --memory 512m --memory-swap 512m -p 10000:10000 -e DATABASE_URL="psql 'postgresql://camitra:x@db/camitra?sslmode=prefer'" \
   -e DJANGO_SECRET_KEY=only-for-this-test -e CAMITRA_CREDENTIAL_KEY="+/$(head -c 32 /dev/urandom | base64 -w0 | cut -c3-)" \
   -e CAMITRA_ADMIN_PASSWORD=$PW -e RENDER_EXTERNAL_HOSTNAME=$HOST ca-mitra > /dev/null
 up; notes+=("first start ${took}s")

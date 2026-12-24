@@ -10,6 +10,8 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from dotenv import load_dotenv
 
+from config.dburl import database_url
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 # utf-8-sig: Windows editors often save .env with a byte-order mark.
 load_dotenv(BASE_DIR / ".env", encoding="utf-8-sig")
@@ -91,7 +93,9 @@ DATABASES = {
     }
 }
 if env("DATABASE_URL", ""):  # postgresql://user:password@host/name, the one line a hosting company gives
-    _url = urlsplit(env("DATABASE_URL"))
+    _url = urlsplit(database_url(env("DATABASE_URL")))
+    if not _url.netloc:
+        raise RuntimeError("DATABASE_URL is not the address of a PostgreSQL database: it begins with postgresql://")
     DATABASES["default"] |= {"NAME": unquote(_url.path[1:]), "USER": unquote(_url.username or ""), "PASSWORD": unquote(_url.password or ""),
                              "HOST": _url.hostname or "", "PORT": str(_url.port or 5432), "OPTIONS": dict(parse_qsl(_url.query))}
 

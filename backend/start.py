@@ -14,6 +14,8 @@ from pathlib import Path
 
 import psycopg
 
+from config.dburl import database_url
+
 HERE = Path(__file__).resolve().parent
 FIRST = HERE / "first.sql.gz"
 
@@ -32,10 +34,10 @@ def connect(url):
     for tries_left in range(36, -1, -1):
         try:
             return psycopg.connect(url, autocommit=True, connect_timeout=10)
-        except psycopg.OperationalError:
+        except psycopg.OperationalError as e:
             if not tries_left:
                 raise
-            say("the database does not answer yet")
+            say(f"the database does not answer yet: {(str(e).strip().splitlines() or ['no reason given'])[-1][:300]}")
             time.sleep(5)
 
 
@@ -59,17 +61,24 @@ def prepare(url, version):
 
 
 def missing_settings(env) -> str:
-    """A service that was made by hand has no database and no settings. Its log should say so, and what to do."""
-    missing = [k for k in ("DATABASE_URL", "DJANGO_SECRET_KEY") if not env.get(k)]
-    return missing and (f"cannot start: {' and '.join(missing)} not set. On Render, do not make this service by hand (New > Web Service): delete it and open "
-                        "https://render.com/deploy?repo=https://github.com/rakeshaa2002/winman--camitra- , which makes the site, its database and its settings together.")
+    """What is missing, and what to do about it, for the log of the service. The address itself is never printed: it holds a password."""
+    paste = "Copy the address from the page of the database (Neon: Connect) and paste it as DATABASE_URL on the Environment page of this service."
+    if not env.get("DJANGO_SECRET_KEY"):  # made by hand
+        missing = " and ".join(k for k in ("DATABASE_URL", "DJANGO_SECRET_KEY") if not env.get(k))
+        return (f"cannot start: {missing} not set. On Render, do not make this service by hand (New > Web Service): delete it and open "
+                "https://render.com/deploy?repo=https://github.com/rakeshaa2002/winman--camitra- , which makes the site with its settings and asks for the database.")
+    if not env.get("DATABASE_URL"):
+        return f"cannot start: DATABASE_URL not set. {paste}"
+    if not database_url(env["DATABASE_URL"]):
+        return f"cannot start: DATABASE_URL does not hold an address that begins with postgresql:// . {paste}"
+    return ""
 
 
 if __name__ == "__main__":
     if missing_settings(os.environ):
         say(missing_settings(os.environ))
         sys.exit(1)
-    prepare(os.environ["DATABASE_URL"], (HERE / "VERSION").read_text().strip())
+    prepare(database_url(os.environ["DATABASE_URL"]), (HERE / "VERSION").read_text().strip())
     say("ready")
     os.execvp("gunicorn", ["gunicorn", "config.wsgi", "--bind", f"0.0.0.0:{os.environ.get('PORT', '10000')}", "--threads", "8",
                            "--timeout", "120", "--worker-tmp-dir", "/dev/shm", "--no-control-socket"])
