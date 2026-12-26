@@ -73,8 +73,8 @@ def test_firm_sheet(new_return):
                 "relief_89_compensation", "relief_89_gratuity", "biz_44b", "tax_115a", "via_80c"):
         assert key not in rows, key
     assert rows["salaries"]["closed"] and not rows["salaries"]["children"]  # a grey line with the reason
-    assert not offered & {"os_family_pension", "os_minor_child", "d_80c", "d_80d", "d_80m", "d_80la", "os_revocable"}
-    assert offered >= {"sop", "letout", "deemed", "os_kvp", "os_nsc", "os_other_person", "biz_44ae", "biz_firm", "d_80ia", "d_80g", "d_80gga"}
+    assert not offered & {"os_family_pension", "os_minor_child", "v_ppf", "v_d1", "v_m", "v_la1", "os_revocable"}
+    assert offered >= {"sop", "letout", "deemed", "os_kvp", "os_nsc", "os_other_person", "biz_44ae", "biz_firm", "v_ia", "v_g1", "v_gga"}
     assert {"biz_44ad", "biz_44ada", "biz_profit", "relief_90_91"} <= set(rows)
     assert rows["min_tax_head"]["label"] == "Alternate Minimum Tax u/s 115JC"
     assert "No income floor for a partnership firm" in rows["min_tax_head"]["note"]
@@ -88,7 +88,8 @@ def test_domestic_company_under_115baa(new_return):
     assert drawn(comp)[1]["surcharge"]["label"] == "Add: Surcharge @ 10%"  # there before any income is entered
     put(comp, biz_profit=5000000)
     payload, rows, offered = drawn(comp)
-    assert {k for k in offered if k.startswith("d_80")} == {"d_80jjaa", "d_80m", "d_80la"}
+    marks = {o["key"]: o["note"] for i in walk(payload["tree"]) if i["type"] == "picker" and i["key"] == "via_slot" for o in i["options"]}
+    assert {k for k, note in marks.items() if not note} == {"v_jjaa", "v_m", "v_la1a"} and len(marks) == 18  # the others: "not under s.115BAA"
     assert rows["tax_normal"]["label"] == "Tax @ 22%" and rows["surcharge"]["label"] == "Add: Surcharge @ 10%"
     assert rows["min_tax_head"]["label"] == "Minimum Alternate Tax u/s 115JB"
     assert rows["min_tax_head"]["note"].startswith("Not applicable: the company has opted for s.115BAA")
@@ -129,7 +130,7 @@ def test_huf_has_no_rebate_and_no_senior_relief(new_return):
     put(comp, os_interest=500000)
     _, rows, offered = drawn(comp)
     assert "rebate_87a" not in rows and rows["salaries"]["closed"] and "relief_89_arrears" not in rows
-    assert {"sop", "d_80c", "d_80d"} <= offered and "d_80ccc" not in offered
+    assert {"sop", "v_ppf", "v_d1"} <= offered and "v_ccc" not in offered
     assert run(comp).total("tax_on_total_income") == D(13000)  # 12,500 + cess, and no rebate
     comp.filing_regime = "new"
     comp.save()
@@ -155,10 +156,10 @@ def test_regimes_come_from_the_rate_table(new_return):
 def test_visibility_on_facts(new_return):
     resident = new_return("HUF", "old")
     keys = lambda c: {o["key"] for i in walk(cs.recalculate(c)["tree"]) if i["type"] == "picker" for o in i["options"]}
-    assert "os_dtaa" not in keys(resident) and "d_80gga" in keys(resident)
+    assert "os_dtaa" not in keys(resident) and "v_gga" in keys(resident)
     put(resident, d_80gga=10000, biz_profit=300000)
     payload = cs.recalculate(resident)
-    assert "d_80gga" not in keys(resident)  # s.80GGA(3): not with business income
+    # s.80GGA(3): not with business income. The list still offers it (test_deductions.py); it says so on the row
     note = next(n for n in payload["hidden_notes"] if n["reason"] == "facts")
     assert note["count"] == 1 and "80GGA" in note["rows"][0]
     assert run(resident).total("via_total") == 0

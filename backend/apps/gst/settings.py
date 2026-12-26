@@ -19,6 +19,7 @@ from apps.practice.settings import ORDER, SAID, Definition, Resolved, as_json, c
 
 from . import rules
 from .models import FORM_NAMES, FORMS, GSP, STATEMENTS, TRANSPORTS, GstFormTransport, GstReturn, GstSetting, GstTransport
+from .reading import once
 
 YES_NO = [("yes", "Yes"), ("no", "No")]
 SHOWN = {d.key: d for d in (
@@ -58,8 +59,9 @@ def _set_ones(firm_id, client_id=None, ret_id=None) -> dict[tuple[str, str], str
 
 
 def transport_for(reg, form: str, ret: GstReturn | None = None) -> Chosen:
-    can = set(GstFormTransport.objects.filter(form=form, supported=True).values_list("transport", flat=True))
-    held, passed = _set_ones(reg.firm_id, reg.client_id, ret.id if ret else None), []
+    can = once(("transports", form), lambda: set(GstFormTransport.objects.filter(form=form, supported=True).values_list("transport", flat=True)))
+    of = (reg.firm_id, reg.client_id, ret.id if ret else None)
+    held, passed = once(("transport settings", *of), lambda: _set_ones(*of)), []
     tries = [(scope, of) for scope in reversed(ORDER) for of in (form, "")]
     for scope, of in [*tries, (ORDER[0], None)]:
         value = held.get((scope, of)) if of is not None else DEFAULTS[TRANSPORT]

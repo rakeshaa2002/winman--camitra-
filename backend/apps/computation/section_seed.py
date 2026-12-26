@@ -10,7 +10,7 @@ SECTIONS = {
     # ---- salaries
     "salaries": "salaries", "employer": "employer", "sal_detail": "salary_17", "sal_monthly": "salary_monthly", "sal_form16": "form_16", "sal_89a": "retirement_benefit_account", "os_89a": "retirement_benefit_account",
     "salary_detail.s17_1": "salary_17_1", "salary_detail.allowances": "salary_17_1", "salary_detail.s17_2": "salary_17_2", "salary_detail.s17_3": "salary_17_3",
-    "salary_detail.exempt_perqs.abroad": "perq_abroad", "salary_detail.exempt_perqs.tax_paid": "perq_tax_paid", "salary_detail.exempt_perqs": "perq_exempt",
+    "salary_detail.exempt_perqs.abroad": "perq_abroad", "salary_detail.exempt_perqs.tax_paid": "perq_tax_paid", "salary_detail.exempt_perqs.ltc": "lta", "salary_detail.exempt_perqs": "perq_exempt",
     "salary_detail.s17_1.annuity_pension": "pension", "salary_detail.s17_1.nps_employer": "nps_employer",
     "form16.salary.s17_1": "salary_17_1", "form16.salary.allowances": "salary_17_1", "form16.salary.s17_2": "salary_17_2", "form16.salary.s17_3": "salary_17_3",
     "form16.exemptions.children": "allowance_personal", "form16.exemptions.transport": "allowance_personal", "form16.exemptions.duty": "allowance_duty", "form16.exemptions.duty_other": "allowance_duty",

@@ -11,7 +11,7 @@ from copy import copy
 from decimal import Decimal, InvalidOperation
 
 from django.db import IntegrityError, transaction
-from django.db.models import fields
+from django.db.models import CharField, Value, fields
 from django.utils import timezone
 
 from apps.core.context import get_current_user
@@ -522,9 +522,22 @@ def take_away(row: PortalRow, line_no: int = 0):
     return save_row(row.ret, row.TABLE, data, row)[0]
 
 
+def tables_of(ret: GstReturn) -> dict[type[PortalRow], set[str]]:
+    """The tables this return has rows in, each with the states they are in: one query, instead of asking each of them."""
+    def ask():
+        parts = [m.objects.filter(ret=ret).order_by().values_list(Value(code, CharField()), "portal_state").distinct() for code, m in PortalRow.tables().items()]
+        found: dict = {}
+        for code, state in parts[0].union(*parts[1:], all=True).order_by():
+            found.setdefault(code, set()).add(state)
+        return {m: found[code] for code, m in PortalRow.tables().items() if code in found}
+    return once(("tables with rows", ret.pk), ask)
+
+
 def rows(ret: GstReturn, *states: str) -> list[PortalRow]:
     found = []
-    for model in PortalRow.tables().values():
+    for model, there in tables_of(ret).items():
+        if states and not there & set(states):
+            continue
         mine = model.objects.filter(ret=ret)
         mine = mine.prefetch_related("lines") if model.HAS_LINES else mine
         found += mine.filter(portal_state__in=states) if states else mine

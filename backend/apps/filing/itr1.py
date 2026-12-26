@@ -26,6 +26,8 @@ from apps.computation.advance_tax import QUARTERS
 from apps.core import clock
 from apps.core.ay import previous_year_end
 
+from .joined import AS_PAID, Claim, items_of
+
 ZERO = Decimal(0)
 INDIA = "91"
 SECTION_CODES = {"139(1)": 11, "139(4)": 12, "139(5)": 17}
@@ -131,13 +133,19 @@ class _Itr1:
         return [r for r in self.e.rows_by_node.get(key, []) if block is None or r.parent_row_id == block.id]
 
     def out(self, row) -> dict:
+        if isinstance(row, Claim):
+            return row.out
         return self.r.outputs.get(row.id, {})
 
     def counted(self, row) -> Decimal:
+        if isinstance(row, Claim):
+            return row.counted
         return self.r.row_values.get(row.id) or ZERO
 
     def details(self, row) -> dict:
         """What was entered in the form behind a row, as the engine read it. A figure typed straight on the sheet is one entry."""
+        if isinstance(row, Claim):
+            return row.details
         node = row.sheet_node
         sd = self.e.governing_schedule(row) if node.node_type == "input" else self.e.schedules.get(row.id)
         if sd is not None:
@@ -149,6 +157,9 @@ class _Itr1:
 
     def lines(self, row, table="items"):
         """(number, entry, amount that counts) of a form that is one table or one block of picked rows."""
+        if isinstance(row, Claim):
+            yield from row.lines()
+            return
         entries, out = self.details(row).get(table, []), self.out(row)
         amounts = [i.get("amount") for i in out["items"][table]] if isinstance(out.get("items"), dict) else [x["amount"] for x in out.get("lines", [])]
         for n, entry in enumerate(entries):
@@ -157,6 +168,8 @@ class _Itr1:
     @staticmethod
     def at(row, table=None, index=None):
         """place(field) for the boxes behind a row; place() for the row itself."""
+        if isinstance(row, Claim):
+            return row.at(table, index)
         base = {"row_id": row.id, "node_key": row.sheet_node.key}
         return lambda field=None: {**base, "form": {"table": table, "index": index, "field": field}} if field else base
 
@@ -286,6 +299,7 @@ class _Itr1:
                 if letter == "S":
                     interest = min(interest, left)
                     left -= interest
+                unpaid = next((rupees(self.r.outputs.get(row.id, {}).get("unrealised") or 0) for row in self.rows(f"{p}_gav", block)), 0)  # typed in the house property form
                 gav, municipal, nav, std, arrears = (rupees(v(k)) for k in ("gav", "municipal", "nav", "std", "arrears"))
                 loans, paid = self.loans_24b(block, p, interest)
                 share = Decimal(str(meta.get("share_pct") or 100))
@@ -302,7 +316,7 @@ class _Itr1:
                     "ifLetOut": letter,
                     "TenantDetails": [{"TenantSNo": 1, "NameofTenant": Leaf(meta["tenant_name"], here("tenant_name")), "PANofTenant": Leaf(meta.get("tenant_pan"), here("tenant_pan"))}]
                     if letter == "L" and meta.get("tenant_name") else None,
-                    "Rentdetails": {"AnnualLetableValue": gav, "LocalTaxes": municipal, "TotalUnrealizedAndTax": municipal, "BalanceALV": Leaf(gav - municipal), "AnnualOfPropOwned": nav,
+                    "Rentdetails": {"AnnualLetableValue": gav + unpaid, "RentNotRealized": unpaid or None, "LocalTaxes": municipal, "TotalUnrealizedAndTax": unpaid + municipal, "BalanceALV": Leaf(gav - municipal), "AnnualOfPropOwned": nav,
                                     "ThirtyPercentOfBalance": std, "IntOnBorwCap": paid, "Section24B": loans, "TotalDeduct": std + paid, "ArrearsUnrealizedRentRcvd": arrears or None, "IncomeOfHP": income}})
         return houses, sum(h["Rentdetails"]["IncomeOfHP"] for h in houses)
 
@@ -408,7 +422,8 @@ class _Itr1:
 
     # ---------------- deductions under Chapter VI-A
     def deductions(self) -> tuple[dict, dict, dict]:
-        """(as entered, as allowed, the schedules behind them)."""
+        """(as entered, as allowed, the schedules behind them). The rows of one section are joined, see joined.py."""
+        listed = {key: [r for r in items_of(self.e, key) if self.counted(r) or r.value] for key in {**GROUP_80CCE, **DEDUCTIONS}}
         tags = [*GROUP_80CCE.values(), *DEDUCTIONS.values()]
         entered, allowed = {t: 0 for t in tags}, {t: 0 for t in tags}
         places: dict = {}
@@ -419,15 +434,17 @@ class _Itr1:
             if key in GROUP_80CCE:
                 counted = min(counted, left)
                 left -= counted
-            allowed[tag], entered[tag] = counted, max(raw, counted)
-            places[tag] = self.at(rows[0])() if rows else self.on(key)
+            new = [(rupees(self.counted(r)), rupees(r.value) if key in AS_PAID else 0) for r in listed[key]]
+            allowed[tag] = counted + sum(a for a, _ in new)
+            entered[tag] = max(raw, counted) + sum(max(a, paid) for a, paid in new)
+            places[tag] = self.at((rows or listed[key])[0])() if rows or listed[key] else self.on(key)
         total = min(sum(allowed.values()), rupees(self.total("via_total")))
         put = lambda values, whole: {**{t: Leaf(v, places[t]) for t, v in values.items()}, "TotalChapVIADeductions": Leaf(whole, self.on("chapter_via"))}
         user, more, schedules = put(entered, sum(entered.values())), {}, {}
         for key in ("d_80ccc", "d_80ccd1", "d_80ccd1b", "d_80ddb", "d_80gg", "d_80c", "d_80d", "d_80dd", "d_80u", "d_80e", "d_80ee", "d_80eea", "d_80eeb", "d_80g", "d_80gga", "d_80ggc"):
-            for row in self.rows(key):
-                if self.counted(row) or self.r.entered.get(row.id):
-                    getattr(self, "of" + key[1:])(row, more, schedules)
+            rows = [r for r in self.rows(key) if self.counted(r) or self.r.entered.get(r.id)]
+            for row in [Claim(self, key, rows, listed[key])] if listed[key] else rows:
+                getattr(self, "of" + key[1:])(row, more, schedules)
         return {**user, **more}, put(allowed, total), schedules
 
     def of_80ccc(self, row, more, schedules):
@@ -479,7 +496,7 @@ class _Itr1:
                 box = lambda n: self.at(row, "items", n)
                 out[policies] = {"Sch80DInsDtls": [{"InsurerName": Leaf(i["insurer"], box(n)("insurer")), "PolicyNo": Leaf(i["policy"], box(n)("policy")), "HealthInsAmt": rupees(i["amount"])} for n, i in paid],
                                  "TotalPayments": sum(rupees(i["amount"]) for _, i in paid)}
-        out["EligibleAmountOfDedn"] = rupees(self.total("d_80d"))
+        out["EligibleAmountOfDedn"] = rupees(self.counted(row)) if isinstance(row, Claim) else rupees(self.total("d_80d"))
         schedules["Schedule80D"] = {"Sec80DSelfFamSrCtznHealth": out}
 
     def disability(self, row) -> dict:
@@ -489,7 +506,8 @@ class _Itr1:
 
     def of_80dd(self, row, more, schedules):
         d, f = self.details(row), self.at(row)
-        schedules["Schedule80DD"] = {**self.disability(row), "DependentType": Leaf(d["relation"], f("relation")), "DependentPan": Leaf(d["dependant_pan"].upper(), f("dependant_pan"))}
+        schedules["Schedule80DD"] = {**self.disability(row), "DependentType": Leaf(d["relation"], f("relation")), "DependentPan": Leaf(d["dependant_pan"].upper(), f("dependant_pan")),
+                                     "DependentAadhaar": Leaf(d.get("aadhaar"), f("aadhaar"))}
 
     def of_80u(self, row, more, schedules):
         schedules["Schedule80U"] = self.disability(row)

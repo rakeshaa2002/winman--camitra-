@@ -181,7 +181,7 @@ def esop_perquisite(fmv: Decimal, exercise_price: Decimal, shares: Decimal) -> D
 def loan_perquisite(principal: Decimal, sbi_rate: Decimal, charged_rate: Decimal, months: Decimal,
                     aggregate_loans: Decimal, medical: bool, exempt_limit: Decimal) -> Decimal:
     """Rule 3(7)(i): interest at SBI's rate on 1 April less interest charged, on the outstanding balance. Nil if the
-    aggregate of loans does not exceed Rs 2,00,000 or the loan is for specified diseases (Rule 3A)."""
+    aggregate of loans does not exceed the limit of the year or the loan is for specified diseases (Rule 3A)."""
     if medical or Decimal(aggregate_loans or 0) <= Decimal(exempt_limit):
         return ZERO
     diff = max(ZERO, Decimal(sbi_rate or 0) - Decimal(charged_rate or 0))

@@ -124,7 +124,7 @@ def test_a1_the_form_opens_with_the_working_of_today(make_comp):
     ScheduleData.objects.filter(row=detail).update(outputs={"total": "1500000"})
     assert D(opened()["total"]) == 45500 and D(opened()["lines"][-1]["amount"]) == 45500
     form = opened(detail)
-    assert D(form["foot"]["s17_1"]["taxable"]) == 1200000 and D(form["foot"]["allowances"]["taxable"]) == 300000 and D(form["items"]["s17_1"][0]["taxable"]) == 1200000
+    assert D(form["foot"]["s17_1"]["taxable"]) == 1500000 and D(form["foot"]["allowances"]["taxable"]) == 0 and D(form["items"]["s17_1"][0]["taxable"]) == 1200000
 
 
 def test_every_form_opens(make_comp):
@@ -419,10 +419,10 @@ def test_a6_a_row_with_nothing_in_it_is_an_error(make_comp, api):
     salary(comp, 500000, s17_2=[{"kind": "car", "detail": {"basis": "given"}}, {"kind": "other", "description": "Club", "value": "9000"}])
     row = cs.insert_row(comp, "os_dividends")
     found = {(i["code"], i["message"].split("'")[1]): i for i in cs.recalculate(comp)["issues"] if i["code"] in ("ROW001", "ROW002") and not i["resolved"]}
-    assert set(found) == {("ROW001", "Dividends"), ("ROW002", "Motor car - Rule 3(2)")}
-    place = found["ROW002", "Motor car - Rule 3(2)"]["affected"][0]
+    assert set(found) == {("ROW001", "Dividends"), ("ROW002", "Motor car")}
+    place = found["ROW002", "Motor car"]["affected"][0]
     assert place["form"] == {"path": [], "table": "s17_2", "index": 0, "field": ""}
-    assert press(api, comp, button(found["ROW002", "Motor car - Rule 3(2)"], "Remove the row")).status_code == 200
+    assert press(api, comp, button(found["ROW002", "Motor car"], "Remove the row")).status_code == 200
     assert press(api, comp, button(found["ROW001", "Dividends"], "Delete the row")).status_code == 200
     assert not {"ROW001", "ROW002"} & set(errors(comp)) and not ComputationRow.objects.filter(pk=row.id).exists()
     assert run(comp).total("total_salary") == 509000

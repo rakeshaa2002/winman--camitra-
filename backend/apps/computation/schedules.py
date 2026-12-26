@@ -184,9 +184,23 @@ class GrossAnnualValue(Schedule):
     def from_value(self, value):
         return {"items": [{"kind": "actual_rent", "amount": str(value)}]}
 
+    def clean(self, data):
+        out = super().clean(data)
+        return {**out, "by_form": True, "deemed": bool(data.get("deemed"))} if data.get("by_form") else out
+
+    def by_form(self, d, v, lines):
+        """The rule of the house property form (house.py): the higher of actual and expected rent, less the unpaid rent."""
+        expected, rent = house_expected_rent(v.get), v["actual_rent"]
+        gross = (expected or rent) if d["deemed"] else rent if d["vacancy"] else max(rent, expected)
+        note = "" if d["deemed"] else "actual rent: the house was vacant for some time" if d["vacancy"] else "higher of actual rent and expected rent"
+        return {"total": gross - v["unrealised_rent"], "gross": gross, "unrealised": v["unrealised_rent"], "items": {"items": [{"amount": i["amount"]} for i in d["items"]]},
+                "lines": [*lines, line("Rent taken", gross, "computed", note), line("Less unpaid rent", gross - v["unrealised_rent"], "total")]}
+
     def compute(self, d, ctx):
         v = {k: sum((i["amount"] for i in d["items"] if i["kind"] == k), ZERO) for k in self.KINDS}
         lines = [line(label("gav.items", i["kind"]), i["amount"]) for i in d["items"]]
+        if d.get("by_form"):
+            return self.by_form(d, v, lines)
         expected = higher = max(v["municipal_value"], v["fair_rent"])
         lines.append(line("Higher of municipal value and fair rent", higher, "computed"))
         if v["standard_rent"] > 0:
@@ -199,6 +213,12 @@ class GrossAnnualValue(Schedule):
             gav, note = actual, "actual rent: lower than expected rent because of vacancy (s.23(1)(c))"
         return {"total": gav, "items": {"items": [{"amount": i["amount"]} for i in d["items"]]},
                 "lines": lines + [line("Gross annual value", gav, "total", note)]}
+
+
+def house_expected_rent(value) -> Decimal:
+    """s.23(1)(a): the higher of municipal value and fair rent, at most the standard rent."""
+    higher = max(value("municipal_value"), value("fair_rent"))
+    return min(higher, value("standard_rent")) if value("standard_rent") else higher
 
 
 def _fy_start(day) -> int:
@@ -226,11 +246,24 @@ class HousePropertyInterest(Schedule):
 
     def clean(self, data):
         out = super().clean(data)
+        if data.get("by_form"):
+            return {**out, "by_form": True, "low": bool(data.get("low")), **{k: to_decimal(data.get(k)) for k in ("year", "part")}}
         if any(x["preconstruction"] for x in out["loans"]) and not out["completed_on"]:
             raise ValidationError("Pre-construction interest is allowed in equal instalments from the year of completion: enter the date of completion.")
         return out
 
+    def by_form(self, d):
+        """From the house property form (house.py): the interest of the year, the fifth of the interest before completion, and
+        whether the low limit applies, as typed. The fifth goes with the first loan, so the loans add up to the claim."""
+        parts = [x["interest"] + (d["part"] if n == 0 else ZERO) for n, x in enumerate(d["loans"])]
+        total = d["year"] + d["part"]
+        return {"total": total, "low_cap": total if d["low"] else ZERO, "items": {"loans": [{"amount": a, "note": ""} for a in parts]},
+                "lines": [*(line(x["lender"] or label("hp_interest.loans", x["kind"]), x["interest"]) for x in d["loans"]),
+                          *([line("Interest before completion, one-fifth", d["part"])] if d["part"] else []), line("Interest u/s 24(b), before any limit", total, "total")]}
+
     def compute(self, d, ctx):
+        if d.get("by_form"):
+            return self.by_form(d)
         this_fy = int(ctx.ay[:4]) - 1
         done = d["completed_on"]
         parts, within = int(ctx.param("hp_preconstruction_instalments")), int(ctx.param("hp_completion_years"))
@@ -606,6 +639,8 @@ class EmployerNps(Schedule):
                 continue
             base, government = e.values.get(("basic_da_block", block.id), ZERO), block.meta.get("employer_category") in GOVERNMENT
             allowed, limit = (ctx.capped("80CCD(2)", x, salary_basic_da=base, is_govt_employer=government) for x in (paid, BIG))
+            if str(block.meta.get("employer_category") or "").startswith("pensioner"):  # a former employer pays no contribution
+                allowed = limit = ZERO
             pct = ctx.param("ded_80ccd2_pct_govt" if government else "ded_80ccd2_pct").normalize()
             employers.append({"block": block.id, "name": block.meta.get("name") or f"Employer {n}", "paid": paid, "basic_da": base, "allowed": allowed, "limit": limit,
                               "basis": f"Cap {pct:f}% of Basic + DA ({indian(base)})", "note": f"{indian(paid)} in salary; limit {pct:f}% of Basic + DA {indian(base)}"})
@@ -929,7 +964,7 @@ class Relief9091(Schedule):
             lines += [line(f"{c['country'] or 'Foreign tax'}: tax paid abroad", c["tax"]),
                       line("Indian tax on that income at the average rate", limit if c["income"] else None, note="" if c["income"] else "enter the foreign income to apply this limit")]
         work = [("Foreign tax paid", claimed), (f"Cap: Indian tax at the average rate, {rate * 100:.2f}%", total), ("Allowed", total)] if claimed > total else []
-        return {"total": total, "form_67": d["form_67"], "cap_working": work, "lines": lines + [
+        return {"total": total, "claimed": claimed, "form_67": d["form_67"], "cap_working": work, "lines": lines + [
             line("Relief u/s 90 to 91", total, "total", "" if d["form_67"] else "Form 67 must be filed to claim this relief")]}
 
 

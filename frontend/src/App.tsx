@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, auth } from "./api";
 import Login from "./pages/Login";
 import Clients from "./pages/Clients";
 import ClientPage from "./pages/ClientPage";
 import Computations from "./pages/Computations";
 import Sheet from "./pages/Sheet";
+import ItemSheet from "./pages/ItemSheet";
 import Imports from "./pages/Imports";
 import ImportReview from "./pages/ImportReview";
 import ItrInfo from "./pages/ItrInfo";
@@ -42,6 +44,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   const me = useMe();
   const nav = useNavigate();
   const qc = useQueryClient();
+  // on a small screen the menu is wider than the window: the page that is open stays in sight
+  const menu = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => { menu.current?.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "center" }); }, [pathname]);
   const logout = async () => {
     try { await api.logout(); } catch { /* token may already be gone */ }
     auth.set(null);
@@ -52,7 +58,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     <div className="shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">₹</span>CA Mitra</div>
-        <nav>
+        <nav ref={menu}>
           <NavLink to="/computations">Computations</NavLink>
           <NavLink to="/clients">Clients</NavLink>
           <NavLink to="/gst">GST</NavLink>
@@ -63,7 +69,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <NavLink to="/settings">Settings</NavLink>
         </nav>
         <div className="user">
-          {me.data && <span>{me.data.firm?.name} · {me.data.first_name || me.data.username} ({me.data.role})</span>}
+          {me.data && <span title={`${me.data.firm?.name ?? ""} · ${me.data.first_name || me.data.username} (${me.data.role})`}><span className="firm">{me.data.firm?.name} · </span>{me.data.first_name || me.data.username} ({me.data.role})</span>}
           <button onClick={logout}>Sign out</button>
         </div>
       </header>
@@ -84,6 +90,7 @@ export default function App() {
       <Route path="/" element={<Navigate to="/computations" replace />} />
       <Route path="/computations" element={<Private><Computations /></Private>} />
       <Route path="/computations/:id" element={<Private><Sheet /></Private>} />
+      <Route path="/computations/:id/items" element={<Private><ItemSheet /></Private>} />
       <Route path="/computations/:id/info" element={<Private><ItrInfo /></Private>} />
       <Route path="/pipeline" element={<Private><PipelinePage /></Private>} />
       <Route path="/reference" element={<Private><ReferencePage /></Private>} />

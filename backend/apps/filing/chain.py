@@ -163,8 +163,10 @@ def store_acknowledgement(comp, file):
 def payload(comp) -> dict:
     filing = Filing.objects.filter(computation=comp).select_related("ack_document").first()
     doc = filing.ack_document if filing else None
+    from apps.sheet import services as item_sheet
     default = practice_settings.resolve(comp.firm_id, comp.client, comp)["default_verification"]
     return {
+        "item_sheet": item_sheet.before_filing(comp),
         "default_verification": {"value": default.value, "scope_label": default.said} if default.value else None,
         "computation_id": comp.id, "status": comp.status, "verification_options": verification_options(comp), "verification": filing.verification if filing else "",
         "verified_on": filing.verified_on.isoformat() if filing and filing.verified_on else None, "acknowledgement": {"id": doc.id, "name": doc.original_name} if doc else None,

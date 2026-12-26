@@ -18,7 +18,7 @@ from apps.computation.engine import indian
 from apps.computation.ladder import TaxLadder
 from apps.computation.schedule_registry import ZERO, Schedule, amount, boolean, date, get, line, register, select, text
 from apps.core.services import client_age_band
-from apps.taxrules.services import MissingRule, RuleSet
+from apps.taxrules.services import MissingRule, rule_set
 
 FORMS = ("relief_89_arrears", "relief_89_commutation", "relief_89_compensation", "relief_89_gratuity")  # rows of the sheet
 REGIME = {"old": "Old regime", "new": "New regime"}
@@ -103,7 +103,7 @@ class _Relief89(Schedule):
                 why = "it is entered twice"
             else:
                 try:
-                    rules = RuleSet(ay, ctx.engine.status)
+                    rules = rule_set(ay, ctx.engine.status)
                     if y["regime"] in rules.regimes():
                         out.append((y, TaxLadder(rules, y["regime"], client_age_band(ctx.client, ay, ctx.engine.status), ctx.client)))
                     else:

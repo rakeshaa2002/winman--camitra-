@@ -8,6 +8,8 @@ pdfplumber==0.11.11
 pypdf==7.4.2
 # Excel in and out (gst app: Tally registers, GSTR-4A, the tables of a return)
 openpyxl==3.1.5
+# Runs the rules of the computation sheet, which are JavaScript files used as supplied (sheet app)
+quickjs-ng==0.18.0.2
 # Encrypts the saved portal passwords (portal app)
 cryptography==51.0.1
 # A public site (Dockerfile): the server program, and the page and its files handed out by Django itself

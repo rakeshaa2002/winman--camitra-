@@ -22,6 +22,7 @@ from . import einvoice, entries, history, registrations, rules, services, settin
 from .adapters import adapter
 from .models import FORM_NAMES, PORTALS, GstCredential, GstCredentialUse, GstPortalRequest, GstRegistration, GstReturn, GstSession, PortalRow
 from .periods import Period, financial_year
+from .reading import reading
 
 
 def _exact(data):
@@ -104,7 +105,8 @@ def client_registrations(request, client_id):
         d = request.data
         reg = registrations.register(client, str(d.get("gstin") or ""), _day(d.get("valid_from"), "Registered from"), d.get("tax_payer_type") or "", d.get("composition_category") or "", str(d.get("trade_name") or ""))
         return reply(reg_json(reg), status=status.HTTP_201_CREATED)
-    return reply([reg_json(r) for r in client.gst_registrations.all()])
+    with reading():
+        return reply([reg_json(r) for r in client.gst_registrations.prefetch_related("type_spans", "schemes")])
 
 
 @api_view(["GET", "POST"])

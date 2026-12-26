@@ -1,6 +1,7 @@
 // After filing: every filed return, what the department says about it, and where its figure differs from ours. Only the
 // differences need work; the rest closes itself.
 import { useState } from "react";
+import PageHead, { EmptyRow } from "../components/PageHead";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { api, openFile } from "../api";
@@ -23,10 +24,10 @@ export default function PostFiling() {
   };
   return (
     <div className="stack" style={{ gap: 14 }}>
-      <div className="row"><h1 className="grow">After filing</h1>
+      <PageHead title="After filing" said="What the department answered: intimations, refunds and demands.">
         <select className="select" aria-label="Assessment year" value={ay} onChange={(e) => set({ ay: e.target.value })}>
           <option value="">All assessment years</option>{q.data?.years.map((y) => <option key={y} value={y}>A.Y. {y}</option>)}
-        </select></div>
+        </select></PageHead>
       {alerts.data && alerts.data.length > 0 && (
         <section className="card stack" aria-label="Alerts">
           <h2>Needs attention ({alerts.data.length})</h2>
@@ -44,7 +45,7 @@ export default function PostFiling() {
         {FILTERS.map(([k, label]) => <button key={k} className={`btn sm${show === k ? " primary" : ""}`} aria-pressed={show === k} onClick={() => set({ show: k === "all" ? "" : k })}>{label} ({q.data?.counts[k] ?? 0})</button>)}
       </div>
       {(error || q.error) && <div className="alert err">{error || errorText(q.error)}</div>}
-      <div style={{ overflowX: "auto" }}>
+      <div className="table-wrap">
         <table className="list after">
           <thead><tr><th>Name</th><th>Latest status</th><th>Status date</th><th className="num">Tax/Refund as per Return</th><th className="num">Tax/Refund as per Intimation</th><th className="num">Difference</th><th>Intimation</th><th>Closed?</th><th>Remarks</th><th>PAN</th></tr></thead>
           <tbody>
@@ -60,7 +61,7 @@ export default function PostFiling() {
                 <td className="small">{r.remarks}</td><td>{r.pan}</td>
               </tr>
             ))}
-            {q.data?.rows.length === 0 && <tr><td colSpan={10} className="muted">{q.data.counts.all ? "No return fits this filter." : "No return is filed yet. A return comes here when it is recorded as filed."}</td></tr>}
+            {q.data?.rows.length === 0 && (q.data.counts.all ? <EmptyRow span={10} title="No return fits this filter" /> : <EmptyRow span={10} title="No return is filed yet">A return comes here when it is recorded as filed.</EmptyRow>)}
           </tbody>
         </table>
       </div>

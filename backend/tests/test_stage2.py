@@ -164,25 +164,21 @@ def test_dropped_field_stays_out(firm, preparer, make_comp):
     assert r.total("tax_on_employment") == 0 and r.total("d_80c") == 0 and r.total("salaries") == D(1515000 - 50000)
 
 
-def test_e_form16_refuses_an_itr2_return(firm, preparer, make_comp, client_meera):
+def test_e_form16_on_an_itr2_return_goes_into_the_break_up(firm, preparer, make_comp, client_meera):
+    """Refused until 26-12-2026; instruction B7 of the firm asks for it. The certificate has totals only, so the import says what is still to be split."""
     comp = make_comp()
     waiting = tick(stage(firm, SPECIMEN))
     ItrInfo.objects.create(computation=comp, answers={"director": True})
-    with pytest.raises(BusinessRuleError, match="does not hold enough to fill ITR-2 or ITR-3") as exc:
-        stage(firm, SPECIMEN, client=client_meera, ay=AY, kind="FORM16")
-    assert exc.value.code == "wrong_form" and "director" in str(exc.value).lower()
-    with pytest.raises(BusinessRuleError, match="goes on ITR-2"):
-        staging.commit(waiting, preparer)
-    assert stage(firm, SPECIMEN).status == "refused"
-    assert run(comp).total("salaries") == 0
+    done = staging.commit(waiting, preparer)
+    assert ComputationRow.objects.filter(computation=comp, sheet_node__key="sal_detail").exists()
+    assert any("not split yet" in str(x) for x in done.exceptions) and run(comp).total("salaries") == D(1440000)  # as on ITR-1
 
 
-def test_form16_that_pushes_the_return_off_itr1_leaves_nothing_behind(firm, preparer, make_comp):
+def test_form16_that_pushes_the_return_off_itr1_goes_into_the_break_up(firm, preparer, make_comp):
     comp = make_comp()
     i = staging.update_items(tick(stage(firm, SPECIMEN)), [{"key": "s17_1", "value": "60,00,000"}])
-    with pytest.raises(BusinessRuleError, match="exceeds Rs 50 lakh"):
-        staging.commit(i, preparer)
-    assert run(comp).total("salaries") == 0 and StagedImport.objects.get(pk=i.pk).status == "parsed"
+    staging.commit(i, preparer)
+    assert ComputationRow.objects.filter(computation=comp, sheet_node__key="sal_detail").exists() and StagedImport.objects.get(pk=i.pk).status == "posted"
 
 
 def test_form16_does_not_overwrite_another_route(firm, preparer, make_comp):
@@ -199,7 +195,7 @@ def test_a_form16_of_the_employers_own_making_says_so(api, firm, client_meera):
     raw = make_pdf(["FORM NO. 16", "PAN of the Employee ABCPM4821K", "Assessment Year 2026-27", "PART B", "(a) Salary as per provisions contained in section 17(1) 800000.00"])
     i = stage(firm, raw)
     got = api.get(f"/api/imports/{i.id}").data
-    assert got["status"] == "parsed" and "not by TRACES" in got["notice"] and not any(x["accepted"] for x in got["items"])
+    assert got["status"] == "parsed" and "not by TRACES" in got["notice"] and all(x["accepted"] for x in got["items"])
 
 
 def test_malformed_files_never_reach_the_return(firm, preparer, client_meera, make_comp):

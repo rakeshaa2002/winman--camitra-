@@ -27,7 +27,7 @@ export default function ReferencePage() {
   const lists = (ref.data?.lists ?? []).map((l) => ({ ...l, items: fits(l.title) ? l.items : l.items.filter((i) => fits(l.title, i.label, i.section)) })).filter((l) => l.items.length);
 
   return (
-    <div className="stack" style={{ maxWidth: 1100, gap: 14 }}>
+    <div className="stack mid" style={{ gap: 14 }}>
       <h1>Where do I enter this?</h1>
       <section className="card stack">
         <div className="row filters">

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from apps.computation import forms, schedule_registry
+from apps.computation import deductions, forms, schedule_registry
 from apps.computation.engine import indian
 from apps.computation.picker_catalogue import label
 from apps.salary import relief89, routes
@@ -141,8 +141,8 @@ class EntryChecks:
         """Every row somebody picked, on the sheet or inside a form, that says too little to be counted."""
         for key, rows in list(self.rows.items()):
             node = self.e.sheet.by_key[key]
-            if node.hidden or node.why_unavailable(self.e.status) or self.e.hidden_reason(node):
-                continue
+            if node.hidden or key in deductions.NODES or node.why_unavailable(self.e.status) or self.e.hidden_reason(node):
+                continue  # the Chapter VI-A list has its own check, VIA001
             for n, row in enumerate(rows, start=1):
                 if node.node_type == "repeat_slot":
                     nothing = n > node.default_instances and key not in NEEDS_NO_FIGURE and self.is_empty_block(row)

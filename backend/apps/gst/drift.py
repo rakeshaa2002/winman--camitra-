@@ -61,7 +61,7 @@ def _said(row, name: str, value) -> str:
 
 def lost_numbers(ret: GstReturn) -> list[dict]:
     """E-invoices whose IRN the portal took off after a change."""
-    return [{"table": m.TABLE, "id": r.pk, "name": entries.said_key(r), "irn_was": r.irn_was} for m in PortalRow.tables().values() if hasattr(m, "irn_was") for r in m.objects.filter(ret=ret, irn="").exclude(irn_was="")]
+    return [{"table": m.TABLE, "id": r.pk, "name": entries.said_key(r), "irn_was": r.irn_was} for m in entries.tables_of(ret) if hasattr(m, "irn_was") for r in m.objects.filter(ret=ret, irn="").exclude(irn_was="")]
 
 
 def payload(ret: GstReturn) -> dict:

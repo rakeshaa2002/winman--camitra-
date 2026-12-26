@@ -16,6 +16,7 @@ from apps.core.views import require_firm
 
 from . import amend, grid, kept, lifecycle, pay
 from .models import GstChallan, GstKeptFile
+from .reading import reading
 from .views import _day, _outcome, _reg, _ret, reply, request_json
 
 WORKBOOK = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -40,7 +41,8 @@ def _yes(value) -> bool:
 @api_view(["GET"])
 def filing(request, ret_id):
     """Where the return stands, its steps, every upload with its attempts, and everything that is kept with it."""
-    return reply(lifecycle.status(_ret(request, ret_id), request.user))
+    with reading():
+        return reply(lifecycle.status(_ret(request, ret_id), request.user))
 
 
 @transaction.non_atomic_requests

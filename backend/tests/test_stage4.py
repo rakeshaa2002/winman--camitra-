@@ -9,7 +9,7 @@ import pytest
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.computation import services as cs
+from apps.computation import deductions, services as cs
 from apps.computation.models import Computation, ComputationRow, ScheduleData, SheetNode, StatusHead
 from apps.core import statuses
 from apps.core.context import reset_current_user, set_current_user
@@ -499,8 +499,13 @@ def test_a_firm_is_shown_no_salary_lists(api):
 
 def test_hidden_rows_are_found_with_the_reason(make_comp, new_return):
     comp = make_comp("new")
-    hit = next(h for c, h in all_hits(finder.search(comp, "80D")) if c == "absent" and h["label"].startswith("80D:"))
-    assert "not allowed under the new regime" in hit["why_not"] and "old regime" in hit["why_not"]
+    # the deductions of Chapter VI-A can be entered under both regimes, so they are found with what the regime does to them
+    hits = [h for c, h in all_hits(finder.search(comp, "80D")) if c == "offered" and h["label"].startswith("80D:")]
+    assert len(hits) == 6 and all("Not allowed under the new regime" in h["note"] and "the old regime" in h["note"] for h in hits)
+    assert next(h for _, h in all_hits(finder.search(comp, "80JJAA")))["note"] == ""  # allowed under both
+    comp.filing_regime = "old"
+    comp.save()
+    assert all(not h.get("note") for _, h in all_hits(finder.search(comp, "80D")))
     firm_return = new_return("FIRM")
     hit = next(h for c, h in all_hits(finder.search(firm_return, "family pension")) if c == "absent")
     assert "Never applies to a partnership firm" in hit["why_not"]
@@ -510,22 +515,28 @@ def test_hidden_rows_are_found_with_the_reason(make_comp, new_return):
 def test_f_where_do_i_enter_this(make_comp, api):
     first = lambda q, **kw: finder.where(q, **kw)["answers"][0]
     a = first("80D parents")
-    assert a["label"] == "Parents premium" and a["path"][:2] == ["Deductions under Chapter VI-A", "80D: Health Insurance Premium"] and a["section"] == "80D"
+    assert a["label"] == "80D: Health insurance, parents" and a["path"] == ["Deductions under Chapter VI-A"] and a["section"] == "80D"
+    assert a["note"] == "Allowed only under the old regime."
     a = first("gratuity")
     assert a["label"] == "Gratuity" and a["path"] == ["Income from Salaries", "Employer", "Salaries, allowances and perquisites", "Salary Income"] and a["section"] == "10(10)"
     assert first("Form 16 TDS")["label"].startswith("TDS / TCS")
     a = first("44AD")
     assert a["section"] == "44AD" and a["path"][0] == "Profits and gains of Business or Profession" and not a.get("why_not")
-    assert first("PPF")["label"] == "Public provident fund" and first("10(13A)")["label"] == "House Rent Allowance" and first("mediclaim")["label"].startswith("80D")
+    assert first("PPF")["label"] == "80C: Public Provident Fund (PPF)" and first("10(13A)")["label"] == "House Rent Allowance" and first("mediclaim")["label"].startswith("80D")
     assert "24(b)" == first("home loan interest")["section"] and first("director")["path"][0] == "ITR Info"
+    assert first("80EE")["section"] == first("home loan sanctioned 2016")["section"] == "80EE"  # the special case, when it is asked for
     assert finder.where("xyzzy")["answers"] == []
     # with a return it says how to get there: the row first, if it still has to be picked
     comp = make_comp("old")
     r = api.get(f"/api/where?q=80D parents&computation={comp.id}").data["answers"][0]
-    assert r["place"] == {"node_key": "d_80d"} and r["pick"] == ["80D: Health Insurance Premium", "Parents premium"]
-    row = put(comp, "d_80d", {"items": [{"kind": "parents_premium", "amount": "30000"}]})
+    assert r["place"] == {"node_key": "v_d2"} and r["pick"] == ["80D: Health insurance, parents"] and not r["note"]
+    row = cs.insert_row(comp, "v_d2")
     r = api.get(f"/api/where?q=80D parents&computation={comp.id}").data["answers"][0]
-    assert r["place"]["row_id"] == row.id and r["place"]["form"] == {"table": "items", "index": 0, "field": ""} and r["pick"] == []
+    assert r["place"]["row_id"] == row.id and r["pick"] == []
+    # and into the form behind a row: the box the option stands in
+    row = put(comp, "sal_detail", {"allowances": [{"kind": "hra", "received": "120000"}]}, employer_block(comp))
+    r = api.get(f"/api/where?q=10(13A)&computation={comp.id}").data["answers"][0]
+    assert r["place"]["row_id"] == row.id and r["place"]["form"] == {"table": "allowances", "index": 0, "field": ""} and r["pick"] == []
 
 
 def test_every_section_word_leads_somewhere(db):
@@ -541,16 +552,21 @@ def test_lists_are_alphabetical_with_their_sections(api, make_comp):
         data = api.get(f"/api/reference?status={status}").data
         for x in data["lists"]:
             names = [i["label"].lower() for i in x["items"]]
-            assert names == sorted(names) and all(i["section"] for i in x["items"]), (status, x["title"])
+            if x["key"] == deductions.SLOT:  # Chapter VI-A has an order of its own: that of the list it was given
+                assert [i["key"] for i in x["items"]] == [k for k in deductions.OFFERED if k in {i["key"] for i in x["items"]}] and len(names) > 10
+            else:
+                assert names == sorted(names), (status, x["title"])
+            assert all(i["section"] for i in x["items"]), (status, x["title"])
     lists = {x["key"]: x for x in finder.reference()["lists"]}
-    assert len(lists["salary_detail.s17_1"]["items"]) == 12 and len(lists["form16.salary"]["items"]) == 4 and len(lists["house_property"]["items"]) == 4
+    assert len(lists["salary_detail.s17_1"]["items"]) == 15 and len(lists["form16.salary"]["items"]) == 4 and len(lists["house_property"]["items"]) == 4
     assert {"salary_detail.allowances", "via_slot", "cg.assets", "os_slot"} <= set(lists)
     # the same in the drop-downs of a return
     comp = make_comp("old")
     for i in walk(cs.recalculate(comp)["tree"]):
         if i["type"] == "picker":
             names = [o["label"].lower() for o in i["options"]]
-            assert names == sorted(names) and all(o["section"] for o in i["options"])
+            own_order = i["key"] == deductions.SLOT
+            assert (len(names) > 50 if own_order else names == sorted(names)) and all(o["section"] for o in i["options"])
     offers = cs.schedule_payload(comp, put(comp, "sal_detail", {}, employer_block(comp)))["schema"]["sections"][0]["picker"]["options"]
     assert {o["label"]: o["section"] for o in offers}["Gratuity"] == "10(10)"
 

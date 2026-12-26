@@ -322,7 +322,7 @@ def issues(ret: GstReturn, shown_form: dict) -> list[dict]:
         return []
     out = {"GSTR1": _of_sales, "IFF": _of_sales, "GSTR1A": _of_sales, "GSTR3B": _of_summary, "CMP08": _of_statement, "GSTR9": annual_screen.issues, "GSTR9C": annual_screen.issues}.get(ret.form, lambda r: [])(ret)
     out = [*_of_portal(ret), *out]
-    refused = [r for model in PortalRow.tables().values() for r in model.objects.filter(ret=ret).exclude(portal_error="")]
+    refused = [r for model in entries.tables_of(ret) for r in model.objects.filter(ret=ret).exclude(portal_error="")]
     return [*(_said("error", f"The portal did not take {r.key_text}: {r.portal_error}") for r in refused), *out]
 
 

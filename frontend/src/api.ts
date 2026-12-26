@@ -1,5 +1,6 @@
 // Typed API client. Token in localStorage; every call goes to /api (proxied to Django in dev).
 import type {
+  PickerOption,
   AisComparison, AuditEntry, Challan, ChallanKind, ChangeFilter, ChangeList, Client, ComputationHeader, Entry26AS, FilingAlert, FilingState, InfoAnswer, ItrInfo, Outputs, Pipeline, PipelineOne,
   PortalLogin, PortalRequest, PostFilingQueue, Reference, SchedulePayload, SearchResult, Settings, SettingScope, SheetPayload, StagedImport, Statement, StatusInfo, User, WhereResult,
 } from "./types";
@@ -150,11 +151,14 @@ export const api = {
     Object.entries(q).forEach(([k, v]) => v != null && p.set(k, String(v)));
     return get<SchedulePayload>(`/computations/${id}/schedule?${p}`);
   },
-  saveSchedule: (id: number, rowId: number, data: Record<string, unknown>) =>
-    put<{ schedule: SchedulePayload; sheet: SheetPayload }>(`/computations/${id}/schedule/${rowId}`, { data }),
+  /** checked: a form that shows its own errors; the server refuses it while one stands. */
+  saveSchedule: (id: number, rowId: number, data: Record<string, unknown>, checked = false) =>
+    put<{ schedule: SchedulePayload; sheet: SheetPayload }>(`/computations/${id}/schedule/${rowId}`, checked ? { data, checked } : { data }),
   /** The working for data that is not saved yet; nothing is stored. */
   previewSchedule: (id: number, rowId: number, data: Record<string, unknown>) =>
     post<{ outputs: Outputs }>(`/computations/${id}/schedule/${rowId}/preview`, { data }),
+  /** A row name of the firm's own, for the lists of the salary form. */
+  addSalaryName: (id: number, name: string, group: string) => post<{ slot: string; option: PickerOption }>(`/computations/${id}/salary-names`, { name, group }),
   /** Review, approval, back to draft. Approving with open warnings is refused (code "open_warnings") until open_warnings_seen says they were read. */
   changeStatus: (id: number, status: string, open_warnings_seen = false) => post<SheetPayload>(`/computations/${id}/status`, { status, open_warnings_seen }),
   /** A revised, updated, rectified or discarded return of a filed one, or the fresh return after a discarded one. */

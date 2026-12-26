@@ -54,7 +54,7 @@ def _used_before(ret: GstReturn, row) -> list[dict]:
 
 def _of_rows(ret: GstReturn) -> tuple[list[dict], list[dict]]:
     errors, warnings = [], []
-    for model in PortalRow.tables().values():
+    for model in entries.tables_of(ret):
         mine = model.objects.filter(ret=ret).exclude(portal_state=DELETING)
         for row in (mine.prefetch_related("lines") if model.HAS_LINES else mine):
             where, name = _schedule(ret, row), entries.said_key(row)

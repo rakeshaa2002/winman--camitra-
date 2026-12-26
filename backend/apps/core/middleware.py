@@ -1,3 +1,4 @@
+from . import reading
 from .context import reset_current_user, set_current_user
 
 
@@ -11,6 +12,7 @@ class CurrentUserMiddleware:
         user = getattr(request, "user", None)
         token = set_current_user(user if user is not None and user.is_authenticated else None)
         try:
-            return self.get_response(request)
+            with reading.one_request():
+                return self.get_response(request)
         finally:
             reset_current_user(token)

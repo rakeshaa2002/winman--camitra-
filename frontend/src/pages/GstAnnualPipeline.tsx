@@ -1,5 +1,6 @@
 // The annual returns of every GSTIN of the firm for one year: GSTR-9, then GSTR-9C, then DRC-03. Each waits for the one
 // before it, as on the portal, so this page shows who is held up, at which step and by what.
+import PageHead, { EmptyRow } from "../components/PageHead";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { STEP_SAID } from "../components/GstAnnual";
@@ -18,11 +19,10 @@ export default function GstAnnualPipeline() {
   const put = (changes: Record<string, string>) => { const next = new URLSearchParams(at); Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k))); setAt(next); };
   const rows = d?.rows.filter((r) => !step || r.steps.some((s) => s.code === step && s.state === state)) ?? [];
   return (
-    <div className="stack annual-pipeline" style={{ maxWidth: 1240 }}>
-      <div className="row">
-        <h1 className="grow"><Link to="/gst" className="muted">GST</Link> <span className="muted">/</span> Annual returns</h1>
+    <div className="stack annual-pipeline">
+      <PageHead title="Annual returns" way={<Link to="/gst" className="muted">GST</Link>}>
         {d && <select className="select" aria-label="Financial year" value={d.fy} onChange={(e) => put({ fy: e.target.value, step: "", state: "" })}>{d.years.map((y) => <option key={y} value={y}>FY {y}</option>)}</select>}
-      </div>
+      </PageHead>
       {q.error && <div className="alert err">{errorText(q.error)}</div>}
       {!d && !q.error && <div className="muted">Loading…</div>}
       {d && <>
@@ -35,11 +35,11 @@ export default function GstAnnualPipeline() {
           <thead><tr><th>Client</th><th>GSTIN</th>{STEPS.map(([code, name]) => <th key={code}>{name}</th>)}</tr></thead>
           <tbody>
             {rows.map((r) => <tr key={r.registration} data-gstin={r.gstin}>
-              <td>{r.client_name}{r.trade_name && <div className="muted small">{r.trade_name}</div>}</td>
+              <td className="lead">{r.client_name}{r.trade_name && <div className="muted small">{r.trade_name}</div>}</td>
               <td className="nowrap"><Link to={`/gst/${r.registration}?on=${d.on}&type=YEAR`}>{r.gstin}</Link></td>
               {STEPS.map(([code]) => { const s = r.steps.find((x) => x.code === code); return <td key={code} data-step={code} data-state={s?.state} className={r.at === code ? "at" : ""}>{s && <><span className={`badge ${STEP_SAID[s.state][1]}`}>{STEP_SAID[s.state][0]}</span><div className="muted small">{s.why}</div></>}</td>; })}
             </tr>)}
-            {!rows.length && <tr><td colSpan={5} className="muted">{d.rows.length ? "None at this step." : "No regular GSTIN in this year."}</td></tr>}
+            {!rows.length && <EmptyRow span={5} title={d.rows.length ? "None at this step" : "No regular GSTIN in this year"} />}
           </tbody>
         </table>
         {step && <button className="btn sm" style={{ alignSelf: "start" }} onClick={() => put({ step: "", state: "" })}>Show all {d.rows.length}</button>}

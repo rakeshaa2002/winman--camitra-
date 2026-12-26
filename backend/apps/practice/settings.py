@@ -17,6 +17,7 @@ from django.db.models import Q
 
 from apps.core import statuses
 from apps.core.exceptions import BusinessRuleError
+from apps.core.reading import once
 from apps.taxrules.models import REGIMES
 
 from .models import SettingValue
@@ -98,7 +99,7 @@ def stored(firm_id=None, client_id=None, computation_id=None) -> dict[str, dict]
         if pk:
             where |= Q(scope=scope, **{column: pk})
     out: dict = {}
-    for s in SettingValue.objects.filter(where):
+    for s in once(("settings", firm_id, client_id, computation_id), lambda: list(SettingValue.objects.filter(where))):
         out.setdefault(s.key, {})[s.scope] = s.value
     return out
 
@@ -115,9 +116,9 @@ def _fits_regime(status, ay):
     if not status or not ay:
         return lambda v: True
     def fits(value):
-        from apps.taxrules.services import MissingRule, RuleSet
+        from apps.taxrules.services import MissingRule, rule_set
         try:
-            return value == AUTOMATIC or value in RuleSet(ay, status).regimes()
+            return value == AUTOMATIC or value in rule_set(ay, status).regimes()
         except MissingRule:
             return False
     return fits

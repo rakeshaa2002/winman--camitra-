@@ -21,7 +21,7 @@ from apps.core.ay import previous_year_end
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import audit_event
 from apps.practice import pipeline
-from apps.taxrules.services import RuleSet
+from apps.taxrules.services import RuleSet, rule_set
 
 from . import alerts, challans
 from .models import ORDER_KINDS, STATES, FilingStatus, Intimation, PostFiling
@@ -41,7 +41,7 @@ CORRECTING = {"154_CPC", "154_AO", "139(5)", "139(8A)", "DISCARDED"}  # routes t
 
 
 def _rules(comp) -> tuple[RuleSet, str]:
-    return RuleSet(comp.ay, comp.assessee_status), comp.filing_regime
+    return rule_set(comp.ay, comp.assessee_status), comp.filing_regime
 
 
 def _post(comp) -> PostFiling:

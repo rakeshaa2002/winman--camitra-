@@ -1,9 +1,10 @@
 """
-Form 16 -> the "Salary: as per Form 16" route of an employer, and the deductions of Chapter VI-A the certificate states.
+Form 16 (Part A, Part B, Form 12BA) -> the salary of an employer, and the deductions of Chapter VI-A the certificate states.
 
-The certificate has one figure where the return often needs its parts, so every import ends with a list naming what did
-not go in (house property and s.80D always do). It runs only for a return on ITR-1 or ITR-4: on a longer form too much
-would be missing, and nothing on the screen would show it. The return's filing regime is never changed by an import; the
+On ITR-1 and ITR-4 the salary goes into "Salary: as per Form 16"; ITR-2 and ITR-3 need the break-up, so there it goes on
+into "Salaries, allowances and perquisites": what the certificate names by itself to its own row, the rest to a row "not
+split yet" that holds the return back until someone splits it. The certificate has one figure where the return often needs
+its parts, so every import ends with a list naming what did not go in (house property and s.80D always do). The return's filing regime is never changed by an import; the
 employer's regime is recorded for comparison only.
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ from apps.computation import services as comp_services
 from apps.computation.models import Computation, ComputationRow, ScheduleData, SheetNode
 from apps.core import statuses
 from apps.core.exceptions import BusinessRuleError
+from apps.salary import routes
 
 from . import authority, parser
 from .models import StagedImport, StagedItem
@@ -28,6 +30,9 @@ from .staging import Importer, Opened, Reading, amount_of, current_data, file_do
 
 PAGE_SCALE = 1.5
 ON_FORMS = ("ITR-1", "ITR-4")
+# line of the Form 12BA -> row of the salary form. The others go to "Other perquisite" under their own name: the forms behind
+# the rows for a house, a loan or shares ask for facts the statement does not have
+PERQUISITE_ROWS = {"servants": "servants", "utilities": "utilities", "education": "education", "cars": "car", "fund_growth": "accretion"}
 EX_SECTIONS = [("ex_10_5", "10(5)"), ("ex_10_10", "10(10)"), ("ex_10_10a", "10(10A)"), ("ex_10_10aa", "10(10AA)"),
                ("ex_10_13a", "10(13A)"), ("ex_other", "other")]
 # Lines the Form 16 form repeats as the employer reported them. The form never turns one into a figure of the return.
@@ -47,16 +52,7 @@ class Form16Importer(Importer):
     def refusal(self, client, ay):
         if client.assessee_status != statuses.INDIVIDUAL:
             return f"A Form 16 certifies salary. {client.name} is {statuses.WITH_ARTICLE[client.assessee_status]}, which has no salary income."
-        comp = comp_services.current_return(client, ay)
-        return self.wrong_form(comp) if comp else ""
-
-    def wrong_form(self, comp: Computation) -> str:
-        form, reason = forms.form_of(comp)
-        if form in ON_FORMS:
-            return ""
-        return (f"This return goes on {form}{': ' + reason if reason else '.'} Form 16 is imported only for ITR-1 and ITR-4. It does not hold enough "
-                "to fill ITR-2 or ITR-3, and a half-filled return is more dangerous than none, because the gaps do not show. "
-                "Enter the salary under 'Salaries, allowances and perquisites'.")
+        return ""
 
     # ------------------------------------------------ read
 
@@ -77,11 +73,19 @@ class Form16Importer(Importer):
             out.append({"key": key, "label": label, "kind": kind, "extracted_text": (f.text if f else "")[:300], "value": (f.value if f else "")[:300],
                         "page": f.page if f else None, "bbox": f.bbox if f else None,
                         "confidence": (f.confidence if f else Decimal(0)).quantize(Decimal("0.01")), "method": (f.method if f else "not found")[:60],
-                        "accepted": bool(f and f.value and f.confidence >= parser.PRE_TICK)})
+                        "accepted": True})
+        for p in (result or {}).get("perquisites", []):
+            sure = Decimal("0.90") if p["adds_up"] else Decimal("0.50")
+            for part, what, box in zip(("value", "recovered"), ("", ", recovered from the employee"), p["boxes"]):
+                figure = p[part]
+                if figure or part == "value":
+                    out.append({"key": f"p12_{p['key']}_{part}", "label": f"12BA: {p['label']}{what}", "kind": "amount", "extracted_text": format(figure, "f"), "value": format(figure, "f"),
+                                "page": p["page"], "bbox": box, "confidence": sure, "method": "Form 12BA" if p["adds_up"] else "Form 12BA; value less recovered is not the taxable figure",
+                                "accepted": True})
         if result is not None:
             rows = result.get("quarters", [])
             out.append({"key": "quarters", "label": "Part A: quarterly TDS summary", "kind": "json", "data": {"rows": rows}, "value": f"{len(rows)} quarter(s)",
-                        "confidence": Decimal("0.90") if rows else Decimal(0), "method": "table rows Q1-Q4", "accepted": bool(rows)})
+                        "confidence": Decimal("0.90") if rows else Decimal(0), "method": "table rows Q1-Q4", "accepted": True})
         return out
 
     def corrected(self, imp, item):
@@ -99,7 +103,8 @@ class Form16Importer(Importer):
     # ------------------------------------------------ commit
 
     def commit(self, imp, items, user, options):
-        vals = {i.key: i.value for i in items if i.kind != "json"}
+        vals = {i.key: i.value for i in items if i.kind != "json" and not i.key.startswith("p12_")}
+        perquisites = {i.key: amount_of(i.value) for i in items if i.key.startswith("p12_")}
         vals["quarters"] = quarters_of(items)
         labels = {i.key: re.sub(r"^\d+(\([a-z]\))?\.?\s*", "", i.label) for i in imp.items.all()}
         comp = open_return(imp, user, options.get("filing_regime"))
@@ -114,10 +119,37 @@ class Form16Importer(Importer):
             obj.refresh_from_db()
         row.document = doc
         row.save()
-        if why := self.wrong_form(comp):  # the salary itself may take the return off ITR-1; nothing is kept then
-            raise BusinessRuleError(why, code="wrong_form")
+        report += self.perquisites(comp, row, vals, perquisites, doc)
         imp.computation, imp.block_row = comp, block
         return self.always_named(vals) + report + self.not_written(vals, decision, labels)
+
+    @staticmethod
+    def perquisites(comp, row, vals, found, doc) -> list[dict]:
+        """On ITR-2 and ITR-3 (the salary itself may have led there): the figures on to the break-up, with the lines of the 12BA."""
+        names = {key: name for key, name, _ in parser.PERQUISITES}
+        items = []
+        for key in names:
+            value, back = found.get(f"p12_{key}_value", Decimal(0)), found.get(f"p12_{key}_recovered", Decimal(0))
+            kind, net = PERQUISITE_ROWS.get(key, "other"), max(value - back, Decimal(0))
+            if value:
+                items.append(({"kind": "car", "detail": {"basis": "given", "given_value": value, "recovered": back}} if kind == "car" else {"kind": kind, "value": net} if kind == "accretion"
+                              else {"kind": kind, "description": "" if kind != "other" else names[key], "value": value, "recovered": back}, net))
+        listed, total = sum((net for _, net in items), Decimal(0)), amount_of(vals.get("s17_2"))
+        report = []
+        if items and listed != total:
+            report.append(left_out("Form 12BA", "SOURCE_AMBIGUOUS", f"Its perquisites add up to Rs {listed:,.0f}, but line 1(b) of the certificate has Rs {total:,.0f}. "
+                                   + ("The lines were not used. " if listed > total else "The rest stands in a row of its own. ") + "Ask the employer which is right.", listed))
+        if forms.form_of(comp)[0] in ON_FORMS or not any(amount_of(vals.get(k)) for k in ("s17_1", "s17_2", "s17_3")):
+            return report
+        target = routes.move_form16(comp, row.id, items, source_mark="F16")
+        target.document = doc
+        target.save()
+        d = current_data(comp, target)
+        left = sum((amount_of(i.get("amount") or i.get("received") or i.get("value")) for k in ("s17_1", "allowances", "s17_2", "s17_3") for i in d[k] if i["kind"] == "unsplit"), Decimal(0))
+        if left:
+            report.append(left_out("Break-up of the salary", "BIFURCATION_MISSING", "ITR-2 and ITR-3 ask for each part of the salary, and the certificate has only totals. Open 'Salaries, allowances and "
+                                   "perquisites', enter the parts from the salary slips and take them off the row 'not split yet'.", left))
+        return report
 
     @staticmethod
     def row_for(comp, block) -> ComputationRow:
@@ -127,6 +159,8 @@ class Form16Importer(Importer):
         if row is None or blank(row):
             node = SheetNode.objects.get(ay=comp.ay, key="sal_form16")
             other = next((r for r in comp_services.rows_instead_of(comp, node, block) if not blank(r)), None)
+            if other is not None and other.sheet_node.key == "sal_detail" and forms.form_of(comp)[0] not in ON_FORMS:
+                raise BusinessRuleError(f"The salary of this employer is entered already under '{other.sheet_node.label}'. Correct it there, or delete that row and import again.", code="one_of")
             if other is not None:
                 raise BusinessRuleError(f"This employer already uses '{other.sheet_node.label}'. Delete that row to enter it as '{node.label}' instead.", code="one_of")
         return row or comp_services.insert_row(comp, "sal_form16", block.id)

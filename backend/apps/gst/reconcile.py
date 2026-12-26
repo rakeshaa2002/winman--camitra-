@@ -88,6 +88,13 @@ def fetched(reg, period: Period) -> dict | None:
     return {"at": imp.created_at if imp else docs.latest("created_at").created_at, "made_on": (imp.layout.get("made_on") or None) if imp else None, "by": imp.created_by.username if imp and imp.created_by_id else "", "import": imp.id if imp else None, "count": count}
 
 
+def periods_fetched(reg) -> set[tuple]:
+    """(first day, last day) of every period fetched() knows of, in two queries for all of them."""
+    imports = StagedImport.objects.filter(registration=reg, kind="GSTR2B_JSON", status="posted")
+    documents = GstInwardDocument.objects.filter(registration=reg, source=GstInwardDocument.S2B)
+    return {period for found in (imports, documents) for period in found.order_by().values_list("period_start", "period_end").distinct()}
+
+
 def _hold(recon: GstReconciliation) -> GstReconciliation:
     held = GstReconciliation.objects.select_for_update().get(pk=recon.pk)
     held.registration = recon.registration

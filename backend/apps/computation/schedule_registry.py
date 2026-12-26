@@ -27,6 +27,7 @@ COLUMNS
   taxable; perquisites: value | recovered | net value). A field with "col" is typed in that column, any other field
   under the name of the row. A field with "in_detail" is a field of the calculator behind "...", typed on the row.
   "fixed" kinds are always there, first and in that order, and cannot be removed.
+  A field with "beside" belongs to a figure the server fills (over()); the browser draws it in the cell of that figure.
   "foot" rows end the block: {"key", "label", "style"} takes its figures from outputs["foot"][key] = {column: amount};
   {"field": field, "col": column} is typed.
 
@@ -139,6 +140,11 @@ def shown_if(field, other):
     return {**field, "shown_if": other}
 
 
+def over(name, label):
+    """A figure a person may type in place of the one the server works out. None = not typed; 0 is a figure."""
+    return {"name": name, "label": label, "type": "over", "help": "", "beside": True}
+
+
 def with_default(field, value):
     return {**field, "default": value}
 
@@ -149,7 +155,7 @@ def to_decimal(value, field_label="value") -> Decimal:
     if isinstance(value, bool):
         raise ValidationError(f"{field_label}: expected an amount")
     try:
-        d = Decimal(str(value).replace(",", "").strip())
+        d = Decimal(str(value).replace(",", "").replace("\u20b9", "").replace(" ", "").strip())  # 14,08,000 or Rs sign typed with it
     except InvalidOperation as exc:
         raise ValidationError(f"{field_label}: '{value}' is not a number") from exc
     if not d.is_finite():
@@ -291,7 +297,7 @@ class Schedule:
                     kinds[key] = {"label": label(p["slot"], key), "section": f"{{s:{k['section']}}}" if k["section"] else "",
                                   "fields": k["fields"], "blank": self.to_json(blank),
                                   "sub": get(k["sub"]).full_schema(offers) if k["sub"] else None}
-                sec = {**sec, "picker": {**p, "kinds": kinds, "options": offers(p["slot"])}}
+                sec = {**sec, "picker": {**p, "kinds": kinds, "options": sorted(offers(p["slot"]), key=lambda o: o["key"] not in p["seed"])}}
             out["sections"].append(sec)
         return out
 
@@ -300,6 +306,8 @@ class Schedule:
         t = f["type"]
         if t == "amount" or t == "number":
             return to_decimal(v, f["label"])
+        if t == "over":
+            return None if v is None or not str(v).strip() else to_decimal(v, f["label"])
         if t == "bool":
             return bool(v) and v not in ("false", "0", 0)
         if t == "date":
@@ -354,6 +362,12 @@ class Schedule:
             if not out[name]:
                 data.update({b: [] for b in blocks})
         return out
+
+    def stamp(self, data: dict, regime: str) -> None:
+        """Notes the filing regime of the moment beside what a person typed for it."""
+
+    def before_saving(self, data: dict) -> None:
+        """What a form shows as an error of its own while it is typed, but no one may store: raises ValidationError."""
 
     @staticmethod
     def to_json(data):

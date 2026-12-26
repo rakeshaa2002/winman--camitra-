@@ -112,9 +112,9 @@ def different_months(comp, block_row_id, months: dict):
 
 
 @transaction.atomic
-def move_form16(comp, row_id) -> ComputationRow:
+def move_form16(comp, row_id, perquisites=(), source_mark="MANUAL") -> ComputationRow:
     """The salary figures of a Form 16 into the detailed schedule, which ITR-2 and ITR-3 need. What the certificate gives by
-    itself goes to its own row; the rest of each total stands in a row "not split yet", so taxable salary stays the same. The
+    itself goes to its own row (perquisites: those of the Form 12BA, as rows of the schedule with what each comes to); the rest of each total stands in a row "not split yet", so taxable salary stays the same. The
     employer, the TDS and the other lines of the certificate stay where they are."""
     source = _row(comp, row_id, "sal_form16")
     form, detail = schedule_registry.get("form16"), schedule_registry.get("salary_detail")
@@ -142,20 +142,30 @@ def move_form16(comp, row_id) -> ComputationRow:
     def put(block: str, kind: str, **values):
         new[block] = [i for i in new[block] if i["kind"] != kind] + [{"kind": kind, **values}]
 
-    for kind, amount in (("basic", d["basic"]), ("da", d["da"]), ("nps_employer", d["nps_employer"])):
+    split = lambda *kinds: sum((r["amount"] for r in d["split_a"] if r["kind"] in kinds), ZERO)
+    basic, da = split("basic") or d["basic"], split("da") or d["da"]
+    if not (basic or da):
+        basic = d["basic_da"]  # the short form keeps basic and DA as one figure
+    hra_received, nps = split("hra") or d["hra_received"], split("nps") or d["nps_employer"]
+    rents = d["rents"]
+    rent_paid = sum((r["months"] * r["rent_pm"] for r in rents), ZERO) or d["rent_paid"]
+    city, landlord_pan = (rents[0]["city"], rents[0]["pan"]) if rents else (d["city"], d["landlord_pan"])
+    for kind, amount in (("basic", basic), ("da", da), ("nps_employer", nps)):
         if not has("s17_1", kind) and take(amount, "s17_1"):
             put("s17_1", kind, amount=amount)
     left = []  # exemptions the detailed schedule works out from facts the certificate does not have
     for i in d["exemptions"]:
         x, words = i["amount"], label("form16.exemptions", i["kind"])
-        if i["kind"] == "hra" and d["hra_received"] and d["basic"] and not has("allowances", "hra") and take(d["hra_received"], "allowances", "s17_1"):
-            put("allowances", "hra", received=d["hra_received"], rent_paid=d["rent_paid"], city=d["city"], landlord_pan=d["landlord_pan"])
+        if i["kind"] == "hra" and hra_received and basic and not has("allowances", "hra") and take(hra_received, "allowances", "s17_1"):
+            put("allowances", "hra", received=hra_received, rent_paid=rent_paid, city=city, landlord_pan=landlord_pan)
             continue
         block, kind, values = SAME_EXEMPTION.get(i["kind"], (None, None, None))
         if block and not has(block, kind) and take(x, *(("allowances", "s17_1") if block == "allowances" else ("s17_3", "s17_1"))):
             put(block, kind, **values(x))
         elif x:
             left.append(f"{words} Rs {x:,.0f}")
+    if perquisites and sum((net for _, net in perquisites), ZERO) <= part["s17_2"]:
+        new["s17_2"] += [item for item, net in perquisites if take(net, "s17_2")]
     for block, total, name in (("s17_1", "s17_1", "amount"), ("allowances", "allowances", "received"), ("s17_3", "s17_3", "amount"), ("s17_2", "s17_2", "value")):
         if part[total]:
             before = next((i[name] for i in new[block] if i["kind"] == "unsplit"), ZERO)
@@ -167,14 +177,15 @@ def move_form16(comp, row_id) -> ComputationRow:
         next(i for i in new["s17_1"] if i["kind"] == "unsplit")["note"] = note
     new["exempt_perqs"] += [{"kind": i["kind"], "description": i["description"], "amount": i["amount"]} for i in d["exempt_perqs"]]
     new.update(allowances_on=bool(new["allowances"]), s17_3_on=bool(new["s17_3"]), s17_2_on=bool(new["s17_2"]))
-    services.save_schedule(comp, target, detail.to_json(new))
+    services.save_schedule(comp, target, detail.to_json(new), source=source_mark)
     target.refresh_from_db()
     if source.document_id and not target.document_id:
         target.document_id = source.document_id
     if source.meta.get("months"):
         target.meta = {**target.meta, "months": sorted({*source.meta["months"], *(target.meta.get("months") or [])})}
     target.save()
-    kept.data = form.to_json({**d, "salary": [], "exemptions": [], "exempt_perqs": [], "hra_received": ZERO, "rent_paid": ZERO, "basic": ZERO, "da": ZERO, "basic_da": ZERO, "nps_employer": ZERO})
+    kept.data = form.to_json({**d, "salary": [], "exemptions": [], "exempt_perqs": [], "hra_received": ZERO, "rent_paid": ZERO, "basic": ZERO, "da": ZERO, "basic_da": ZERO, "nps_employer": ZERO,
+                                  "split_a": [], "split_b": [], "split_c": [], "rents": []})
     kept.outputs = {}
     kept.save()
     if source.meta.pop("months", None):

@@ -26,13 +26,15 @@ from apps.computation.labels import Labels
 from apps.computation.models import FILING_SECTIONS, SOURCES, ComputationRow, SheetNode
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import AuditLog
+from apps.core.reading import ids_of
 from apps.taxrules.models import REGIMES
 
 from . import settings as practice_settings
 from .models import OPTION_STATES
 
 ROW, FORM, INFO = "computation.ComputationRow", "computation.ScheduleData", "filing.ItrInfo"
-OF_THE_RETURN = (ROW, FORM, INFO, "documents.ValidationResult", "filing.Filing", "filing.Challan", "filing.Intimation", "filing.PostFiling", "practice.SettingValue", "practice.RegimeOption")
+ITEM, SHEET, ANSWER = "sheet.ItemRow", "sheet.ItemSheet", "sheet.DocumentAnswer"  # the computation sheet of the five statuses
+OF_THE_RETURN = (ROW, FORM, INFO, "documents.ValidationResult", "filing.Filing", "filing.Challan", "filing.Intimation", "filing.PostFiling", "practice.SettingValue", "practice.RegimeOption", ITEM, SHEET, ANSWER)
 HEADER = {"filing_regime": ("Filing regime", dict(REGIMES)), "employer_regime": ("Regime used by payroll", dict(REGIMES)), "itr_form": ("Return form chosen", {}), "filing_section": ("Return filed u/s", dict(FILING_SECTIONS)),
           "expected_filing_date": ("Expected filing date", {}), "original_ack_no": ("Original ack. no.", {}), "original_filing_date": ("Original filed on", {}), "ack_no": ("Acknowledgement no.", {}),
           "filed_on": ("Filed on", {})}
@@ -50,6 +52,8 @@ CHOICES = {"regime": dict(REGIMES), "state": dict(OPTION_STATES)}
 BLANK = (None, "", "0", "0.00", False, [], {})
 TOGETHER = dt.timedelta(seconds=2)  # entries of one save
 PAGE = 200
+SHEET_HEAD = {"employer": "Employer", "opt": "Tax option", "turn": "Turnover", "country": "Country", "pe": "Office in India", "due": "Due date"}
+NOT_FIGURES = ("TAN", "TAN of employer", "Policy or account number")
 
 
 # ---------------------------------------------------------------- finding the entries
@@ -59,8 +63,8 @@ def _records(comp) -> dict[str, set[str]]:
     ids: dict[str, set[str]] = {m: set() for m in OF_THE_RETURN}
     for model, record in AuditLog.objects.filter(model__in=OF_THE_RETURN, field="computation_id", new_value=str(comp.pk)).values_list("model", "record_id"):
         ids[model].add(record)
-    for model in OF_THE_RETURN:  # made without an entry of their own, by an upgrade of the database
-        ids[model] |= {str(i) for i in registry.get_model(model).objects.filter(computation=comp).values_list("pk", flat=True)}
+    for model, there in ids_of(OF_THE_RETURN, computation=comp).items():  # made without an entry of their own, by an upgrade of the database
+        ids[model].update(there)
     return ids
 
 
@@ -103,6 +107,7 @@ class Teller:
         self.form_of_row = {row: s.data for s in comp.schedules.all() for row in [str(s.row_id)]}
         self.firsts: dict = {}
         self.lines: list[dict] = []
+        self._item_words = None
 
     # ---- rows and their paths, gone ones put together from the log
     def learn(self, log: AuditLog):
@@ -156,7 +161,7 @@ class Teller:
     def tell(self, log: AuditLog, saved: list[AuditLog]):
         """`saved`: the entries of the same save."""
         teller = {ROW: self.row, FORM: self.form, INFO: self.info, "computation.Computation": self.head, "core.Client": self.client, "practice.SettingValue": self.setting,
-                  "documents.ValidationResult": self.check, "imports.StagedImport": self.imported}.get(log.model, self.other)
+                  "documents.ValidationResult": self.check, "imports.StagedImport": self.imported, ITEM: self.item, SHEET: self.item_sheet, ANSWER: self.document}.get(log.model, self.other)
         teller(log, saved)
 
     def row(self, log, saved):
@@ -205,7 +210,7 @@ class Teller:
         if not schedule_registry.has(code):
             return
         for where, what, before, after, kind in differences(schedule_registry.get(code), old, new):
-            self.say(log, [*path, *map(self.labels.fill, where)], self.labels.fill(what), before, after, kind, place)
+            self.say(log, [*path, *map(self.labels.fill, where)], self.labels.fill(what), self.labels.fill(before), self.labels.fill(after), kind, place)
 
     def info(self, log, saved):
         if log.field != "answers" or any(abs(log.timestamp - at) < TOGETHER for at in self.filed_at):
@@ -262,6 +267,55 @@ class Teller:
     def imported(self, log, saved):
         self.say(log, ["Imports"], log.note)
 
+    # ---- the computation sheet of the five statuses
+    @property
+    def item_words(self) -> dict:
+        if self._item_words is None:
+            from apps.sheet import rules
+            self._item_words = rules.call(self.c.ay, "names")
+        return self._item_words
+
+    def item(self, log, saved):
+        code = self.firsts.get((log.model, log.record_id), {}).get("code") or next(iter(self.c.item_rows.filter(pk=log.record_id).values_list("code", flat=True)), "")
+        words = self.item_words.get(code)
+        if words is None or log.action == "create" and (log.field != "boxes" and not (log.field == "code" and not any(x.field == "boxes" for x in saved)) or log.timestamp - self.c.created_at < TOGETHER
+                                                        or any(x.field == "source" and x.new_value == "OLD" for x in saved)):
+            return
+        path = [words["section"], words["label"]]
+        if log.action == "delete":
+            return self.say(log, path[:1], f"Deleted: {path[1]}", ", ".join(str(v) for v in _load(_load(log.old_value).get("boxes")).values() if v not in BLANK))
+        if log.field not in ("boxes", "code"):
+            return
+        old, new = ({}, {}) if log.field == "code" else (_load(log.old_value) if log.action != "create" else {}, _load(log.new_value))
+        if log.action == "create" and not any(v not in BLANK for v in new.values()):
+            return self.say(log, path[:1], f"Added: {path[1]}")
+        for box, label in words["boxes"].items():
+            if not _same(old.get(box), new.get(box)):
+                figure = all(str(v or 0).lstrip("-").replace(".", "", 1).isdigit() for v in (old.get(box), new.get(box)) if not isinstance(v, bool))
+                was, now = ((_yes(v) if isinstance(v, bool) else "" if v in BLANK else _plain(str(v), {})) for v in (old.get(box), new.get(box)))
+                self.say(log, path, label, was, now, "amount" if figure and label not in NOT_FIGURES else "text")
+
+    def item_sheet(self, log, saved):
+        if log.field == "computation_id" and log.action == "create" and log.timestamp - self.c.created_at > TOGETHER:
+            return self.say(log, ["Computation sheet"], "Figures taken over from the earlier sheet")
+        if log.field == "choices" and log.action == "update":
+            old, new = _load(log.old_value), _load(log.new_value)
+            for k, label in SHEET_HEAD.items():
+                if old.get(k) != new.get(k):
+                    self.say(log, ["Computation sheet"], label, _plain(old.get(k), {}), _plain(new.get(k), {}))
+
+    def document(self, log, saved):
+        from apps.sheet import rules
+        facts = self.firsts.get((log.model, log.record_id), {})
+        name = rules.call(self.c.ay, "documents").get(facts.get("code", ""), "A document")
+        words = {"yes": "Received or filed", "no": "Not needed"}
+        if log.action == "delete":
+            self.say(log, ["Documents"], name, words.get(_load(log.old_value).get("answer"), ""), "Pending")
+        elif log.field == "answer":
+            self.say(log, ["Documents"], name, words.get(log.old_value, "Pending"), words.get(log.new_value, "Pending"))
+        elif log.field == "document_id" and log.new_value:
+            self.say(log, ["Documents"], f"{name}: file", _document(log.old_value), _document(log.new_value))
+
     def other(self, log, saved):
         name, fields = OTHER[log.model]
         facts = self.firsts.get((log.model, log.record_id), {})
@@ -304,6 +358,8 @@ def _document(pk) -> str:
 def _shown(field: dict, old, new) -> tuple:
     """(old, new, kind) of a field as it is printed."""
     t = field["type"]
+    if t == "over":  # 0 is a figure here
+        return "" if old in (None, "") else old, "" if new in (None, "") else new, "amount"
     if t in ("amount", "number"):
         return "" if old in BLANK else old, "" if new in BLANK else new, "amount" if t == "amount" else "text"
     if t == "bool":
@@ -357,7 +413,7 @@ def _cleaned(sched, data: dict) -> dict:
 
 
 def _own_name(fields: list, row: dict) -> str:
-    return next((str(row[f["name"]]) for f in fields if f["type"] in ("text", "tan", "pan") and row.get(f["name"])), "")
+    return next((str(row[f["name"]]) for f in fields if f["type"] in ("text", "tan", "pan") and not f.get("beside") and row.get(f["name"])), "")
 
 
 def _pairs(old: list, new: list, identity):
@@ -386,7 +442,7 @@ def _fields(fields: list, where: list, a: dict | None, b: dict | None):
     said = False
     for f in fields:
         was, now = (a or {}).get(f["name"]), (b or {}).get(f["name"])
-        if not _same(was, now):
+        if not (was == now if f["type"] == "over" else _same(was, now)):
             said = True
             yield where, f["label"], *_shown(f, was, now)
     if not said and (a is None or b is None):

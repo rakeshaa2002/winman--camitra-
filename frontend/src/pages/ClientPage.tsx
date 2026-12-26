@@ -39,7 +39,7 @@ export default function ClientPage() {
   const hasAY = comps.data?.some((x) => x.ay === AY);
 
   return (
-    <div className="stack" style={{ maxWidth: 1100, gap: 14 }}>
+    <div className="stack" style={{ gap: 14 }}>
       <div className="row">
         <Link to="/clients" className="muted">Clients</Link><span className="muted">/</span>
         <h1 className="grow">{c.name} <span className="muted" style={{ fontWeight: 400 }}>{c.pan}</span></h1>
@@ -66,7 +66,7 @@ export default function ClientPage() {
             {comps.data?.map((x) => (
               <tr key={x.id} className="clickable" onClick={() => nav(`/computations/${x.id}`)}>
                 <td style={{ whiteSpace: "nowrap" }}>{x.ay}</td><td>{x.filing_section_label}</td><td>{x.filing_regime_label}</td>
-                <td><span className="badge">{x.status}</span>{x.superseded_by_id && <span className="muted small"> corrected later</span>}</td>
+                <td><span className={`badge cap ${{ review: "warn", approved: "ok", filed: "indigo" }[x.status as string] ?? ""}`}>{x.status}</span>{x.superseded_by_id && <span className="muted small"> corrected later</span>}</td>
                 <td style={{ whiteSpace: "nowrap" }}>{dmy(x.filed_on)}</td><td>{x.ack_no}</td>
                 <td>{x.prepared_by}</td><td>{x.approved_by ?? "-"}</td>
               </tr>

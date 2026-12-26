@@ -3,6 +3,7 @@ from rest_framework import serializers
 from apps.taxrules.models import REGIMES, TaxYear
 
 from .models import AuditLog, Client, Firm, User
+from .reading import law
 from .services import client_age_band
 
 
@@ -46,7 +47,7 @@ class ClientSerializer(serializers.ModelSerializer):
         """What the client may file under, from the rate table; the first is the default."""
         found = self.context.setdefault("regimes", {})
         if obj.assessee_status not in found:
-            rated = set(TaxYear.objects.filter(ay=self._ay(), status=obj.assessee_status).values_list("regime", flat=True))
+            rated = {regime for status, regime in law(("rated", self._ay()), lambda: set(TaxYear.objects.filter(ay=self._ay()).order_by().values_list("status", "regime").distinct())) if status == obj.assessee_status}
             found[obj.assessee_status] = [{"code": code, "label": label} for code, label in REGIMES if code in rated]
         return found[obj.assessee_status]
 

@@ -80,7 +80,7 @@ def _issue_error(i: dict, engine) -> dict:
     place = next(iter(i["affected"]), None)
     node = engine.sheet.by_key.get((place or {}).get("node_key") or "")
     row = engine.row_by_id.get((place or {}).get("row_id"))
-    block = row.parent_row if row is not None and row.parent_row_id else row
+    block = engine.row_by_id.get(row.parent_row_id) or row.parent_row if row is not None and row.parent_row_id else row
     path = f"ITR1>{node.itr_field_map.replace('.', '>')}" if node is not None and node.itr_field_map else ""
     repeats = block is not None and block.sheet_node.is_repeatable
     return {"issue_id": i["id"], "path": path, "item": place["label"] if place else "Return", "description": "", "serial": str(block.instance_no) if repeats else "", "error": i["message"], "value": "", "place": place, "actions": i["actions"]}

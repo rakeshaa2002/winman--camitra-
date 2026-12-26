@@ -1,5 +1,5 @@
 """Views validate input, call a service, return the result. No arithmetic here."""
-from django.apps import apps
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view
@@ -8,8 +8,9 @@ from rest_framework.views import APIView
 
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import AuditLog, Client
+from apps.core.reading import ids_of
 from apps.core.serializers import AuditLogSerializer
-from apps.core.views import require_firm
+from apps.core.views import MOST, require_firm
 
 from . import fixes, services
 from .models import Computation, ComputationRow
@@ -17,7 +18,7 @@ from .tree import computation_header
 
 
 OF_A_RETURN = ("computation.ComputationRow", "computation.ScheduleData", "documents.ValidationResult", "filing.ItrInfo", "filing.Filing", "filing.EReturn", "filing.Challan",
-               "filing.FilingStatus", "filing.Intimation", "filing.PostFiling", "filing.Alert")  # what the change log of a return is made of
+               "filing.FilingStatus", "filing.Intimation", "filing.PostFiling", "filing.Alert", "sheet.ItemRow", "sheet.ItemSheet", "sheet.DocumentAnswer")  # what the change log of a return is made of
 
 
 def get_computation(request, pk) -> Computation:
@@ -31,7 +32,7 @@ class ComputationList(APIView):
         qs = Computation.objects.filter(firm=firm).select_related("client", "prepared_by", "approved_by", "superseded_by")
         if request.query_params.get("client"):
             qs = qs.filter(client_id=request.query_params["client"])
-        return Response([computation_header(c) for c in qs[:500]])
+        return Response([computation_header(c) for c in qs[:MOST]])
 
     def post(self, request):
         firm = require_firm(request)
@@ -101,6 +102,16 @@ def fix(request, pk):
 
 
 @api_view(["POST"])
+def add_salary_name(request, pk):
+    """"Add to list" in the salary form: the name is offered in every return of the firm from now on."""
+    from apps.salary import names
+    comp = get_computation(request, pk)
+    services._assert_editable(comp)
+    own = names.add(comp.firm, request.data.get("name"), request.data.get("group"))
+    return Response({"slot": names.SLOT[own.group], "option": names.option(own)}, status=201)
+
+
+@api_view(["POST"])
 def review_row(request, pk, row_id):
     comp = get_computation(request, pk)
     row = get_object_or_404(ComputationRow, pk=row_id, computation=comp)
@@ -126,7 +137,7 @@ def schedule_get(request, pk):
 def schedule_put(request, pk, row_id):
     comp = get_computation(request, pk)
     row = services.get_schedule_row(comp, row_id=row_id)
-    services.save_schedule(comp, row, request.data.get("data") or {}, request.data.get("source") or "MANUAL")
+    services.save_schedule(comp, row, request.data.get("data") or {}, request.data.get("source") or "MANUAL", checked=bool(request.data.get("checked")))
     payload = services.recalculate(comp)
     row.refresh_from_db()
     return Response({"schedule": services.schedule_payload(comp, row), "sheet": payload})
@@ -159,10 +170,11 @@ def next_return(request, pk):
 @api_view(["GET"])
 def audit(request, pk):
     comp = get_computation(request, pk)
-    logs = AuditLog.objects.filter(model="computation.Computation", record_id=str(comp.id))
-    for name in OF_A_RETURN:
-        ids = apps.get_model(name).objects.filter(computation=comp).values_list("id", flat=True)
-        logs |= AuditLog.objects.filter(model=name, record_id__in=[str(i) for i in ids])
+    where = Q(model="computation.Computation", record_id=str(comp.id))
+    for name, ids in ids_of(OF_A_RETURN, computation=comp).items():
+        if ids:
+            where |= Q(model=name, record_id__in=ids)
+    logs = AuditLog.objects.filter(where).select_related("user")
     if request.query_params.get("row_id"):
         logs = logs.filter(model="computation.ComputationRow", record_id=request.query_params["row_id"])
     return Response(AuditLogSerializer(logs.order_by("-timestamp", "-id")[:1000], many=True).data)

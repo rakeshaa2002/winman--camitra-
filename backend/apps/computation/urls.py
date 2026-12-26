@@ -11,6 +11,7 @@ urlpatterns = [
     path("computations/<int:pk>/rows/<int:row_id>/review", views.review_row),
     path("computations/<int:pk>/blocks", views.add_block),
     path("computations/<int:pk>/fix", views.fix),
+    path("computations/<int:pk>/salary-names", views.add_salary_name),
     path("computations/<int:pk>/statement/<str:node_key>", views.statement),
     path("computations/<int:pk>/schedule", views.schedule_get),
     path("computations/<int:pk>/schedule/<int:row_id>", views.schedule_put),

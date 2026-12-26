@@ -32,8 +32,8 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <form className="card login stack" onSubmit={submit}>
-        <h1>CA Mitra</h1>
-        <p className="muted small" style={{ marginTop: 0 }}>Income-tax computation · AY 2026-27</p>
+        <div className="brand"><span className="brand-mark">₹</span><h1>CA Mitra</h1></div>
+        <p className="muted" style={{ margin: 0 }}>Sign in to your firm's income tax and GST work.</p>
         <label className="field"><span>Username</span>
           <input className="input" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} />
         </label>
@@ -57,7 +57,7 @@ export default function Login() {
             </button>
           </span>
         </label>
-        {error && <div className="alert err">{error}</div>}
+        {error && <div className="alert err" role="alert">{error}</div>}
         <button className="btn primary" disabled={busy || !username || !password}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
     </div>

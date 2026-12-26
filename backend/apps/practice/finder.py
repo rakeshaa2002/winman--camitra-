@@ -17,7 +17,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from apps.computation import forms, heads, schedule_registry, services
+from apps.computation import deductions, forms, heads, schedule_registry, services
 from apps.computation.engine import Engine, regime_admits
 from apps.computation.labels import Labels
 from apps.computation.models import ScheduleData, SheetNode
@@ -141,6 +141,8 @@ class Index:
         for n in self.children.get(parent, []):
             if n.node_type in ("option", "picker_slot"):
                 continue
+            if n.key in deductions.SUPERSEDED and not (self.engine and self.engine.rows_by_node.get(n.key)):
+                continue  # not offered any more: the list of deductions.py has taken its place
             name = self.name(n)
             here = [*path, name] if name else path
             if not n.hidden and name:
@@ -151,6 +153,18 @@ class Index:
                 if n.schedule_code and schedule_registry.has(n.schedule_code):
                     yield from self._form(n, schedule_registry.get(n.schedule_code), here, pick, why)
             yield from self._rows(n.id, here)
+
+    def note(self, key: str) -> str:
+        """What to know of a row that can be entered under every regime but is deducted only under some (Chapter VI-A)."""
+        item = deductions.BY_NODE.get(key)
+        if item is None:
+            return ""
+        fits = [r for r in self.rules.regimes() if self.rules.allowed(r, item.section)]
+        if self.regime in fits if self.engine is not None else len(fits) == len(self.rules.regimes()):
+            return ""
+        names = " or ".join(REGIME_NAMES[r] for r in fits)
+        no = f"Not allowed under {REGIME_NAMES[self.regime]}: it can be entered, but nothing is deducted." if self.engine is not None else ""
+        return " ".join(x for x in (no, f"Allowed only under {names}." if names else "") if x)
 
     def _form(self, n, sched, path, pick, why, inside=None):
         """The boxes and drop-downs of the form behind a row. `inside`: (block, option) when it is the form of an option."""
@@ -228,6 +242,8 @@ def rank(entries: list[Entry], q: str, all_words: bool = False) -> list[Entry]:
         hit = sum(1 for points, _ in fits if points)
         spare = len([w for w in own if w not in asked and w not in NOISE])
         score = sum(points for points, _ in fits) + {"row": 2, "option": 1.5, "info": 0.5}.get(e.kind, 0) + (3 if not spare and hit == len(asked) else 0) - 0.25 * spare - len(e.path) / 10 - (2.5 if e.why_not and not e.why_not.startswith("Only under") else 0)
+        if not set(words_of(e.section)) & set(asked) and (limit := set(words_of(e.label.partition(",")[2]))) and not limit & set(asked):
+            score -= 3  # "80EE: Interest on home loan, sanctioned in FY 2016-17" is a special case: the row for every home loan comes first
         scored.append((hit, score, e))
     if not scored:
         return []
@@ -239,12 +255,12 @@ def rank(entries: list[Entry], q: str, all_words: bool = False) -> list[Entry]:
 
 # ---------------------------------------------------------------- where do I enter this
 
-def _index(comp=None, ay: str = "", status: str = "", engine=None) -> Index:
+def _index(comp=None, ay: str = "", status: str = "", engine=None, decided=None) -> Index:
     if comp is not None:
         if engine is None:
             engine = Engine(comp)
             engine.run()  # some rows are there or not because of the figures
-        decided = forms.decision(comp)
+        decided = decided or forms.decision(comp)
         return Index(comp.ay, comp.assessee_status, comp.filing_regime, engine.rules, engine, (decided.form, decided.why))
     status = status if status in statuses.LABELS else statuses.INDIVIDUAL
     ay = ay or SheetNode.objects.order_by("-ay").values_list("ay", flat=True).first() or ""
@@ -279,7 +295,7 @@ def where(q: str, comp=None, ay: str = "", status: str = "") -> dict:
     index = _index(comp, ay, status)
     found = rank(index.entries(), q)[:ANSWERS]
     return {"q": q, "ay": index.ay, "status": index.status, "status_label": statuses.LABELS[index.status],
-            "answers": [{**e.as_json(), **({"place": _reachable(comp, index, e), "pick": e.pick} if comp is not None else {})} for e in found]}
+            "answers": [{**e.as_json(), "note": index.note(e.node), **({"place": _reachable(comp, index, e), "pick": e.pick} if comp is not None else {})} for e in found]}
 
 
 # ---------------------------------------------------------------- search in one return
@@ -398,10 +414,8 @@ def search(comp, q: str) -> dict:
     q_words, digits = asked_for(q), _digits(q)
     if not q_words:
         return {"q": q, "groups": [], "total": 0}
-    sheet = services.recalculate(comp)
-    engine = Engine(comp)
-    engine.run()
-    index = _index(comp, engine=engine)
+    sheet, engine = services.worked_out(comp)
+    index = _index(comp, engine=engine, decided=comp._form)
     rows = list(_on_the_sheet(sheet["tree"], [], q_words, digits))
     inside = list(_in_the_forms(comp, engine, index.labels, q_words, digits))
     info = list(_in_the_info(comp, q_words, digits, index.form[0]))
@@ -416,7 +430,7 @@ def search(comp, q: str) -> dict:
             if e.kind == "row" and e.node in standing:  # it is there under a name of its own, or answers to another word
                 rows.append(standing[e.node])
                 continue
-            hit = {"label": e.label, "path": e.path, "value": None, "text": "", "section": e.section, "why_not": e.why_not, "place": _reachable(comp, index, e), "pick": e.pick}
+            hit = {"label": e.label, "path": e.path, "value": None, "text": "", "section": e.section, "why_not": e.why_not, "note": index.note(e.node), "place": _reachable(comp, index, e), "pick": e.pick}
             (absent if e.why_not else offered).append(hit)
     groups = [("sheet", "On the sheet", rows), ("forms", "Inside the forms", inside), ("info", "ITR Info", info), ("offered", "Can be entered", offered), ("absent", "Not on this return", absent)]
     return {"q": q, "total": sum(len(found) for _, _, found in groups), "groups": [{"code": code, "title": title, "total": len(found), "hits": found[:FOUND]} for code, title, found in groups if found]}
@@ -435,7 +449,15 @@ def reference(ay: str = "", status: str = "") -> dict:
                 "why_not": index.closed(n) or n.why_unavailable(index.status), "has_form": bool(n.schedule_code), "document": n.required_document_type}
 
     def add(key, title, path, nodes):
-        items = sorted((item(n) for n in nodes if index.status in n.status_visibility), key=lambda x: x["label"].lower())
+        nodes = [n for n in nodes if index.status in n.status_visibility and n.key not in deductions.SUPERSEDED]
+        items = [item(n) for n in nodes]
+        if key == deductions.SLOT:  # in its own order
+            items.sort(key=lambda x: deductions.OFFERED.index(x["key"]))
+            for x in items:  # offered under every regime, allowed only under some
+                fits = [REGIME_NAMES[r] for r in index.rules.regimes() if index.rules.allowed(r, deductions.BY_NODE[x["key"]].section)]
+                x["only"] = "" if len(fits) == len(index.rules.regimes()) else f"Only under {' or '.join(fits)}"
+        else:
+            items.sort(key=lambda x: x["label"].lower())
         if items and not any(x["key"] == key for x in lists):
             lists.append({"key": key, "title": title, "path": path, "items": items})
 

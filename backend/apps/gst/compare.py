@@ -162,6 +162,7 @@ def only_in_2a(reg, year: Period) -> dict:
 def _never_fetched(reg, year: Period) -> list[str]:
     """The periods of the year whose GSTR-2B is not here: an invoice can be listed only because of that."""
     from .intake.board import due_periods
-    return [p.label for p in sorted(due_periods(reg, "GSTR2B")) if p.financial_year == year.financial_year and reconcile.fetched(reg, p) is None]
+    here = reconcile.periods_fetched(reg)
+    return [p.label for p in sorted(due_periods(reg, "GSTR2B")) if p.financial_year == year.financial_year and (p.start, p.end) not in here]
 
 

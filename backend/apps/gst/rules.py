@@ -9,9 +9,8 @@ from __future__ import annotations
 import datetime as dt
 from decimal import ROUND_CEILING, Decimal
 
-from django.db.models import Q
-
 from apps.core.exceptions import BusinessRuleError
+from apps.core.reading import law
 
 from .models import GstRateParam, GstState
 from .periods import Period, start_of
@@ -21,8 +20,23 @@ from .reading import once
 LAKH = 10 ** 5
 
 
-def _holding(day):
-    return Q(valid_from__lte=day) & (Q(valid_to=None) | Q(valid_to__gte=day))
+def _table() -> dict[str, list[GstRateParam]]:
+    """parameter -> its figures, oldest first: the whole rate table, read once."""
+    def read():
+        out: dict = {}
+        for row in GstRateParam.objects.order_by("valid_from"):
+            out.setdefault(row.parameter, []).append(row)
+        return out
+    return once("rate table", lambda: law("gst rate table", read))
+
+
+def _states() -> list[GstState]:
+    return once("states", lambda: law("gst states", lambda: list(GstState.objects.order_by("code", "valid_from"))))
+
+
+def _latest(parameter: str, on: dt.date, option: str | None = None) -> GstRateParam | None:
+    """The figure that began last, on the day or before; option None: whichever option it is of."""
+    return next((r for r in reversed(_table().get(parameter, [])) if r.valid_from <= on and option in (None, r.option)), None)
 
 
 def rupees(value) -> str:
@@ -38,7 +52,7 @@ def rupees(value) -> str:
 
 
 def value(parameter: str, on: dt.date, option: str = "") -> Decimal:
-    row = once(("value", parameter, option, on), lambda: GstRateParam.objects.filter(parameter=parameter, option=option, valid_from__lte=on).order_by("-valid_from").first())
+    row = _latest(parameter, on, option)
     if row is None or (row.valid_to and row.valid_to < on):
         raise BusinessRuleError(f"No '{parameter}{' ' + option if option else ''}' is entered for {on:%d-%m-%Y}. Add it to the GST rate table.", code="no_rule")
     return row.value
@@ -46,7 +60,7 @@ def value(parameter: str, on: dt.date, option: str = "") -> Decimal:
 
 def applies(parameter: str, on: dt.date) -> bool:
     """A rule that is in force from a date on, with no figure of its own."""
-    row = once(("applies", parameter, on), lambda: GstRateParam.objects.filter(parameter=parameter, valid_from__lte=on).order_by("-valid_from").first())
+    row = _latest(parameter, on)
     return row is not None and row.value > 0 and (row.valid_to is None or row.valid_to >= on)
 
 
@@ -65,33 +79,30 @@ def for_year(parameter: str, fy: str, option: str = "") -> Decimal:
 def changes_in(parameter: str, fy: str, option: str = "") -> list[dt.date]:
     """The days within the year on which it changed."""
     year = Period.year(fy)
-    return list(GstRateParam.objects.filter(parameter=parameter, option=option, valid_from__gt=year.start, valid_from__lte=year.end).order_by("valid_from").values_list("valid_from", flat=True))
+    return [r.valid_from for r in _table().get(parameter, []) if r.option == option and year.start < r.valid_from <= year.end]
 
 
 def options(parameter: str, on: dt.date) -> list[Decimal]:
     """A parameter that is a list: every option that holds on the day, smallest first."""
-    return once(("options", parameter, on), lambda: _options(parameter, on))
-
-
-def _options(parameter, on) -> list[Decimal]:
     latest = {}
-    for row in GstRateParam.objects.filter(parameter=parameter, valid_from__lte=on).order_by("valid_from"):
-        latest[row.option] = row
+    for row in _table().get(parameter, []):
+        if row.valid_from <= on:
+            latest[row.option] = row
     return sorted(r.value for r in latest.values() if r.valid_to is None or r.valid_to >= on)
 
 
 def states(on: dt.date) -> list[GstState]:
-    return list(GstState.objects.filter(_holding(on)).order_by("code"))
+    return [s for s in _states() if s.valid_from <= on and (s.valid_to is None or s.valid_to >= on)]
 
 
 def states_of_year(fy: str) -> list[GstState]:
     """Every state that existed at some time in the year: a merged territory and, for the time before, its parts."""
     year = Period.year(fy)
-    return list(GstState.objects.filter(valid_from__lte=year.end).filter(Q(valid_to=None) | Q(valid_to__gte=year.start)).order_by("code", "valid_from"))
+    return [s for s in _states() if s.valid_from <= year.end and (s.valid_to is None or s.valid_to >= year.start)]
 
 
 def state(code: str, on: dt.date) -> GstState:
-    found = once(("state", code, on), lambda: GstState.objects.filter(_holding(on), code=code).first())
+    found = next((s for s in states(on) if s.code == code), None)
     if found is None:
         raise BusinessRuleError(f"There is no state with the code '{code}' on {on:%d-%m-%Y}.")
     return found
@@ -107,7 +118,7 @@ def is_b2c_large(invoice_value: Decimal, inter_state: bool, on: dt.date) -> bool
 def b2c_large_limit(start: dt.date, end: dt.date) -> str:
     """The limit as a return of this period shows it: "> Rs. 1 lakh". If it changed within the period, both, with the day."""
     text = f"> Rs. {lakhs(value('b2cl_threshold', start))}"
-    for row in GstRateParam.objects.filter(parameter="b2cl_threshold", valid_from__gt=start, valid_from__lte=end).order_by("valid_from"):
+    for row in (r for r in _table().get("b2cl_threshold", []) if start < r.valid_from <= end):
         text += f"; from {row.valid_from:%d-%m-%Y} > Rs. {lakhs(row.value)}"
     return text
 

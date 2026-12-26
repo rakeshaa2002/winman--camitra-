@@ -8,10 +8,12 @@ approved. The rest (address, bank account, person verifying) can be completed un
 from __future__ import annotations
 
 import datetime as dt
+from copy import deepcopy
 from decimal import Decimal
 
 from apps.core import statuses
 from apps.core.exceptions import BusinessRuleError
+from apps.core.reading import law, once
 from apps.core.validators import normalise_pan
 from apps.computation.schedule_registry import to_decimal
 
@@ -46,15 +48,20 @@ def from_client(client, status: str = "") -> dict:
 
 def answers(comp) -> dict:
     """Every answer of the return as it stands: its own, over what the client master says."""
-    info = ItrInfo.objects.filter(computation=comp).first()
-    return {**from_client(comp.client, comp.assessee_status), **(info.answers if info else {})}
+    own = once(("answers", comp.pk), lambda: ItrInfo.objects.filter(computation=comp).values_list("answers", flat=True).first())
+    return {**from_client(comp.client, comp.assessee_status), **deepcopy(own or {})}
+
+
+def _questions(ay: str) -> list[ItrField]:
+    """The questions answered Yes or No, of every form."""
+    return law(("yes or no", ay), lambda: list(ItrField.objects.filter(ay=ay, kind="bool")))
 
 
 def ruled_out(comp, form: str, given: dict | None = None) -> list[str]:
     """The questions answered Yes that rule `form` out."""
     given = answers(comp) if given is None else given
     seen = {}
-    for f in ItrField.objects.filter(ay=comp.ay, kind="bool"):
+    for f in _questions(comp.ay):
         if form in f.rules_out and given.get(f.key) is True and (not f.statuses or comp.assessee_status in f.statuses):
             seen[f.key] = f.label
     return list(seen.values())
@@ -63,7 +70,7 @@ def ruled_out(comp, form: str, given: dict | None = None) -> list[str]:
 def deciding(comp) -> list[ItrField]:
     """The yes/no facts that decide the form, for this status: each once, whichever form asks it."""
     out = {}
-    for f in ItrField.objects.filter(ay=comp.ay, kind="bool").order_by("position"):
+    for f in sorted(_questions(comp.ay), key=lambda f: f.position):
         if f.rules_out and (not f.statuses or comp.assessee_status in f.statuses):
             out.setdefault(f.key, f)
     return list(out.values())
@@ -79,9 +86,9 @@ def shown_values(comp) -> dict:
 
 def payload(comp, form: str) -> dict:
     from apps.computation.labels import Labels
-    from apps.taxrules.services import RuleSet
+    from apps.taxrules.services import rule_set
     row = ItrForm.objects.filter(ay=comp.ay, code=form).first()
-    words = Labels(RuleSet(comp.ay, comp.assessee_status), comp.filing_regime)
+    words = Labels(rule_set(comp.ay, comp.assessee_status), comp.filing_regime)
     given, shown = answers(comp), shown_values(comp)
     from_last_year = carried(comp)
     own = set((ItrInfo.objects.filter(computation=comp).values_list("answers", flat=True).first() or {}))

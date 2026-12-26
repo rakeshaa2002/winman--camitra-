@@ -63,8 +63,10 @@ def parts(ret: GstReturn, month: Period | None = None) -> list[Part]:
 
 
 def _parts(ret, month) -> list[Part]:
+    from .entries import tables_of
     found = []
-    for code, model in PortalRow.tables().items():
+    for model in tables_of(ret):
+        code = model.TABLE
         if not model.HAS_LINES or code == "INW":
             continue
         names = {f.name for f in model._meta.get_fields()}
@@ -124,14 +126,15 @@ def schedule_of(p: Part) -> str:
 
 def by_schedule(ret: GstReturn, month: Period | None = None) -> dict[str, dict]:
     """key of the schedule -> number of documents or rows, and totals. For the lines of the return screen."""
-    found, rows = defaultdict(list), defaultdict(set)
+    from .entries import tables_of
+    found, rows, there = defaultdict(list), defaultdict(set), tables_of(ret)
     for p in parts(ret, month):
         found[schedule_of(p)].append(p)
         rows[schedule_of(p)].add(p.row)
     out = {key: {"count": len(rows[key]), **total(of)} for key, of in found.items()}
     for s in forms.OF_FORM.get(ret.form, []):
         for g in s.grids:
-            if not PortalRow.tables()[g.table].HAS_LINES or g.table == "INW":
+            if PortalRow.tables()[g.table] in there and (not PortalRow.tables()[g.table].HAS_LINES or g.table == "INW"):
                 n = forms.rows_of(g, ret).count()
                 if n:
                     held = out.setdefault(s.key, {"count": 0, **dict.fromkeys(VALUES, None)})

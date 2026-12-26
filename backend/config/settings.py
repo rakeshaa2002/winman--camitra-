@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "apps.filing",
     "apps.practice",
     "apps.gst",
+    "apps.sheet",
 ]
 
 MIDDLEWARE = [

@@ -120,4 +120,5 @@ def comparison(request, reg_id):
 def only_in_2a(request, reg_id):
     """?on= a day of the year: invoices of GSTR-2A that are in no GSTR-2B"""
     reg = _reg(request, reg_id)
-    return reply({"registration": recon_screen.of_reg(reg), **compare.only_in_2a(reg, Period.containing(YEAR, _day(request.query_params.get("on"), "On")))})
+    with reading():
+        return reply({"registration": recon_screen.of_reg(reg), **compare.only_in_2a(reg, Period.containing(YEAR, _day(request.query_params.get("on"), "On")))})

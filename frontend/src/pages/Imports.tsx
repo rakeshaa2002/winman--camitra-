@@ -1,4 +1,5 @@
 import { useState } from "react";
+import PageHead, { EmptyRow } from "../components/PageHead";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
@@ -27,7 +28,7 @@ export function ImportTable({ rows, showClient = true }: { rows: StagedImport[] 
             <td>{i.status === "posted" ? i.exceptions.length || "" : ""}</td>
           </tr>
         ))}
-        {rows?.length === 0 && <tr><td colSpan={8} className="muted">Nothing imported yet.</td></tr>}
+        {rows?.length === 0 && <EmptyRow span={8} title="Nothing imported yet">Choose files above. What was read is listed here.</EmptyRow>}
       </tbody>
     </table>
   );
@@ -59,8 +60,8 @@ export default function Imports() {
   const [password, setPassword] = useState("");
 
   return (
-    <div className="stack" style={{ maxWidth: 1100, gap: 14 }}>
-      <h1>Imports</h1>
+    <div className="stack" style={{ gap: 14 }}>
+      <PageHead title="Imports" said="Bring in Form 16, 26AS, AIS and TIS. You check every figure before it goes into a return." />
       {list.error && <div className="alert err" role="alert">{errorText(list.error)}</div>}
       <Arrived requests={waiting.data?.requests} />
       <div className="card stack">

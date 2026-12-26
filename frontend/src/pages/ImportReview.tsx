@@ -15,6 +15,10 @@ import type { StagedImport, StagedItem } from "../types";
 type Change = { key: string; value?: string; accepted?: boolean; dropped?: boolean; enter?: boolean };
 type Patch = (changes: Change[]) => Promise<boolean>;
 const OPEN = ["parsed", "unmatched", "scanned"];
+const toggleSelect = (f: StagedItem): Change =>
+  f.accepted && !f.dropped ? { key: f.key, accepted: false, dropped: true } : { key: f.key, accepted: true, dropped: false };
+const toggleDrop = (f: StagedItem): Change =>
+  f.dropped ? { key: f.key, dropped: false, accepted: true } : { key: f.key, dropped: true, accepted: false };
 const amountOf = (text: string) => parseTyped(text) ?? "";
 
 export default function ImportReview() {
@@ -72,7 +76,7 @@ export default function ImportReview() {
     <div className="drawer-foot" style={{ flexWrap: "wrap" }}>
       {error && <div className="alert err" role="alert" style={{ width: "100%" }}>{error}</div>}
       <span className="grow small muted">{imp.status !== "parsed" ? "" : imp.every_item_ticked
-        ? <><span className="kbd">↑↓</span> move · <span className="kbd">Enter</span> tick · type to correct · <span className="kbd">Del</span> leave out · {pending ? `${pending} to check` : "all checked"}</>
+        ? <><span className="kbd">↑↓</span> move · <span className="kbd">Space</span> toggle · type to correct · <span className="kbd">Del</span> leave out · {pending ? `${pending} to check` : `${items.filter((f) => !f.dropped).length}/${items.length} selected`}</>
         : "Nothing is used before you commit."}</span>
       {imp.source_return_id && <Link className="btn" to={`/computations/${imp.source_return_id}`}>Back to last year's sheet</Link>}
       {!["posted", "discarded"].includes(imp.status) && (
@@ -253,17 +257,17 @@ function SideBySide({ imp, items, editable, patch, head, foot }: {
       if (e.key === "Escape") { e.preventDefault(); setEdit(null); listRef.current?.focus(); }
       else if (e.key === "Enter") {
         e.preventDefault();
-        if (await patch([{ key: cur.key, value: edit }])) { setEdit(null); next(); listRef.current?.focus(); }
+        if (await patch([{ key: cur.key, value: edit, accepted: true, dropped: false }])) { setEdit(null); next(); listRef.current?.focus(); }
       }
       return;
     }
     if (e.key === "ArrowDown") { e.preventDefault(); next(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-    else if (e.key === "Delete") { e.preventDefault(); send({ key: cur.key, dropped: !cur.dropped }); }
+    else if (e.key === "Delete") { e.preventDefault(); send(toggleDrop(cur)); }
     else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       if (e.key === "Enter" && cur.accepted && !cur.dropped) next();
-      else send({ key: cur.key, accepted: !cur.accepted || e.key === "Enter" });
+      else send(e.key === "Enter" ? { key: cur.key, accepted: true, dropped: false } : toggleSelect(cur));
     } else if (e.key === "F2" || (e.key.length === 1 && !e.ctrlKey && !e.metaKey && cur.kind !== "json")) {
       e.preventDefault();
       setEdit(e.key === "F2" ? cur.value : e.key);
@@ -286,7 +290,7 @@ function SideBySide({ imp, items, editable, patch, head, foot }: {
         <div className="fields-list" ref={listRef} tabIndex={0} onKeyDown={onKey} autoFocus>
           {items.map((f, i) => (
             <div key={f.key} data-i={i} className={`frow${i === active ? " active" : ""}${f.dropped ? " dropped" : ""}`} onMouseDown={() => setActive(i)}>
-              <span className={`tick${f.accepted && !f.dropped ? " on" : ""}`} onMouseDown={(e) => { e.stopPropagation(); setActive(i); if (editable) patch([{ key: f.key, accepted: !f.accepted }]); }}>
+              <span className={`tick${f.accepted && !f.dropped ? " on" : ""}`} onMouseDown={(e) => { e.stopPropagation(); setActive(i); if (editable) patch([toggleSelect(f)]); }}>
                 {f.accepted && !f.dropped ? "✓" : ""}</span>
               <span className="lbl" title={`${f.label}\nread: "${f.extracted_text}" (${f.method})`}>{f.label}
                 {f.corrected && <span className="badge teal" style={{ marginLeft: 4 }}>corrected</span>}</span>
@@ -294,7 +298,7 @@ function SideBySide({ imp, items, editable, patch, head, foot }: {
                 : <span className={`val${f.kind === "amount" ? " num" : ""}`}>{display(f)}</span>}
               <span className={`conf ${confClass(f.confidence)}`}>{Math.round(Number(f.confidence) * 100)}%</span>
               <button className="del" tabIndex={-1} disabled={!editable} title={f.dropped ? "Use this figure after all" : "Leave this figure out (Del)"} aria-label={`${f.dropped ? "Use" : "Leave out"} ${f.label}`}
-                      onMouseDown={(e) => { e.stopPropagation(); setActive(i); patch([{ key: f.key, dropped: !f.dropped }]); }}>{f.dropped ? "↺" : "✕"}</button>
+                      onMouseDown={(e) => { e.stopPropagation(); setActive(i); patch([toggleDrop(f)]); }}>{f.dropped ? "↺" : "✕"}</button>
             </div>
           ))}
         </div>

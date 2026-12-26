@@ -534,6 +534,9 @@ class GstReturn(_ForAPeriod):
 
     def lock(self) -> dict | None:
         """Why nothing in it can be changed just now, and where to go about it. None: it can be changed."""
+        return once(("lock", self.pk), self._lock) if self.pk else self._lock()
+
+    def _lock(self) -> dict | None:
         if self.filed_on:
             if self.form in ("GSTR9", "GSTR9C"):
                 more = "" if self.form == "GSTR9C" else " What is still to be paid is paid with DRC-03."

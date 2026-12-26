@@ -5,7 +5,7 @@ import SettingsTable from "../components/SettingsTable";
 
 export default function SettingsPage() {
   return (
-    <div className="stack" style={{ maxWidth: 1100, gap: 14 }}>
+    <div className="stack mid" style={{ gap: 14 }}>
       <h1>Settings</h1>
       <p className="muted" style={{ margin: 0 }}>A setting of a return comes before that of its client, the client's before the firm's, the firm's before the installation's. Where a client or a return differs from the firm, its sheet says so. Approved and filed returns keep the settings they were approved with.</p>
       <section className="card stack"><h2>The firm</h2><SettingsTable scope="firm" /></section>

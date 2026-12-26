@@ -29,7 +29,7 @@ export const AGE_BAND: Record<string, string> = {
 };
 
 export const SOURCE_LABEL: Record<string, string> = {
-  SEVERAL: "Several", F16: "Form 16", AIS: "AIS", "26AS": "26AS", BOOKS: "Books", MANUAL: "Manual", CHLN: "Challan", PY: "Last year",
+  SEVERAL: "Several", F16: "Form 16", AIS: "AIS", "26AS": "26AS", BOOKS: "Books", MANUAL: "Manual", CHLN: "Challan", PY: "Last year", AUTO: "Auto",
 };
 
 export function regimeLabel(r: string | null | undefined) {

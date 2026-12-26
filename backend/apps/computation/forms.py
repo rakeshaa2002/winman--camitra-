@@ -10,6 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from apps.core.reading import law
+from apps.core.statuses import HUF, INDIVIDUAL
+
 PRESUMPTIVE = ("biz_44ad", "biz_44ada")
 
 
@@ -30,7 +33,7 @@ class Decision:
 
 def forms_for(ay: str, status: str) -> list:
     from apps.filing.models import ItrForm
-    return [f for f in ItrForm.objects.filter(ay=ay) if status in f.statuses]
+    return [f for f in law(("forms", ay), lambda: list(ItrForm.objects.filter(ay=ay))) if status in f.statuses]
 
 
 def itr1_possible(ay: str, status: str) -> bool:
@@ -52,6 +55,7 @@ def recommend(comp, engine, result, against_itr1: list[str]) -> tuple[str, list[
     otherwise = "ITR-5" if "ITR-5" in possible else "ITR-3"  # a firm's return with books, or an individual's or HUF's
     business = [r for key, rows in engine.rows_by_node.items() if key.startswith("biz_") for r in rows if r.value]
     partner = [f"{q} Yes." for q in ruled_out(comp, "ITR-2")]
+    needs = engine.deductions.form if status in (INDIVIDUAL, HUF) else 1  # 80-IA and the like go on ITR-3, royalties u/s 80QQB on ITR-2
     if business and all(r.sheet_node.key in PRESUMPTIVE for r in business) and not partner:
         against = [f"{q} Yes." for q in ruled_out(comp, "ITR-4")]
         if comp.client.residential_status != "resident":
@@ -60,13 +64,15 @@ def recommend(comp, engine, result, against_itr1: list[str]) -> tuple[str, list[
             against.append("Total income is above the ITR-4 limit.")
         if result.total("bf_losses") or loss_brought_forward(result) or result.total("hp_loss_cf"):
             against.append("A loss is brought or carried forward.")
+        if needs > 1:
+            against.append("A deduction is claimed that ITR-4 has no place for.")
         if not against:
             return "ITR-4", ["Only presumptive business income is entered."]
         return otherwise, against
     if otherwise == "ITR-5":
         return otherwise, []
-    if business or partner:
-        return "ITR-3", (["Business or professional income is entered."] if business else []) + partner
+    if business or partner or needs == 3:
+        return "ITR-3", (["Business or professional income is entered."] if business else []) + (["A deduction is claimed that only ITR-3 has a place for."] if needs == 3 else []) + partner
     if itr1_possible(comp.ay, status) and not against_itr1:
         return "ITR-1", []
     return "ITR-2", against_itr1

@@ -10,6 +10,7 @@ Each year has its own lines, so another year may open or close a head without to
 from __future__ import annotations
 
 from apps.core import statuses
+from apps.core.reading import law
 
 # code, name, in the order of the sheet
 HEADS = [
@@ -23,7 +24,7 @@ NAMES = dict(HEADS)
 def closed(ay: str, status: str) -> dict[str, str]:
     """{head: the reason} of the heads this status cannot use in this year."""
     from .models import StatusHead
-    return {h.head: said(status, h.reason) for h in StatusHead.objects.filter(ay=ay, status=status, available=False)}
+    return dict(law(("closed heads", ay, status), lambda: {h.head: said(status, h.reason) for h in StatusHead.objects.filter(ay=ay, status=status, available=False)}))
 
 
 def closed_to_each(ay: str) -> dict[str, dict[str, str]]:

@@ -6,6 +6,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { useMe } from "../App";
 import { Pages } from "../components/ChangesDrawer";
+import PageHead, { EmptyRow } from "../components/PageHead";
 import { useSettled } from "../components/Finder";
 import { dmy, errorText } from "../format";
 import type { PipelineOne, PipelineRow } from "../types";
@@ -36,7 +37,7 @@ export default function PipelinePage() {
 
   return (
     <div className="stack" style={{ gap: 14 }}>
-      <h1>Pipeline</h1>
+      <PageHead title="Pipeline" said="How far each return is. The longest in its phase comes first." />
       <div className="row filters" role="group" aria-label="Phase">
         <button className={`btn sm${!get("phase") ? " primary" : ""}`} aria-pressed={!get("phase")} onClick={() => set({ phase: "" })}>All ({all})</button>
         {d?.phases.map((p) => <button key={p.code} className={`btn sm${get("phase") === p.code ? " primary" : ""}`} aria-pressed={get("phase") === p.code} onClick={() => set({ phase: p.code })}>{p.label} ({d.counts[p.code] ?? 0})</button>)}
@@ -50,7 +51,7 @@ export default function PipelinePage() {
         <label className="field"><span>At least so many days in its phase</span><input className="input" name="min_days" type="number" min={0} style={{ width: 110 }} value={get("min_days")} onChange={(e) => set({ min_days: e.target.value })} /></label>
       </div>
       {(error || q.error) && <div className="alert err" role="alert">{error || errorText(q.error)}</div>}
-      <div style={{ overflowX: "auto" }}>
+      <div className="table-wrap">
         <table className="list after">
           <thead><tr><th>Client</th><th>A.Y.</th><th>Form</th><th>Phase</th><th className="num" aria-sort="descending">Days in it ↓</th><th>Since</th><th>Owner</th><th>Waiting for</th></tr></thead>
           <tbody>
@@ -65,7 +66,7 @@ export default function PipelinePage() {
                 <td className="small">{r.note}</td>
               </tr>
             ))}
-            {d?.rows.length === 0 && <tr><td colSpan={8} className="muted">{all ? "No return fits these filters." : "No client yet. Add one under Clients."}</td></tr>}
+            {d?.rows.length === 0 && (all ? <EmptyRow span={8} title="No return fits these filters">Change or clear a filter above.</EmptyRow> : <EmptyRow span={8} title="No client yet" action={<Link className="btn" to="/clients">Open Clients</Link>}>Add one under Clients.</EmptyRow>)}
           </tbody>
         </table>
       </div>

@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from . import schedule_registry
+from . import deductions, schedule_registry
 from .engine import LIVE_NAMES, indian
 
 PLACEHOLDER = re.compile(r"\{(n|sec|rate|[pltxs]:\w+(?:@\w+)?)\}")
@@ -113,6 +113,8 @@ class Labels:
         """The label of an actual row. `data`: what its "..." form holds."""
         if row is None:
             return self.text(node)
+        if node.key == "d_80cch" and deductions.cch_label(data):
+            return deductions.cch_label(data)
         name = self.own_name(node, row, data)
         if name:
             return f"{node.instance_label.replace('{n}', str(row.instance_no))}: {name}"

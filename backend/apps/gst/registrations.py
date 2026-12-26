@@ -9,10 +9,11 @@ import datetime as dt
 from dataclasses import dataclass
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import Client
+from apps.core.reading import law
 
 from . import gstin as gst_number
 from . import rules
@@ -106,11 +107,22 @@ def set_scheme(reg: GstRegistration, scheme: str, valid_from: dt.date, source: s
 
 def turnover(reg: GstRegistration, fy: str, measure: str = GstTurnover.AGGREGATE):
     """As read from the portal, or None. Aggregate turnover is one figure for the PAN, so any GSTIN of the client will do."""
-    found = GstTurnover.objects.filter(registration__client=reg.client_id, financial_year=fy, measure=measure)
-    if measure == GstTurnover.STATE:
-        found = found.filter(registration=reg)
-    row = found.order_by("-read_at").first()
-    return row.amount if row else None
+    known = once(("turnovers", reg.client_id), lambda: list(_turnovers([reg.client_id])))
+    return next((t.amount for t in known if t.financial_year == fy and t.measure == measure and (measure != GstTurnover.STATE or t.registration_id == reg.pk)), None)
+
+
+def _turnovers(clients):
+    return GstTurnover.objects.filter(registration__client__in=clients).annotate(of_client=F("registration__client")).order_by("-read_at")
+
+
+def turnovers_of(regs: list[GstRegistration]):
+    """Within reading(): the turnovers of many clients in one query, for the turnover() of each."""
+    clients = {reg.client_id for reg in regs}
+    found: dict = {pk: [] for pk in clients}
+    for t in _turnovers(clients):
+        found[t.of_client].append(t)
+    for pk, mine in found.items():
+        once(("turnovers", pk), lambda mine=mine: mine)
 
 
 def may_use_qrmp(reg: GstRegistration, on: dt.date) -> tuple[bool | None, str]:
@@ -150,9 +162,11 @@ def _in_force(rows, group: str, on: dt.date) -> list[GstFormRule]:
 
 def dues(reg: GstRegistration, start: dt.date, end: dt.date) -> list[Due]:
     """Every return, statement and payment whose period ends in the range, by what the taxpayer was and had chosen then."""
-    found, table = {}, list(GstFormRule.objects.all())
-    moved = once("moved due dates", lambda: {(m.form, m.period_start, m.period_end, m.state_code): m.due_date for m in GstDueDate.objects.all()})
-    for span in reg.type_spans.filter(valid_from__lte=end).filter(Q(valid_to=None) | Q(valid_to__gte=start)):
+    found, table = {}, law("gst form rules", lambda: list(GstFormRule.objects.all()))
+    moved = law("gst moved due dates", lambda: {(m.form, m.period_start, m.period_end, m.state_code): m.due_date for m in GstDueDate.objects.all()})
+    for span in once(("type_spans", reg.pk), lambda: list(reg.type_spans.all())):
+        if span.valid_from > end or span.valid_to and span.valid_to < start:
+            continue
         mine = [r for r in table if r.tax_payer_type == span.tax_payer_type]
         for type_ in {r.period_type for r in mine}:
             for period in Period.each(type_, start, end):

@@ -16,6 +16,9 @@ from .serializers import AuditLogSerializer, ClientSerializer, UserSerializer
 from .services import clean_client_input
 
 
+MOST = 5000  # lines of a list that is shown whole: more than a firm has, so that nothing is left out unsaid
+
+
 def require_firm(request):
     if request.user.firm_id is None:
         raise BusinessRuleError("Your user is not attached to a firm.", status_code=403, code="no_firm")
@@ -60,7 +63,7 @@ class ClientList(APIView):
         q = request.query_params.get("q")
         if q:
             qs = qs.filter(name__icontains=q) | qs.filter(pan__icontains=q.upper())
-        ser = ClientSerializer(qs.order_by("name")[:500], many=True, context={"ay": ay_param(request)})
+        ser = ClientSerializer(qs.order_by("name")[:MOST], many=True, context={"ay": ay_param(request)})
         return Response(ser.data)
 
     def post(self, request):
@@ -115,5 +118,5 @@ def status_list(request):
 @api_view(["GET"])
 def client_audit(request, pk):
     client = get_object_or_404(Client, pk=pk, firm=require_firm(request))
-    logs = AuditLog.objects.filter(model="core.Client", record_id=str(client.pk))[:500]
+    logs = AuditLog.objects.filter(model="core.Client", record_id=str(client.pk)).select_related("user")[:500]
     return Response(AuditLogSerializer(logs, many=True).data)

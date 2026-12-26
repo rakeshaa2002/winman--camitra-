@@ -38,6 +38,7 @@ A FIGURE TYPED OVER A COMPUTED ONE
 from __future__ import annotations
 
 import datetime as dt
+import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
@@ -45,13 +46,14 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.utils import timezone
 
 from apps.core import clock, statuses
+from apps.core.reading import law
 from apps.core.services import client_age_band
 from apps.taxrules.evaluator import Formula, FormulaError
 from apps.taxrules.models import CONCESSIONAL
 from apps.practice import settings as practice_settings
-from apps.taxrules.services import RuleSet, round_119a, round_288a, round_288b
+from apps.taxrules.services import RuleSet, rule_set, round_119a, round_288a, round_288b
 
-from . import advance_tax, heads, schedule_registry
+from . import advance_tax, deductions, heads, schedule_registry
 from .ladder import RESIDENT, TaxLadder
 from .models import CATALOGUE_TYPES, Computation, ComputationRow, ScheduleData, SheetNode
 
@@ -74,7 +76,7 @@ CONTEXT_NAMES = FLAGS | {
 # Functions whose first literal argument names a node key (a dependency).
 KEY_FUNCTIONS = {"out", "count", "any_meta"}
 # Functions that look rows up by themselves, and the rows they look up.
-READS = {"interest234c": advance_tax.READS}
+READS = {"interest234c": advance_tax.READS, "own_house_interest": ("sop_interest", "sop_int_low")}
 
 
 class SheetConfigError(Exception):
@@ -86,13 +88,23 @@ def regime_admits(visibility: str, regime: str) -> bool:
     return visibility == "both" or (visibility == "new_only") == (regime in CONCESSIONAL)
 
 
+def nodes_of(ay: str) -> list[SheetNode]:
+    """Every row of the sheet of a year, in its order, those of the drop-downs too. Read once in a request."""
+    return law(("sheet nodes", ay), lambda: list(SheetNode.objects.filter(ay=ay).order_by("sort_order", "id")))
+
+
+def sheet_def(ay: str, status: str) -> SheetDef:
+    """The sheet of a year and status, put together once in a request."""
+    return law(("sheet", ay, status), lambda: SheetDef(ay, status, rule_set(ay, status)))
+
+
 class SheetDef:
     """The sheet definition for an AY, with the dependency order for one status. Pure reference data."""
 
     def __init__(self, ay: str, status: str, rules: RuleSet):
         self.ay = ay
         self.status = status
-        nodes = list(SheetNode.objects.filter(ay=ay).exclude(node_type__in=CATALOGUE_TYPES).order_by("sort_order", "id"))
+        nodes = [n for n in nodes_of(ay) if n.node_type not in CATALOGUE_TYPES]
         if not nodes:
             raise SheetConfigError(f"The computation sheet is not seeded for AY {ay}. Run: manage.py seed_sheet")
         self.nodes = nodes
@@ -170,6 +182,8 @@ class SheetDef:
                 if k not in self.by_key:
                     raise SheetConfigError(f"schedule {n.schedule_code} depends on unknown node '{k}'")
                 deps.add(k)
+        if n.key in deductions.NODES:
+            deps |= {k for k in deductions.depends_on(n.key) if k in self.by_key}
         deps.discard(n.key)
         return deps
 
@@ -184,6 +198,9 @@ class SheetDef:
         for fn, args in f.calls:
             if fn not in ENGINE_FUNCTION_NAMES and fn not in ("min", "max", "abs"):
                 raise SheetConfigError(f"formula uses unknown function '{fn}'")
+            if fn == "rows":  # how many rows are on the sheet: known before any of them is worked out, so nothing waits for it
+                if not args or not isinstance(args[0], str) or args[0] not in self.by_key:
+                    raise SheetConfigError("rows() must name an existing node key")
             if fn in KEY_FUNCTIONS:
                 if not args or not isinstance(args[0], str) or args[0] not in self.by_key:
                     raise SheetConfigError(f"{fn}() must name an existing node key")
@@ -247,6 +264,25 @@ class EngineResult:
         return self.totals.get(key, ZERO)
 
 
+def to_rupee(x) -> Decimal:
+    """To the nearest rupee, a half upwards (the rule of the house property form)."""
+    return Decimal(math.floor(Decimal(x) + Decimal("0.5")))
+
+
+def own_house_interest(e: "Engine") -> dict:
+    """{block: (interest u/s 24(b) allowed, of it under the low limit)} of the self-occupied houses, which have one limit
+    together: the first house first, the next what the limit leaves."""
+    p = lambda key: e.rules.param(e.regime, key)
+    left, left_low, out = p("hp_sop_interest_cap"), p("hp_sop_interest_cap_pre1999"), {}
+    for block in e.rows_by_node.get("sop", []):
+        paid, low = (e.values.get((key, block.id), ZERO) for key in ("sop_interest", "sop_int_low"))
+        low_ok = min(low, left_low)
+        allowed = min(low_ok + paid - low, left)
+        out[block.id] = (allowed, low_ok)
+        left, left_low = left - allowed, left_low - low_ok
+    return out
+
+
 def indian(v) -> str:
     """12,34,567 or 12.5: a figure from the rule table as it is printed in a label."""
     v = Decimal(v)
@@ -275,8 +311,8 @@ class Engine(TaxLadder):
         self.c = computation
         self.regime = regime or computation.filing_regime
         self.status = computation.assessee_status
-        self.rules = rules or RuleSet(computation.ay, self.status)
-        self.sheet = sheet or SheetDef(computation.ay, self.status, self.rules)
+        self.sheet = sheet or (sheet_def(computation.ay, self.status) if rules is None else SheetDef(computation.ay, self.status, rules))
+        self.rules = rules or rule_set(computation.ay, self.status)
         self.client = computation.client
         self.settings = practice_settings.in_force(computation)
         self.not_charged: dict[str, Decimal] = {}  # interest a setting leaves out, as it would have been
@@ -353,6 +389,7 @@ class Engine(TaxLadder):
         self.errors: dict = {}
         self.hidden: set = set()
         self.computed: dict = {}
+        self._deductions = None
         self.instalments = None
         self.not_charged = {}
         for n in self.sheet.order:
@@ -375,7 +412,20 @@ class Engine(TaxLadder):
         return EngineResult(self.regime, self.values, dict(self.totals), self.row_values, self.entered,
                             self.outputs, self.errors, self.hidden, self.computed)
 
+    @property
+    def deductions(self) -> deductions.Rounds:
+        """The items of the Chapter VI-A list, worked out together (deductions.py)."""
+        if self._deductions is None:
+            self._deductions = deductions.Rounds(self)
+        return self._deductions
+
     def _evaluate(self, n: SheetNode, ctx: int | None) -> Decimal:
+        if n.key in deductions.NODES:
+            total = ZERO
+            for r in self.rows_by_node.get(n.key, []):
+                self.entered[r.id], self.row_values[r.id] = r.value, self.deductions.allowed(r)
+                total += self.row_values[r.id]
+            return total
         if n.node_type in ("input", "schedule"):
             total = claimed = ZERO
             for r in self.rows_in(n.key, ctx, n.key) if ctx is not None else [r for r in self.rows_by_node.get(n.key, []) if r.parent_row_id is None]:
@@ -411,7 +461,7 @@ class Engine(TaxLadder):
     def governing_schedule(self, row: ComputationRow) -> ScheduleData | None:
         """The saved "..." details that a typed row's figure comes from, if any. A figure typed later wins."""
         sd = self.schedules.get(row.id)
-        if sd is None or row.value is None or not schedule_registry.has(sd.schedule_code):
+        if sd is None or row.value is None or deductions.is_item(row) or not schedule_registry.has(sd.schedule_code):
             return None
         return sd if Decimal(str(sd.outputs.get("total") or 0)).quantize(PAISE, rounding=ROUND_HALF_UP) == row.value and sd.data else None
 
@@ -521,7 +571,7 @@ class Engine(TaxLadder):
             return Decimal(any(bool(r.meta.get(fld)) for r in e.rows_by_node.get(key, [])))
 
         return {
-            "param": param, "capped": capped, "allowed": allowed, "out": out, "count": count, "meta": meta,
+            "param": param, "capped": capped, "allowed": allowed, "out": out, "count": count, "rows": lambda key: Decimal(len(e.rows_by_node.get(key, []))), "meta": meta,
             "any_meta": any_meta, "text_is": text_is,
             "slab_tax": lambda income: e.rules.slab_tax(e.regime, e.age_band, income),
             "tax_on_normal": e.tax_on_normal,
@@ -531,7 +581,7 @@ class Engine(TaxLadder):
             "round288a": lambda v: e.rounded(v, round_288a), "round288b": lambda v: e.rounded(v, round_288b),
             "interest234a": lambda *a: e.charged("interest_234a", e.interest234a(*a)), "interest234b": lambda *a: e.charged("interest_234b", e.interest234b(*a)),
             "interest234c": lambda *a: e.charged("interest_234c", e.interest234c(*a)),
-            "fee234f": e.fee234f, "fee234i": e.fee234i,
+            "fee234f": e.fee234f, "fee234i": e.fee234i, "rupee": to_rupee, "own_house_interest": lambda: own_house_interest(e).get(ctx, (ZERO, ZERO))[0],
         }
 
     # ---------- settings (practice/settings.py): what the installation, the firm, the client or the return decides
@@ -756,7 +806,7 @@ LIVE_NAMES = {"fee_234i_from", "due_date", "filing_date", "months_234a", "months
 # rows of the sheet behind which a read-only schedule stands: schedule_code -> what builds it
 STATEMENTS = {"statement_234c": advance_tax.statement}
 ENGINE_FUNCTION_NAMES = {
-    "param", "text_is", "capped", "allowed", "out", "count", "meta", "any_meta", "slab_tax", "tax_on_normal", "ltcg112a_tax",
+    "param", "text_is", "capped", "allowed", "out", "count", "rows", "meta", "any_meta", "slab_tax", "tax_on_normal", "ltcg112a_tax",
     "royalty_tax", "rebate87a", "min_tax_arises", "min_tax_charges", "surcharge_amount", "round288a", "round288b", "interest234a", "interest234b", "interest234c",
-    "fee234f", "fee234i",
+    "fee234f", "fee234i", "rupee", "own_house_interest",
 }

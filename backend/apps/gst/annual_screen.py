@@ -17,7 +17,7 @@ from django.utils import timezone
 from . import annual, annual_checks, certify, hsn, lifecycle, registrations, rules, yearend
 from .models import GstFormSchedule, GstHsn, GstRegistration, GstReturn
 from .periods import YEAR, Period, start_of
-from .reading import reading
+from .reading import once, reading
 from .sums import HEADS, VALUES, ZERO
 
 HSN_OF = {"HSN": "", "HSNI": "INW"}
@@ -175,13 +175,31 @@ def _step(code: str, state: str, why: str, **more) -> dict:
     return {"code": code, "name": names[code], "state": state, "why": why, "return": None, "due_date": None, "action": "", "amount": None, **more}
 
 
+def _returns(regs, year: Period):
+    return GstReturn.objects.filter(registration__in=regs, form__in=(*annual.FORMS, "GSTR1", "GSTR3B"), period_start__gte=year.start, period_end__lte=year.end).order_by("period_end", "form")
+
+
+def _of_year(reg: GstRegistration, year: Period) -> list[GstReturn]:
+    return once(("returns of the year", reg.pk, year), lambda: list(_returns([reg.pk], year)))
+
+
+def _read_together(regs: list[GstRegistration], year: Period):
+    """Within reading(): what chain() needs of every GSTIN, in one query each instead of one for every GSTIN."""
+    registrations.turnovers_of(regs)
+    found = defaultdict(list)
+    for r in _returns([reg.pk for reg in regs], year):
+        found[r.registration_id].append(r)
+    for reg in regs:
+        once(("returns of the year", reg.pk, year), lambda reg=reg: found[reg.pk])
+
+
 def chain(reg: GstRegistration, fy: str) -> list[dict]:
     """The three steps for one GSTIN, each with what holds it up. Empty: it was no regular taxpayer in that year."""
     year = Period.year(fy)
     due = {d.form: d for d in registrations.dues(reg, year.start, year.end) if d.form in annual.FORMS}
     if not due:
         return []
-    rets = {r.form: r for r in GstReturn.objects.filter(registration=reg, form__in=annual.FORMS, period_start=year.start, period_end=year.end)}
+    rets = {r.form: r for r in _of_year(reg, year) if r.form in annual.FORMS and r.period_start == year.start and r.period_end == year.end}
     for r in rets.values():
         r.registration = reg
     nine, c, today = rets.get("GSTR9"), rets.get("GSTR9C"), timezone.localdate()
@@ -228,7 +246,7 @@ def _of_nine(reg, fy, d, ret, today) -> dict:
     year = Period.year(fy)
     if year.end >= today:
         return _step("GSTR9", BLOCKED, f"The year runs until {year.end:%d-%m-%Y}.", waits="YEAR", **base)
-    open_ones = list(GstReturn.objects.filter(registration=reg, form__in=("GSTR1", "GSTR3B"), period_start__gte=year.start, period_end__lte=year.end, filed_on=None).order_by("period_end", "form"))
+    open_ones = [r for r in _of_year(reg, year) if r.form in ("GSTR1", "GSTR3B") and r.filed_on is None]
     if open_ones:
         return _step("GSTR9", BLOCKED, f"Waits for {', '.join(str(r) for r in open_ones[:3])}{f' and {len(open_ones) - 3} more' if len(open_ones) > 3 else ''}: not filed. The portal opens GSTR-9 when every GSTR-1 and GSTR-3B of the year is filed.", waits="RETURNS", **base)
     why = f"{lifecycle.STATE_NAMES.get(ret.state) if begun else 'Not begun'}." + (f" {d.note}" if d.needed is None else "")
@@ -243,6 +261,8 @@ def pipeline(firm, fy: str) -> dict:
     regs = GstRegistration.objects.filter(firm=firm, valid_from__lte=year.end).filter(Q(valid_to=None) | Q(valid_to__gte=year.start)).select_related("client", "firm").prefetch_related("type_spans", "schemes").order_by("client__name", "gstin")
     rows = []
     with reading():
+        regs = list(regs)
+        _read_together(regs, year)
         for reg in regs:
             steps = chain(reg, fy)
             if not steps:

@@ -64,7 +64,7 @@ ca-mitra/
                             gstr4a.py, workbook.py (Excel out and back), routing.py (which table a line goes to), board.py (what the lines come to),
                             targets.py (what is there already), formulas.py, base.py (commit and report), service.py (what the screen does), fetching.py,
                             typed.py (purchases typed into sheets)
-    tests/                  pytest suite (682 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py)
+    tests/                  pytest suite (1032 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py; the deductions list: test_deductions.py; the salary screen: test_salary_part_b.py; the full salary lists: test_salary_part_c.py; the calculators: test_salary_part_d.py)
   frontend/
     src/api.ts, types.ts    typed API client
     src/pages/              Login, Clients, ClientPage, Computations, Sheet, ItrInfo, Imports, ImportReview, PostFiling,
@@ -108,7 +108,7 @@ Demo clients: Meera Rao (the specimen Form 16 in `backend/apps/imports/tests_fix
 Checks:
 
 ```powershell
-cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 682 tests
+cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 1032 tests
 cd frontend; npm run typecheck; npm run build
 ..\venv\Scripts\python.exe manage.py print_taxrules              # every rate and limit, for a CA to tick
 ```
@@ -205,6 +205,37 @@ percentages (15 / 45 / 75 / 100) and the ones that avoid interest (12 / 36) are 
 with a later date are left out of the earlier instalments; income with no date is taken to have arisen before the first one,
 and the schedule says so. Presumptive business income (44AD, 44ADA) owes a single instalment on 15 March.
 
+**House property (`computation/house.py`, `components/HouseForm.tsx`).** One window for one house of any type, after the user's sample of
+26-12-2026; it opens from the house and from the "..." of its rent and interest. `calc()` is the sample's, with the limits from the rule
+table; the browser asks for it (`/preview`). The figures stay in the rows of the block, so a house entered before opens with them, and
+`store()` writes them back; what the type of the moment does not show is kept with the block. Changing the type moves the same block. All
+self-occupied houses share one limit, the first house first (`engine.own_house_interest`). HP001: a saved house still lacks something,
+such as the loan once the old regime allows the interest. The sample's 13 tests are in `tests/test_house_form.py`.
+
+**Deductions under Chapter VI-A (`computation/deductions.py`, `components/DeductionForm.tsx`).** One list for the drop-down, after the user's
+sample of 26-12-2026 (`deductions.js`): 62 items, each with who may claim it, its boxes, what the return asks for and the lowest form. Each
+item is a row type of the sheet (`v_...`); its boxes are kept behind "...". `calc()` is the sample's, with the limits from the rule table, in
+three rounds: all items, then 80GG, then 80G, each on what is left. An item the regime does not allow stays with 0 and counts in the
+comparison. 80CCD(2) keeps its row and takes its amount from the salary, so it is never counted twice. Rows of before (`d_...`) keep their
+forms and amounts, use up a shared limit first, and are no longer offered. The ITR-1 file joins both (`filing/joined.py`). VIA001: the
+details the return asks for are missing; VIA002: an error of the item. The sample's 19 tests are in `tests/test_deductions.py`.
+
+**One computation sheet for five statuses (`apps/sheet`, `pages/ItemSheet.tsx`, the page `/computations/<id>/items`).** Individual, HUF,
+firm or LLP, domestic company and foreign company, after the user's sample of 26-12-2026. The seven rule files of the sample are in
+`apps/sheet/rules/2026-27/` exactly as supplied (`tests/sheet_pack/sha256.json`) and run on the server inside Python (`quickjs-ng`,
+`rules.py`): the browser never computes. Limits and rates of this sheet are therefore in those files, one folder per year, and not in the
+Law Library; a change of a rule is a new file from the CA. `view.js` is ours: it turns a client and the worked figures into the lines the
+page draws. A row is kept as its code and its boxes (`ItemRow`), a document answer as `DocumentAnswer`. Changing the status or the regime
+keeps every row and counts 0 for what does not apply.
+*Beside the earlier sheet.* When a return is first opened here, the figures of the earlier sheet are taken over once (`carry.py`), nothing is
+changed there, and what has no place here is listed on the page. Approval and the return file still come from the earlier sheet; the filing
+window says so when the two disagree, and names the pending documents. *Form 16* (`form16.py`): the browser takes the words out of the PDF
+(`vendor/pdf-lib.js`; a password stays there), the server runs the supplied reader, fills the rows and keeps the file. *Form 26AS*: its
+deductors are filled when the sheet is first opened; a later difference is shown with a button. Tests: `test_computation_sheet.py` (the 25
+demo clients, every row of the list) and `test_sheet_form16.py` (the sample PDFs).
+"Print or save PDF" makes the computation for the client in the layout of the user's `ca-mitra-25-computations.pdf` (`paper` in
+`view.js`, `ComputationPaper.tsx`): only what counts, with amounts taken off in brackets.
+
 **House property loss.** s.71(3A) shows the loss, the Rs 2,00,000 cap, what is set off, what is not, and what is carried forward
 (s.71B). For a self-occupied house s.24(b) itself stops at Rs 2,00,000: the interest above it is not a loss, so nothing is carried
 forward. Under s.115BAC(2) and (3) the loss is neither set off against other heads nor carried forward (`hp_loss_carry_forward`).
@@ -245,14 +276,43 @@ need another ITR form are listed, take no figure, and say so when picked (`unava
 **Caps.** A section's cap is shared by all its rows (two 80CCD(2) rows do not get 14% each). A row that is cut down shows
 read-only lines beneath it: entered, the cap and its basis, used by the rows above, allowed.
 
+**Salary as per Form 16 (`salary/schedules.py` `Form16`, `components/Form16Form.tsx`).** A window of its own, one line for each item of Part B,
+after the user's sample of 26-12-2026. The browser works out nothing: 0.2 s after a key it asks the server (`/preview`) and shows its totals,
+errors and notes. Errors stop saving from the window (`checked` on the PUT; `blocking_errors` of the outputs), notes do not. 1(a), 1(b) and
+1(c) are a total or a break-up. Items 4(a) to 6 show this certificate alone; the sheet takes the s.16 deductions once for all employers. An
+HRA exemption printed on an imported certificate stands until the rent is filled. The sample's 13 tests are in `tests/test_form16_form.py`.
+
 **Salary: one of three ways per employer (`salary/routes.py`).** "Salary: as per Form 16 / Certificate" is there on a new ITR-1 return; the
 detail form or the monthly table is picked instead of it, and s.89A may stand beside any of them. A second way with a figure is an error
 (SAL014) with two buttons: keep one, or say which months each covers; the answer is kept with the rows. ITR-2 and ITR-3 need the
 break-up, so there a filled Form 16 row is an error with a Move button (SAL015) and an empty one is hidden. What the certificate does not
 split arrives in a row "Not split yet": taxable salary stays the same, and SAL016 asks for the parts. The detail form has four groups: Salary Income is always there, Allowances,
 Profit in lieu of salary and Perquisites are switched on by their checkbox. Each group has its own columns (`pick(..., columns)`;
-perquisites: Value, Recovered, Net value), and the Exemption Section fills itself from the row picked (`section_ref`). Bonus,
-arrears and other pay without a line of its own are in the Allowances list.
+perquisites: Value, Recovered, Net value), and the Exemption Section fills itself from the row picked (`section_ref`). Bonus
+and arrears are in the Salary Income list since Part C; what was saved under Allowances moves there when it is read, with the same figures.
+
+**The salary screen (Part B, `salary/schedules.py` `SalaryDetail`, `components/ScheduleDrawer.tsx`).** The foot carries the total of each
+group and ends at the figure of the Working. Exempt is worked out by the server; a person may type another figure over it (`over()`), with a
+reason. It never exceeds the receipt, holds only for the regime it was typed under (`exempt_regime`), shows as OVR001 and is in the change log.
+HRA: the working names the figure used (allowance, 40% / 50% of salary, rent above 10%); the "Month-wise" switch opens the table of twelve
+months, and only while it is on does that table count. The landlord's name (SAL017) and PAN (SAL007) are asked for above the limit of rent.
+"Add to list" (`salary/names.py`, table `SalaryRowName`, `POST /api/computations/<id>/salary-names`) keeps a row name for the whole firm:
+the group 17(1), 17(2) or 17(3) must be chosen, and the row is fully taxable.
+
+**The full salary lists (Part C, `computation/picker_catalogue.py`, `salary/schedules.py`).** Every row is offered in both regimes, in order of
+the alphabet (House Rent Allowance first), because the amount is taxed in both; the regime decides only the exemption, and the list and the
+row say "Not exempt in the new regime". Monthly limits of the allowances (Rule 2BB) are rules of the year (`allow_*` in
+`taxrules/seed_data.py`), and `BY_PLACE` ties a place to its limit. `TO_CONFIRM` rows are fully taxable until a CA gives the conditions.
+Leave travel is entered as an allowance or as a perquisite, never both. Salary earned abroad asks for the country and the tax paid there;
+SAL018 warns while relief u/s 90 to 91 is not claimed, and ITR021 rules out ITR-1. Tests: `tests/test_salary_part_c.py`.
+
+**The calculators outside salary.js (Part D, first half; `salary/calculators.py`).** A working that rests on facts only the CA can check returns
+`confirm` (`to_confirm()`): the figure counts, and SAL019 asks until "Confirmed by the CA" is ticked on the row. That covers a car used only
+privately or owned by the employee, a loan for a specified disease (only the part repaid by insurance is charged), leave travel (journeys
+used, fares, fare limit), the area, defence and transport duty allowances, medical treatment and the employer's transport. A specified
+employee (`SalaryDetail.specified`) is worked out from the employer's details and the salary paid in money, less the standard deduction; the
+CA's own answer there comes first. `mark_used()` names the figure that was the least. The functions of salary.js and the sale of a property
+bought before 23-07-2024 are not built. Tests: `tests/test_salary_part_d.py`.
 
 **Relief u/s 89 (`salary/relief89.py`).** Nobody types a tax. The receipt comes from its row in the salary (or from the family pension);
 this year's tax is that of the return itself, with the receipt and once more without it (`engine.what_if`); an earlier year's tax is worked
@@ -353,9 +413,11 @@ found by its printed label (e.g. "section 17(1)"), taking the right-most amount 
 the label wraps). Section numbers inside labels are not mistaken for figures. Confidence per field: 0.97 label and
 figure on one line, 0.85 next line, 0.75 fallback label, -0.15 if not a TRACES layout, at most 0.60 by OCR; the
 cross-checks 1(d) = a+b+c, 3 = 1(d) - 2(h) and 6 = 3 + 1(e) - 5 lift passing figures to 0.95 and drop failing ones to
-0.55. Fields at 0.90+ arrive ticked; nothing is committed until every field is ticked or left out by a person. The commit
-writes the "Salary: as per Form 16" row (source F16) into the employer block with the same TAN (or an empty / new block)
-and the deductions of Chapter VI-A, attaches the PDF, records the employer's regime, and never changes the filing regime.
+0.55. Every field arrives ticked, whatever its confidence; a person unticks or leaves out what is wrong, and nothing is saved before Commit. The
+commit writes the "Salary: as per Form 16" row (source F16) into the employer block with the same TAN (or an empty / new block). On ITR-2 and
+ITR-3 the figures go on from there into "Salaries, allowances and perquisites": the lines of the Form 12BA (`parser.read_perquisites`) as
+perquisites, the rest as "not split yet" (SAL016). The commit also fills
+the deductions of Chapter VI-A, attaches the PDF, records the employer's regime, and never changes the filing regime.
 
 **Validation, documents and audit.** Every recalculation runs the rules; each finding has a fingerprint, so it is
 resolved automatically when the figure is fixed and reopened if it comes back. Errors block approval and cannot be
@@ -364,6 +426,12 @@ list struck through; whoever approves with warnings open is shown them first, an
 turned into a document request, which an upload of that type fulfils. Every field change on every model is written to
 the audit log, which PostgreSQL itself refuses to update or delete (trigger). Approval is maker-checker: the preparer
 cannot approve their own computation, and a filed computation keeps a frozen snapshot of its totals.
+
+### What is read once (`apps/core/reading.py`)
+
+- `law(key, make)`: the law tables (rates, limits, rows of the sheet, forms, due dates) are read once in a request. Nothing is kept for the next request, and saving a law table drops what is kept, so a changed rate holds at once. What it returns is shared: read it, do not change it.
+- `with reading(): once(key, make)`: the same for entries, only around code that changes nothing.
+- A new page with a list: load what belongs to each line together with the list (`select_related`, `prefetch_related`, or one query for all of them), never one by one. `tests/test_speed.py` holds this for the change log and the yearly GST list.
 
 ## GST (Stages 0G to 5G)
 
@@ -663,6 +731,49 @@ somebody has typed it.
 49. Late return of an individual or HUF without business income: only the new regime (s.115BAC(6)). With business income Form 10-IEA decides.
 50. The CA's specimen workbook of Meera Rao claims 80CCD(2) without the contribution in salary, and relief u/s 89 of 5,000 as a typed figure.
     Under points 42 to 47 ten of its rows come out differently (`since_then` in `tests/test_pickers.py`; the workbook's own figures stand beside it).
+51. Form 16 window, gratuity of a government employee: limited to ₹25,00,000 (`gratuity_exempt_limit_govt`), as in the user's `form16.js`;
+   s.10(10)(i) exempts it in full.
+52. Form 16 window, children education and hostel: up to ₹9,600 (two children, twelve months), whatever the number of children or months.
+53. Form 16 window, entertainment allowance: one-fifth is taken of basic and DA together; s.16(ii) says salary.
+54. Form 16 window: commuted pension, LTA and conveyance have no limit there; the CA types the exempt figure.
+55. House property window: unpaid rent is taken off after the higher of actual and expected rent is chosen. Under s.23(1) with Rule 4 it
+   comes off the actual rent first, which gives more income where the expected rent is higher.
+56. House property window: two self-occupied houses that both fall under the ₹30,000 limit share it. The sample would allow it for each.
+57. House property window: the ₹30,000 limit applies when it is ticked. The dates of the loan only bring up a note.
+58. Chapter VI-A list: 80GG is worked out before 80G, on the income left after the other deductions.
+59. Chapter VI-A list: 80EE and 80EEA take only what the CA enters as interest above the ₹2,00,000 of s.24(b); the split is not checked.
+60. Chapter VI-A list: 80-IA to 80-IE, 80JJA, 80LA and 80P take the figure of the audit report; the profit limits are not worked out.
+61. Chapter VI-A list: a health premium paid for several years at once (80D) is not spread over the years.
+62. Chapter VI-A list: life insurance premium above 10% (or 20%) of the sum assured is not checked.
+63. Chapter VI-A list: 80CCH(1) and (2) are limited together to 46.2% of salary u/s 17(1), as in the sample.
+64. Chapter VI-A list: 80PA and 80-ID are not in it. 80LA(1A) is offered under s.115BAA and the new regime; s.115BAB is not covered.
+65. Chapter VI-A list: other statuses than the six of the sample use the list of an AOP; a foreign company also sees 80LA(1), and a local
+   authority does not see 80GGC.
+66. ITR-1 file: the type of disability is given as "1" where Form 10-IA is entered, and the format has no box for the reference number (ARN)
+   of a donation.
+67. Salary: an exemption typed by hand is limited to the amount received and is dropped when the regime changes; it must be typed again.
+68. Salary: a row the firm adds to the list is fully taxable and is reported under the group chosen for it.
+69. Form 12BA: only the car and the perquisites with a row of their own go to that row; the others arrive as "Other perquisite" with their name.
+    The reader was tried on made-up certificates only; a real Form 12BA is still needed.
+70. Border, remote or disturbed area allowance: no exemption beside a field area allowance; beside the counter-insurgency allowance there is
+    only a warning, because the sources differ on whether the whole border allowance or only the disturbed area part is barred.
+71. Border, hilly and tribal area allowances: the places are shown by examples. The limits were checked against the rule text of 2010 and a
+    summary for A.Y. 2026-27, not against the department's current text, which could not be read.
+72. Judges' allowances and medical treatment: fully taxable until the CA gives the conditions of the exemption.
+73. Foreign allowance u/s 10(7): exempt only where the type of employer is Central or State Government.
+74. PF withdrawn before 5 years: the taxable part is typed by hand until its calculator is built (Part D).
+75. Employer's contribution to superannuation is kept in the perquisites list, although it is not in the list of Part C.
+76. Loan from the employer: tax-free up to 20,000 in all, Rule 3(7)(i) of the 1962 Rules (corrected from 2,00,000 on 26-12-2026 at the firm's
+    instruction; 2,00,000 applies from 1-4-2026). When A.Y. 2027-28 is loaded, its limit is 2,00,000.
+77. Specified employee: only the salary of this employer is counted against 4,00,000; with a second employer the CA answers in the employer's details.
+78. Employer's transport is charged to a specified employee only, and never for journeys to the office.
+79. Medical treatment: the cases that are not a perquisite follow the proviso to s.17(2); the text of the proviso was not read at the source.
+80. Leave travel: where the fare limit is not entered, only the amounts received and spent are compared.
+81. New computation sheet: the rules in the supplied files and the answers of the 25 demo clients are taken as they came; no CA has signed them.
+82. New sheet: the last dates and the kind of paper or form of each row (`docs.js`), and the order in which losses are set off against gains.
+83. New sheet: details of the interest u/s 234B and 234C, the 5% limit of head office costs (s.44C), and the treaty rate typed by the preparer.
+84. New sheet: income u/s 89A stands under other sources; the earlier sheet has it under salary, so the standard deduction can differ.
+85. New sheet: relief u/s 89 is an amount typed by hand; the year-wise working is on the earlier sheet only.
 
 Open gate, still not passed: 30 returns the firm has already filed, re-entered and matching to the rupee. Only AY 2026-27 rates are
 loaded; the returns of an earlier year need that year's rates first. A.Y. 2027-28 falls under the Income-tax Act, 2025: its rates,

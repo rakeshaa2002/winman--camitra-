@@ -8,7 +8,7 @@ from apps.computation import services
 from apps.computation.views import get_computation
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import Client, User
-from apps.core.views import require_firm
+from apps.core.views import ay_param, require_firm
 
 from . import changes, finder, pipeline, regime_option
 from . import settings as practice_settings
@@ -87,6 +87,8 @@ def reference(request):
 @api_view(["GET"])
 def pipeline_list(request):
     q = request.query_params
+    if q.get("ay") not in (None, "", "all"):
+        ay_param(request)  # refuses what is no year
     return Response(pipeline.listing(require_firm(request), **{k: q.get(k, "") for k in ("ay", "phase", "owner", "form", "min_days", "q")}, page=_page(q.get("page"))))
 
 

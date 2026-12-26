@@ -138,6 +138,7 @@ PARAMS = {
     "gratuity_round_up_months": (6, 6, "Covered: a part year above this many months counts as a year", "s.10(10)(ii)"),
     "gratuity_uncovered_den": (2, 2, "Not covered: 1/this of a month's average salary for each completed year", "s.10(10)(iii)"),
     "gratuity_exempt_limit": (2000000, 2000000, "Gratuity exemption ceiling (non-government)", "s.10(10)(ii)/(iii); Notification S.O. 1213(E), 8-3-2019"),
+    "gratuity_exempt_limit_govt": (2500000, 2500000, "Gratuity exemption ceiling of the Form 16 window, government employer. VERIFY: s.10(10)(i) exempts government gratuity in full", "s.10(10)(i); the user's form16.js"),
     "leave_encash_exempt_limit": (2500000, 2500000, "Leave encashment exemption ceiling (non-government)", "s.10(10AA)(ii); Notification 31/2023"),
     "leave_encash_days_per_year": (30, 30, "Leave credit counted at most this many days per completed year", "s.10(10AA)"),
     "leave_encash_avg_months": (10, 10, "Average salary of this many months before retirement", "s.10(10AA)"),
@@ -150,7 +151,9 @@ PARAMS = {
     "retirement_contrib_limit": (750000, 750000, "Employer contribution to PF + NPS + superannuation taxable above", "s.17(2)(vii)"),
     "ent_allowance_pct": (20, 20, "Entertainment allowance: not more than this % of salary", "s.16(ii)"),
     "ent_allowance_cap": (5000, 5000, "Entertainment allowance deduction cap (government employees)", "s.16(ii)"),
-    "perq_loan_exempt_limit": (200000, 200000, "Interest-free loan perquisite not charged if aggregate loans do not exceed", "Rule 3(7)(i)"),
+    "perq_loan_exempt_limit": (20000, 20000, "Interest-free loan perquisite not charged if aggregate loans do not exceed. 2,00,000 only from 1-4-2026, under the Rules of 2026", "Rule 3(7)(i)"),
+    "perq_specified_salary_limit": (400000, 400000, "Specified employee: salary paid in money above", "s.17(2)(iii)(c), Rule 3C"),
+    "perq_medical_travel_gti": (800000, 800000, "Travel for medical treatment abroad is not a perquisite up to this gross total income", "s.17(2), proviso (vi); Rule 3D"),
     "perq_car_small_incl": (1800, 1800, "Motor car up to 1.6 litres, mixed use, running costs met by employer: Rs a month", "Rule 3(2) Table II"),
     "perq_car_big_incl": (2400, 2400, "Same, above 1.6 litres", "Rule 3(2) Table II"),
     "perq_car_small_excl": (600, 600, "Motor car up to 1.6 litres, mixed use, running costs met by employee: Rs a month", "Rule 3(2) Table II"),
@@ -162,6 +165,10 @@ PARAMS = {
     "ded_80ccd1_salary_pct": (10, 10, "Own NPS contribution: % of basic + DA", "s.80CCD(1)(a)"),
     "ded_80ccd1_income_pct": (20, 20, "Own NPS contribution, not an employee: % of gross total income", "s.80CCD(1)(b)"),
     "ded_80ccd1b_cap": (50000, 50000, "Additional NPS contribution, cap", "s.80CCD(1B)"),
+    "ded_80cch_pct": (D("46.2"), D("46.2"), "80CCH: own and Government contribution together, % of salary u/s 17(1). VERIFY", "s.80CCH"),
+    "ded_80qqb_cap": (300000, 300000, "80QQB: royalty of an author, cap", "s.80QQB"),
+    "ded_80rrb_cap": (300000, 300000, "80RRB: royalty on a patent, cap", "s.80RRB"),
+    "ded_80iac_from": ("2016-04-01", "2016-04-01", "80-IAC: start-up incorporated after", "s.80-IAC"),
     "ded_80ccd2_pct": (14, 10, "Employer's NPS contribution: % of basic + DA", "s.80CCD(2)"),
     "ded_80ccd2_pct_govt": (14, 14, "Same, government employer", "s.80CCD(2)"),
     "ded_80dd": (75000, 75000, "80DD: disabled dependant, fixed amount", "s.80DD"),
@@ -210,6 +217,25 @@ PARAMS = {
     "relief89_min_service": (5, 5, "Relief u/s 89 on gratuity: years of service at least. VERIFY", "Rule 21A(1)(b)"),
     "relief89_long_service": (15, 15, "Relief u/s 89 on gratuity: from this many years of service the longer spread applies. VERIFY", "Rule 21A(3)"),
     "relief89_years_short": (2, 2, "Relief u/s 89 on gratuity, shorter service: spread over this many earlier years. VERIFY", "Rule 21A(3)(b)"),
+    # Rule 2BB(2): what is exempt of these allowances, in rupees a month. Old regime only (HEAD_RULES)
+    "allow_hilly_1": (800, 800, "Hilly area, high altitude, snow bound or avalanche area: the listed places of Manipur, Arunachal Pradesh, Sikkim, Uttarakhand / U.P., Himachal Pradesh and J&K", "Rule 2BB(2), S. No. 1(I)"),
+    "allow_hilly_2": (7000, 7000, "Same, Siachen area", "Rule 2BB(2), S. No. 1(II)"),
+    "allow_hilly_3": (300, 300, "Same, any other place at 1,000 metres or more above sea level", "Rule 2BB(2), S. No. 1(III)"),
+    "allow_border_1": (1300, 1300, "Border, remote, difficult or disturbed area: places of group I", "Rule 2BB(2), S. No. 2(I)"),
+    "allow_border_2": (1100, 1100, "Same, installations in the Continental Shelf and the Exclusive Economic Zone", "Rule 2BB(2), S. No. 2(II)"),
+    "allow_border_3": (1050, 1050, "Same, places of group III", "Rule 2BB(2), S. No. 2(III)"),
+    "allow_border_4": (750, 750, "Same, places of group IV", "Rule 2BB(2), S. No. 2(IV)"),
+    "allow_border_5": (300, 300, "Same, Jog Falls, Shimoga district", "Rule 2BB(2), S. No. 2(V)"),
+    "allow_border_6": (200, 200, "Same, the rest of Himachal Pradesh, Assam and Meghalaya", "Rule 2BB(2), S. No. 2(VI)"),
+    "allow_tribal": (200, 200, "Tribal, scheduled or agency area allowance", "Rule 2BB(2), S. No. 3"),
+    "allow_field": (2600, 2600, "Compensatory field area allowance", "Rule 2BB(2), S. No. 7"),
+    "allow_field_modified": (1000, 1000, "Compensatory modified field area allowance", "Rule 2BB(2), S. No. 8"),
+    "allow_counter_insurgency": (3900, 3900, "Counter-insurgency allowance, armed forces", "Rule 2BB(2), S. No. 9"),
+    "allow_underground": (800, 800, "Underground allowance, underground mines", "Rule 2BB(2), S. No. 12"),
+    "allow_altitude_low": (1060, 1060, "High altitude allowance, armed forces, 9,000 to 15,000 feet", "Rule 2BB(2), S. No. 13(a)"),
+    "allow_altitude_high": (1600, 1600, "Same, above 15,000 feet", "Rule 2BB(2), S. No. 13(b)"),
+    "allow_active_field": (4200, 4200, "Highly active field area allowance, armed forces", "Rule 2BB(2), S. No. 14"),
+    "allow_island": (3250, 3250, "Island duty allowance, armed forces, Andaman & Nicobar and Lakshadweep", "Rule 2BB(2), S. No. 15"),
     "relief89_years_long": (3, 3, "Relief u/s 89 on gratuity after longer service, and on commuted pension: spread over this many earlier years. VERIFY", "Rule 21A(3)(a), (5)"),
 }
 
@@ -219,7 +245,7 @@ INDIVIDUAL_ONLY = {
     "itr1_agri_income_limit", "itr1_ltcg_112a_limit", "itr1_max_house_properties", "pt_state_cap", "rent_landlord_pan_limit",
     "family_pension_ded_cap", "retirement_contrib_limit",
     *(k for k in PARAMS if k.startswith(("ded_80ccd", "ded_80ee", "ded_80u"))),
-    *(k for k in PARAMS if k.startswith(("hra_", "gratuity_", "leave_", "commuted_", "pf_", "ent_", "perq_", "accommodation_", "furniture_", "relief89_"))),
+    *(k for k in PARAMS if k.startswith(("hra_", "gratuity_", "leave_", "commuted_", "pf_", "ent_", "perq_", "accommodation_", "furniture_", "relief89_", "allow_"))),
 }
 # (figures, the statuses they are for). Everything else in PARAMS is for every status. The due dates here are those of accounts
 # that no law requires to be audited; the others are in STATUS_PARAMS.
@@ -308,6 +334,13 @@ HEAD_RULES = [
     ("10(14)(ii)-hostel", False, "", True, "min(received, 300 * months * min(children, 2))", "Rule 2BB(2): hostel Rs 300 pm per child, 2 children"),
     ("10(14)(ii)-transport-disabled", True, "min(received, 3200 * months)", True, "min(received, 3200 * months)", "Rule 2BB(2): transport allowance, blind / deaf and dumb / orthopaedically handicapped, Rs 3,200 pm"),
     ("10(14)(ii)-transport-employee", False, "", True, "min(received * 0.7, 10000 * months)", "Rule 2BB(2): transport business employees, 70% up to Rs 10,000 pm"),
+    *((f"10(14)(ii)-{name}", False, "", True, f"min(received, param('allow_{key}') * months)", f"Rule 2BB(2): {words}") for name, key, words in (
+        *((f"hilly-{n}", f"hilly_{n}", "hilly area, high altitude, snow bound or avalanche area") for n in (1, 2, 3)),
+        *((f"border-{n}", f"border_{n}", "border, remote, difficult or disturbed area. Not together with a field area allowance") for n in (1, 2, 3, 4, 5, 6)),
+        ("tribal", "tribal", "tribal, scheduled or agency area"), ("field", "field", "compensatory field area"), ("field-modified", "field_modified", "compensatory modified field area"),
+        ("counter-insurgency", "counter_insurgency", "counter-insurgency, armed forces"), ("underground", "underground", "underground mines"),
+        ("altitude-low", "altitude_low", "high altitude, armed forces, 9,000 to 15,000 feet"), ("altitude-high", "altitude_high", "high altitude, armed forces, above 15,000 feet"),
+        ("active-field", "active_field", "highly active field area, armed forces"), ("island", "island", "island duty, armed forces"))),
     ("10(10)", True, "", True, "", "Gratuity (calculator)"),
     ("10(10A)", True, "", True, "", "Commuted pension (calculator)"),
     ("10(10AA)", True, "", True, "", "Leave encashment on retirement (calculator)"),
@@ -332,6 +365,8 @@ HEAD_RULES = [
     ("80CCD(1B)", False, "", True, "min(claimed, param('ded_80ccd1b_cap'))", "Additional NPS contribution"),
     ("80CCD(2)", True, NPS_EMPLOYER, True, NPS_EMPLOYER, "Employer's NPS contribution"),
     ("80CCH", True, "", True, "", "Agniveer Corpus Fund"),
+    ("80CCH(1)", False, "", True, "", "Agniveer Corpus Fund: own contribution"),
+    ("80CCH(2)", True, "", True, "", "Agniveer Corpus Fund: contribution of the Central Government"),
     ("80D", False, "", True, "", "Health insurance (schedule)"),
     ("80DD", False, "", True, "param('ded_80dd_severe') if severe else param('ded_80dd')", "Maintenance of disabled dependant (fixed amount)"),
     ("80DDB", False, "", True, "min(claimed, param('ded_80ddb_cap_senior') if patient_senior else param('ded_80ddb_cap'))", "Medical treatment of specified diseases"),
@@ -354,11 +389,13 @@ HEAD_RULES = [
     ("80JJA", False, "", True, "", "Bio-degradable waste business. Not in ITR-1"),
     ("80JJAA", True, "", True, "", "Additional employee cost. Not in ITR-1"),
     ("80LA", False, "", True, "", "Offshore banking units / IFSC. Not in ITR-1"),
+    ("80LA(1)", False, "", True, "", "Offshore banking units. Not in ITR-1"),
+    ("80LA(1A)", True, "", True, "", "Unit in an International Financial Services Centre. Not in ITR-1"),
     ("80M", False, "", True, "min(claimed, os_dividends)", "Inter-corporate dividends passed on to shareholders: domestic companies, also u/s 115BAA"),
-    ("80P", False, "", False, "", "Co-operative societies: not available to individuals"),
+    ("80P", False, "", True, "", "Income of co-operative societies"),
     ("80PA", False, "", False, "", "Producer companies: not available to individuals"),
-    ("80QQB", False, "", True, "min(claimed, 300000)", "Royalty income of authors"),
-    ("80RRB", False, "", True, "min(claimed, 300000)", "Royalty on patents"),
+    ("80QQB", False, "", True, "min(claimed, param('ded_80qqb_cap'))", "Royalty income of authors"),
+    ("80RRB", False, "", True, "min(claimed, param('ded_80rrb_cap'))", "Royalty on patents"),
     ("80TTA", False, "", True, "0 if is_senior else min(claimed, param('ded_80tta_cap'), savings_interest)", "Interest on savings accounts (not senior citizens)"),
     ("80TTB", False, "", True, "min(claimed, param('ded_80ttb_cap'), deposit_interest) if is_senior else 0", "Interest on deposits (senior citizens)"),
     ("80U", False, "", True, "param('ded_80u_severe') if severe else param('ded_80u')", "Person with disability (fixed amount)"),
@@ -443,7 +480,7 @@ def earlier_rows(ay: str):
 
 
 # s.115BAA(2)(i): no Chapter VI-A deduction except these. 80LA is for a unit in an International Financial Services Centre.
-VIA_UNDER_115BAA = {"80JJAA", "80M", "80LA"}
+VIA_UNDER_115BAA = {"80JJAA", "80M", "80LA", "80LA(1A)"}
 
 
 def rule_rows():

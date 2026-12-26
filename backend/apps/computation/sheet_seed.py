@@ -25,6 +25,7 @@ from apps.core.statuses import (
     AJP, ALL_STATUSES, AOP, AOP_MMR, BOI, BOI_MMR, COOP, DOMESTIC_CO, FIRM, FOREIGN_CO, HUF, INDIVIDUAL, LLP, LOCAL_AUTHORITY, PDT, PDT_MMR, TRUST, WITH_ARTICLE,
 )
 
+from . import deductions
 from .picker_catalogue import ITR2
 
 IND = [INDIVIDUAL]
@@ -138,11 +139,17 @@ VI_A_COMPUTED = {"d_80tta": "capped('80TTA', savings_interest)", "d_80ttb": "cap
 VI_A_ONCE = {"d_80d", "d_80dd", "d_80ddb", "d_80g", "d_80gg", "d_80u"}  # one schedule holds the whole claim and its limit
 
 
+# The list of the drop-down (deductions.py): one row type for each item. No rule section: a row the regime does not allow
+# stays on the sheet with 0, for the comparison of the regimes.
+VI_A_ITEMS = [(d.node, "via_slot", d.label, I, dict(col=1, ins=True, st=d.statuses, sched=f"via_{d.k}", sec=d.ref)) for d in deductions.NODES.values()]
+_OLD_80C = "rows('d_80c') + rows('d_80ccc') + rows('d_80ccd1') > 0"
+
+
 def _via_options(key, section, sched):
     o = dict(col=1, ins=True, rule=section, sched=sched)
     if key in VI_A_COMPUTED:
         o.update(ins=False, nonzero=True, formula=VI_A_COMPUTED[key], help="From the bank interest under Income from Other Sources.",
-                 when="savings_interest > 0 and not is_senior" if key == "d_80tta" else "deposit_interest > 0 and is_senior")
+                 col=2, when="savings_interest > 0 and not is_senior and rows('v_tta') == 0" if key == "d_80tta" else "deposit_interest > 0 and is_senior and rows('v_ttb') == 0")
     if key in ("d_80p", "d_80pa"):
         o.update(rule="", vis="old_only")
     if key in VI_A_NOT_AVAILABLE:
@@ -185,8 +192,13 @@ OS_ROWS = [
 OS_KEYS = [r[0] for r in OS_ROWS]
 
 
+def _arrears(p, block, nonzero):
+    return (f"{p}_arrears", block, "Add: Arrears / Unrealised rent received (Assessee's share)", I, dict(col=1, sec="hp_arrears", nonzero=nonzero,
+        formula="entered - rupee(entered * param('hp_std_deduction_pct') / 100)", why="Taxed u/s 25A after a deduction of {p:hp_std_deduction_pct}%"))
+
+
 def _letout(p, block, head, title, total, one):
-    """Rows of a let-out property. A deemed let-out property has the same working, without arrears of rent."""
+    """Rows of a let-out property. A deemed let-out property has the same working."""
     rows = [
         (head, "house_property", title, H, dict(style="sub", heads=["let_out"])),
         (block, head, "Property-{n}:", R, dict(rep=True, ins=True, sched=f"property_{block}", inst=f"{one} {{n}}")),
@@ -194,22 +206,18 @@ def _letout(p, block, head, title, total, one):
         (f"{p}_municipal", block, "Less: Municipal taxes (including co-owners' shares)", I, dict(col=1,
             help="Only taxes actually paid by the owner during the year, as per the receipt")),
         (f"{p}_nav", block, "Net annual value (assessee's share)", C, dict(col=1, style="computed",
-            formula=f"({p}_gav - {p}_municipal) * meta('share_pct', 100) / 100",
+            formula=f"rupee(({p}_gav - {p}_municipal) * meta('share_pct', 100) / 100)",
             why="Gross annual value less municipal taxes paid, times the assessee's share")),
         (f"{p}_std", block, "Less: Standard deduction u/s {sec}", C, dict(col=1, sec="hp_std_deduction",
-            formula=f"max({p}_nav, 0) * param('hp_std_deduction_pct') / 100", why="{p:hp_std_deduction_pct}% of the net annual value")),
+            formula=f"rupee(max({p}_nav, 0) * param('hp_std_deduction_pct') / 100)", why="{p:hp_std_deduction_pct}% of the net annual value")),
         (f"{p}_interest", block, "Interest on borrowings u/s {sec}: Assessee's share", I, dict(col=1, sec="hp_interest", sched="hp_interest",
             doc="HOME_LOAN_CERTIFICATE", docreq="recommended", why="Interest payable for the year in full: s.24(b) sets no limit for a let-out property")),
     ]
-    arrears = ""
-    if p == "lo":
-        arrears = " + lo_arrears"
-        rows.append(("lo_arrears", block, "Add: Arrears / Unrealised rent received (Assessee's share)", I, dict(col=1, sec="hp_arrears",
-            formula="entered * (100 - param('hp_std_deduction_pct')) / 100", why="Taxed u/s 25A after a deduction of {p:hp_std_deduction_pct}%")))
+    rows.append(_arrears(p, block, nonzero=p != "lo"))  # entered in the house property form; a row of its own to type in only where it was one
     return rows + [
         (f"{p}_income", block, f"Income from {title.lower().replace('properties', 'property')}", C, dict(col=2, style="computed",
-            formula=f"{p}_nav - {p}_std - {p}_interest{arrears}",
-            why="Net annual value less the standard deduction and interest" + (", plus taxable arrears" if arrears else ""))),
+            formula=f"{p}_nav - {p}_std - {p}_interest + {p}_arrears",
+            why="Net annual value less the standard deduction and interest, plus taxable arrears")),
         (total, head, f"Total of {title.lower()}", C, dict(hidden=True, formula=f"{p}_income")),
     ]
 
@@ -284,7 +292,7 @@ NODES = [
 
     # ---------------- Income from House Property: one picker for the three kinds of property
     ("house_property", None, "Income from House Property", H, dict(col=3, style="head", heads=["self_occupied", "let_out"],
-        formula="sop_interest_allowed + letout_income + deemed_income",
+        formula="sop_interest_allowed + sop_arrears + letout_income + deemed_income",
         why="The income of every property added up; a loss is shown here in full, before the set-off limit", itr="ITR1_IncomeDeductions.TotalIncomeOfHP")),
     ("sop_head", "house_property", "Self occupied properties", H, dict(style="sub", heads=["self_occupied"])),
     ("sop", "sop_head", "Property-{n}:", R, dict(rep=True, ins=True, max=2, sched="property_sop", inst="Self-occupied property {n}")),
@@ -293,6 +301,9 @@ NODES = [
         doc="HOME_LOAN_CERTIFICATE", docreq="recommended")),
     ("sop_int_low", "sop", "Interest subject to the Rs {p:hp_sop_interest_cap_pre1999} limit", C, dict(hidden=True, vis="old_only",
         formula="sop_interest if meta('loan_pre_1999') else out('sop_interest', 'low_cap')")),
+    _arrears("sop", "sop", nonzero=True),
+    ("sop_income", "sop", "Income from this house", C, dict(col=1, style="computed", over="", formula="sop_arrears - own_house_interest()",
+        why="The annual value is nil, so the interest allowed is a loss. The limit of s.24(b) is one for all self-occupied houses, the first house first")),
     ("sop_interest_allowed", "sop_head", "Less: Interest u/s {sec} (self-occupied, aggregate limit)", C, dict(col=2, vis="old_only",
         sec="hp_interest", over="minus", why="Interest paid, up to Rs {p:hp_sop_interest_cap} for all self-occupied properties together (second proviso to s.24(b))",
         more="The annual value of a self-occupied house is nil, so its interest is the whole loss. s.24(b) allows at most Rs {p:hp_sop_interest_cap}, and Rs "
@@ -377,7 +388,8 @@ NODES = [
         itr="ITR1_IncomeDeductions.DeductUndChapVIA.TotalChapVIADeductions")),
     ("via_slot", "chapter_via", "", R, dict()),
     *[(k, "via_slot", lbl, t, _via_options(k, sec, sc)) for k, lbl, sec, t, sc in VI_A_ROWS],
-    ("via_80c", "chapter_via", "Investment u/s 80C, CCC, CCD", R, dict(style="sub", vis="old_only", st=IND_HUF)),
+    *VI_A_ITEMS,
+    ("via_80c", "chapter_via", "Investment u/s 80C, CCC, CCD", R, dict(style="sub", vis="old_only", st=IND_HUF, when=_OLD_80C)),  # rows of before the list
     ("d_80c", "via_80c", "Deductions u/s 80C", I, dict(col=1, ins=True, sched="list_80c", imp="SOURCE_CHECK", doc="LIC_PREMIUM_RECEIPT", docreq="recommended")),
     ("d_80ccc", "via_80c", "Pension fund contribution u/s 80CCC", I, dict(col=1, ins=True, sched="ded_80ccc", st=IND)),
     ("d_80ccd1", "via_80c", "NPS contribution u/s 80CCD", I, dict(col=1, ins=True, rule="80CCD(1)", sched="ded_80ccd1", st=IND,
@@ -386,13 +398,15 @@ NODES = [
         formula="min(d_80c + d_80ccc + d_80ccd1, param('cap_80cce'))",
         why="80C + 80CCC + 80CCD(1) together, up to Rs {p:cap_80cce}")),
     ("salary_basic_da", None, "Salary (basic + DA) for 80CCD", C, dict(hidden=True, formula="basic_da_block")),
-    ("via_others_total", None, "Chapter VI-A other than 80G / 80GG", C, dict(hidden=True, formula=" + ".join(VI_A_OTHER_KEYS))),
+    # the list in three parts: one sum of all its rows would be nested deeper than the formula reader allows
+    *[(f"via_list_{n + 1}", None, "Chapter VI-A list, part " + str(n + 1), C, dict(hidden=True, formula=" + ".join(deductions.FIRST[n::3]))) for n in range(3)],
+    ("via_others_total", None, "Chapter VI-A other than 80G / 80GG", C, dict(hidden=True, formula=" + ".join([*VI_A_OTHER_KEYS, "via_list_1", "via_list_2", "via_list_3"]))),
     ("adjusted_ti_80gg", None, "Adjusted total income for 80GG", C, dict(hidden=True,
         formula="gti - ltcg_112a - os_115a - group_80cce - via_others_total")),
     ("adjusted_gti_80g", None, "Adjusted gross total income for 80G", C, dict(hidden=True,
-        formula="gti - ltcg_112a - os_115a - group_80cce - via_others_total - d_80gg")),
+        formula="gti - ltcg_112a - os_115a - group_80cce - via_others_total - d_80gg - v_gg")),
     ("via_total", None, "Total Chapter VI-A", C, dict(hidden=True,
-        formula="min(group_80cce + via_others_total + d_80gg + d_80g, max(gti - ltcg_112a - os_115a, 0))")),
+        formula=f"min(group_80cce + via_others_total + d_80gg + d_80g + {' + '.join(deductions.RENT_NODES + deductions.DONATION_NODES)}, max(gti - ltcg_112a - os_115a, 0))")),
 
     # ---------------- Total income and the tax ladder
     ("total_income_exact", None, "Total Income", C, dict(col=3, style="total", formula="max(gti - via_total, 0)", why="Gross total income less the deductions under Chapter VI-A")),
@@ -439,7 +453,7 @@ NODES = [
     ("tax_on_total_income", None, "Tax on total income", C, dict(col=3, style="total", formula="tax_after_rebate + surcharge + cess", why="Tax plus surcharge plus cess",
         itr="ITR1_TaxComputation.GrossTaxLiability")),
     # One block for both minimum taxes: section, rate, floor and credit section come from the rule table for the status
-    ("min_tax_claimed", None, "Deductions that bring in the minimum tax", C, dict(hidden=True, formula=" + ".join(PART_C))),
+    ("min_tax_claimed", None, "Deductions that bring in the minimum tax", C, dict(hidden=True, formula=" + ".join([*PART_C, *deductions.PART_C]))),
     ("min_tax_head", None, "{t:min_tax_name} u/s {t:min_tax_section}", H, dict(style="sub",
         when="param('min_tax_show_always') == 1 or min_tax_claimed > 0",
         why="Charged only if it is more than the tax above",

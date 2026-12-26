@@ -11,8 +11,13 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { errorText, inr } from "../format";
 import type { Column, FootRow, FormPlace, ItemOutput, NewRow, Outputs, PickerBlock, PickerOption, SchedulePayload, Schema, SchemaField, SchemaSection, SheetPayload } from "../types";
+import DeductionForm from "./DeductionForm";
+import Form16Form from "./Form16Form";
+import HouseForm from "./HouseForm";
+import NewSalaryRow from "./NewSalaryRow";
 import PickerMenu from "./PickerMenu";
 
+const HOUSE_ROW = /^(?:sop|lo|dlo)_(gav|interest)$/;
 type Row = Record<string, unknown>;
 type Item = Row & { kind: string; detail?: Row };
 type Path = { block: string; index: number }[];
@@ -82,7 +87,14 @@ function optionLabel(picker: PickerBlock, kind: string) {
   return picker.kinds[kind]?.label ?? picker.options.find((o) => o.key === kind)?.label ?? kind;
 }
 
+/** The kind of row an option makes. A name the firm added is a row of the kind "own" that keeps its name. */
+const kindOf = (o: PickerOption) => (o.own ? "own" : o.key);
 const blankItem = (picker: PickerBlock, kind: string): Item => ({ ...picker.kinds[kind].blank, kind });
+/** The lists of the salary form a firm may add names to. */
+const OWN_LISTS = ["s17_1", "allowances", "s17_3", "s17_2"];
+/** The form with one more option on one of its lists. */
+const withOption = (schema: Schema, slot: string, o: PickerOption): Schema => ({ ...schema, sections: schema.sections.map((s) => (s.picker?.slot === slot
+  ? { ...s, picker: { ...s.picker, options: [...s.picker.options, o] } } : s)) });
 const isBlank = (v: unknown) => v === null || v === undefined || v === "" || v === false || (typeof v === "string" && /^0*\.?0*$/.test(v));
 /** Has anybody entered anything in these rows? */
 const filled = (items: Item[], picker: PickerBlock) => items.some((it) => Object.entries(it).some(([k, v]) => k !== "kind"
@@ -113,10 +125,12 @@ export default function ScheduleDrawer({ compId, target, onClose, onSheet }: {
   const [outputs, setOutputs] = useState<Outputs>(NO_OUTPUTS);
   const [path, setPath] = useState<Path>([]);
   const [dirty, setDirty] = useState(false);
+  const [houseBox, setHouseBox] = useState<string | undefined>(); // the figure of a house whose "..." was opened
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [hint, setHint] = useState("");
   const [previewError, setPreviewError] = useState("");
+  const [newRow, setNewRow] = useState<{ name: string; from: string } | null>(null); // a name being added to the list of the firm
   const bodyRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const wantFocus = useRef<string | null>(null); // selector to focus after the next render
@@ -125,7 +139,9 @@ export default function ScheduleDrawer({ compId, target, onClose, onSheet }: {
 
   useEffect(() => {
     const { focus, title: _, hint: asked, add, ...row } = target;
-    api.schedule(compId, row).then((s) => {
+    api.schedule(compId, row).then(async (s) => {
+      const part = s.node_key.match(HOUSE_ROW)?.[1];
+      if (part && s.block_row_id) { s = await api.schedule(compId, { row_id: s.block_row_id }); setHouseBox(part); }  // a figure of a house: the form of the whole house
       const begun = add && !s.locked ? begin(s, add) : null, typed = begun?.data ?? s.data, at = begun?.at ?? focus;
       const start = at ? boxOf(s, typed, at) : { path: [], selector: FIRST };
       wantFocus.current = start.selector;
@@ -208,11 +224,18 @@ export default function ScheduleDrawer({ compId, target, onClose, onSheet }: {
   const form = forms[forms.length - 1];
 
   const addItem = (picker: PickerBlock, o: PickerOption) => {
-    const kind = picker.kinds[o.key];
-    const items = (form.data[picker.name] as Item[]) ?? [];
-    setField(picker.name, [...items, blankItem(picker, o.key)]);
+    const kind = picker.kinds[kindOf(o)], first = kind.fields.find((f) => !f.beside && f.name !== "own_name");
+    const items = (form.data[picker.name] as Item[]) ?? [], sec = form.schema.sections.find((s) => s.picker?.name === picker.name), group = sec?.toggle ?? sec?.under;
+    setFields({ ...(group ? { [group]: true } : {}), [picker.name]: [...items, { ...blankItem(picker, kindOf(o)), ...(o.own ? { own_name: o.own } : {}) }] });
     if (kind.sub && kind.fields.every((f) => f.type === "bool")) goTo([...path, { block: picker.name, index: items.length }]);
-    else wantFocus.current = `[data-item="${picker.name}:${items.length}"] ${kind.fields.length ? `[data-field="${kind.fields[0].name}"]` : ".dots"}`;
+    else wantFocus.current = `[data-item="${picker.name}:${items.length}"] ${first ? `[data-field="${first.name}"]` : ".dots"}`;
+  };
+  /** The new name is on the list of the firm: this form offers it too, and the row is begun. */
+  const addedToList = (slot: string, o: PickerOption) => {
+    setNewRow(null);
+    setSched((s) => s && { ...s, schema: withOption(s.schema, slot, o) });
+    const picker = form.schema.sections.find((s) => s.picker?.slot === slot)?.picker;
+    if (picker) addItem(picker, o);
   };
   /** The checkbox of a group. On: its usual rows appear. Off: the group holds nothing, so what was entered there goes. */
   const switchGroup = (name: string, on: boolean) => {
@@ -228,6 +251,13 @@ export default function ScheduleDrawer({ compId, target, onClose, onSheet }: {
     setField(picker.name, ((form.data[picker.name] as Item[]) ?? []).filter((_, i) => i !== index));
     wantFocus.current = `[data-pick="${picker.name}"]`;
   };
+
+  // the Form 16 of an employer has a window of its own: one line for each item of the certificate
+  if (sched?.schedule_code === "form16") return <Form16Form compId={compId} start={sched} focus={target.focus} onClose={onClose} onSheet={onSheet} />;
+
+  if (sched?.schedule_code.startsWith("via_")) return <DeductionForm compId={compId} start={sched} onClose={onClose} onSheet={onSheet} />;
+
+  if (sched?.schedule_code.startsWith("property_")) return <HouseForm compId={compId} start={sched} from={houseBox} onClose={onClose} onSheet={onSheet} />;
 
   return (
     <div className="overlay" onMouseDown={close}>
@@ -269,6 +299,7 @@ export default function ScheduleDrawer({ compId, target, onClose, onSheet }: {
               {sec.picker && (
                 <PickedRows picker={sec.picker} items={(form.data[sec.picker.name] as Item[]) ?? []} results={form.outputs.items?.[sec.picker.name] ?? []}
                             disabled={locked} onChange={(items) => setField(sec.picker!.name, items)}
+                            onNew={sched?.schedule_code === "salary_detail" && !path.length && OWN_LISTS.includes(sec.picker.name) ? (name) => setNewRow({ name, from: sec.picker!.name }) : undefined}
                             onAdd={(o) => addItem(sec.picker!, o)} onRemove={(ri) => removeItem(sec.picker!, ri)}
                             onOpen={(ri) => goTo([...path, { block: sec.picker!.name, index: ri }])}>
                   <Foot rows={sec.foot} columns={sec.picker.columns} spare outputs={form.outputs} data={form.data} disabled={locked} onChange={setField} />
@@ -285,6 +316,8 @@ export default function ScheduleDrawer({ compId, target, onClose, onSheet }: {
           {previewError && dirty && <div className="alert err" style={{ marginBottom: 8 }}>{previewError}</div>}
           {sched && !sched.block_master && <Working outputs={form.outputs} dirty={dirty} />}
         </div>
+        {newRow && <NewSalaryRow compId={compId} name={newRow.name} onAdded={addedToList}
+                                 onClose={() => { wantFocus.current = `[data-pick="${newRow.from}"]`; setNewRow(null); }} />}
         <div className="drawer-foot">
           {error && <div className="alert err grow">{error}</div>}
           {!error && <span className="grow muted small"><span className="kbd">Ctrl</span>+<span className="kbd">S</span> save ·{" "}
@@ -317,7 +350,7 @@ function moveInTable(e: React.KeyboardEvent) {
   } else if (e.key === "Enter" && el.tagName === "INPUT") {
     e.preventDefault();
     const all = fields(tr.closest(".drawer-body")!);
-    all[all.indexOf(el) + 1]?.focus();
+    all.slice(all.indexOf(el) + 1).find((x) => !x.classList.contains("over-box"))?.focus(); // a figure of the server is typed over on purpose only
   }
 }
 
@@ -349,8 +382,8 @@ function Foot({ rows, columns, spare, outputs, data, disabled, onChange }: {
   if (!rows?.length) return null;
   return (
     <tbody>
-      {rows.map((r, i) => (
-        <tr key={i} className={`foot ${r.style ?? ""}`}>
+      {rows.filter((r) => !r.if_any || columns.some((c) => !isBlank(outputs.foot?.[r.key!]?.[c[0]]))).map((r, i) => (
+        <tr key={i} data-foot={r.key} className={`foot ${r.style ?? ""}`}>
           <td>{r.field?.label ?? r.label}</td>{spare && <td />}
           {columns.map((c) => (
             <td key={c[0]} data-col={c[0]} className={isText(c) ? "txt" : "num"}>
@@ -369,15 +402,16 @@ function Foot({ rows, columns, spare, outputs, data, disabled, onChange }: {
 /** One block of picked rows, ending in the blank picker row. The blank row is not data: a row exists only after a pick.
  *  A figure stands in its column. Other facts of a row are asked for in the order the form declares them: before the
  *  figure beside the name, after it on the line below. */
-function PickedRows({ picker, items, results, disabled, onChange, onAdd, onRemove, onOpen, children }: {
+function PickedRows({ picker, items, results, disabled, onChange, onAdd, onNew, onRemove, onOpen, children }: {
   picker: PickerBlock; items: Item[]; results: ItemOutput[]; disabled: boolean; children?: React.ReactNode;
   onChange: (items: Item[]) => void; onAdd: (o: PickerOption) => void; onRemove: (index: number) => void; onOpen: (index: number) => void;
+  /** a name that is not on the list may be added to it */ onNew?: (name: string) => void;
 }) {
   const [menu, setMenu] = useState<string | null>(null); // filter the menu opens with; null = closed
   const blankRef = useRef<HTMLDivElement>(null);
   // a once-only option leaves the list as soon as it is picked
-  const left = picker.options.filter((o) => o.offered !== false
-    && (!picker.repeats || picker.repeats.includes(o.key) || !items.some((i) => i.kind === o.key)));
+  const left = picker.options.filter((o) => o.offered !== false && o.key !== "own" && !(o.own && items.some((i) => i.own_name === o.own))
+    && (o.own || !picker.repeats || picker.repeats.includes(o.key) || !items.some((i) => i.kind === o.key)));
   const valueOf = (it: Item, f: SchemaField) => (f.in_detail ? it.detail?.[f.name] : it[f.name]);
   const set = (ri: number, f: SchemaField, v: unknown) => onChange(items.map((it, i) => (i !== ri ? it
     : f.in_detail ? { ...it, detail: { ...it.detail, [f.name]: v } } : { ...it, [f.name]: v })));
@@ -388,18 +422,22 @@ function PickedRows({ picker, items, results, disabled, onChange, onAdd, onRemov
       <thead><tr><th>Particulars</th><th style={{ width: 34 }} /><ColumnHeads columns={picker.columns} /><th style={{ width: 30 }} /></tr></thead>
       {items.map((it, ri) => {
         const kind = picker.kinds[it.kind];
-        const name = optionLabel(picker, it.kind);
+        const name = String(it.own_name || optionLabel(picker, it.kind));
         const opt = picker.options.find((o) => o.key === it.kind);
         const res = results[ri];
         const fixed = picker.fixed.includes(it.kind);
-        const fields = kind?.fields ?? [];
+        const over = kind?.fields.some((f) => f.type === "over");
+        const typed = over && it.exempt_over !== null && it.exempt_over !== undefined && it.exempt_over !== "" && (!it.exempt_regime || res?.computed !== undefined);
+        const put = (values: Row) => onChange(items.map((x, i) => (i === ri ? { ...x, ...values } : x)));
+        const fields = (kind?.fields ?? []).filter((f) => !f.beside && f.name !== "own_name");
+        const opener = fields.find((f) => f.opens);
         const firstFigure = fields.findIndex((f) => f.col);
         const beside = fields.filter((f, i) => !f.col && !f.for_return && (firstFigure < 0 || i < firstFigure));
         const below = fields.filter((f, i) => !f.col && (f.for_return || firstFigure >= 0 && i > firstFigure)
           && !(f.shown_if && isBlank(valueOf(it, fields.find((x) => x.name === f.shown_if)!))));
         const input = (f: SchemaField, how: { compact?: boolean; bare?: boolean }) => {
           const given = res?.given?.[f.name]; // follows from the form behind "...": shown here, changed there
-          return <FieldInput key={f.name} f={f} {...how} name={name} value={given ?? valueOf(it, f)} given={given !== undefined} disabled={disabled} onChange={(v) => set(ri, f, v)} />;
+          return <FieldInput key={f.name} f={f} {...how} name={name} value={given ?? valueOf(it, f)} given={given !== undefined} disabled={disabled} onChange={(v) => { set(ri, f, v); if (f.opens && v) onOpen(ri); }} />;
         };
         return (
           <tbody key={ri} data-item={`${picker.name}:${ri}`}
@@ -411,14 +449,23 @@ function PickedRows({ picker, items, results, disabled, onChange, onAdd, onRemov
                   {res?.note && <span className="note">{res.note}</span>}</div>
                 {beside.length > 0 && <div className="picked-fields">{beside.map((f) => input(f, { compact: true }))}</div>}
               </td>
-              <td>{kind?.sub && <button className="dots" title="Open the details" aria-label={`Details of ${name}`} onClick={() => onOpen(ri)}>…</button>}</td>
+              <td>{kind?.sub && !(opener && !it[opener.name]) && <button className="dots" title="Open the details" aria-label={`Details of ${name}`} onClick={() => onOpen(ri)}>…</button>}</td>
               {picker.columns.map((c) => {
                 const f = fields.find((x) => x.col === c[0]);
+                if (c[0] === "exempt" && over) return (
+                  <td key="exempt" data-col="exempt" className={`typed${typed ? " typed-over" : ""}`}>
+                    <OverBox name={name} typed={typed ? String(it.exempt_over) : null} computed={res?.exempt as string | undefined} disabled={disabled}
+                             onChange={(v) => put({ exempt_over: v, exempt_regime: "", ...(v === null ? { exempt_reason: "" } : {}) })} /></td>);
                 return <td key={c[0]} data-col={c[0]} className={isText(c) && !f ? "txt" : f ? "typed" : "num"}>
                   {f ? input(f, { bare: true }) : c[0] === "section" ? kind?.section : isText(c) ? String(res?.[c[0]] ?? "") : inr(res?.[c[0]] as string | undefined)}</td>;
               })}
               <td>{!fixed && <button className="btn sm ghost danger" tabIndex={-1} disabled={disabled} title="Remove row (Ctrl+Del)" aria-label={`Remove ${name}`} onClick={() => onRemove(ri)}>✕</button>}</td>
             </tr>
+            {typed && <tr className="more"><td colSpan={wide}><div className="picked-fields over-why">
+              <label className="field"><span>Reason for the typed exemption</span>
+                <input className="input" data-field="exempt_reason" disabled={disabled} value={String(it.exempt_reason ?? "")} onChange={(e) => put({ exempt_reason: e.target.value })} /></label>
+              {!disabled && <button className="btn sm" onClick={() => put({ exempt_over: null, exempt_reason: "", exempt_regime: "" })}>Use the computed figure</button>}
+            </div></td></tr>}
             {below.length > 0 && <tr className="more"><td colSpan={wide}><div className="picked-fields">{below.map((f) => input(f, { compact: true }))}</div></td></tr>}
             {res?.block && res.block.length > 0 && (
               <tr className="more"><td colSpan={wide}><div className="picked-block">
@@ -428,7 +475,7 @@ function PickedRows({ picker, items, results, disabled, onChange, onAdd, onRemov
           </tbody>
         );
       })}
-      {!disabled && left.length > 0 && (
+      {!disabled && (left.length > 0 || onNew) && (
         <tbody>
           <tr>
             <td colSpan={wide} style={{ position: "relative" }}>
@@ -440,7 +487,7 @@ function PickedRows({ picker, items, results, disabled, onChange, onAdd, onRemov
                      else if (e.key.length === 1) { e.preventDefault(); setMenu(e.key.trim()); }
                    }}>Select from the list… (Enter or type)</div>
               {menu !== null && (
-                <PickerMenu options={left} initial={menu} onPick={(o) => { setMenu(null); onAdd(o); }}
+                <PickerMenu options={left} initial={menu} onNew={onNew && ((text) => { setMenu(null); onNew(text); })} onPick={(o) => { setMenu(null); onAdd(o); }}
                             onClose={() => { setMenu(null); if (document.activeElement?.closest(".picker-pop")) blankRef.current?.focus(); }} />
               )}
             </td>
@@ -450,6 +497,16 @@ function PickedRows({ picker, items, results, disabled, onChange, onAdd, onRemov
       {children}
     </table>
   );
+}
+
+/** The figure the server fills, which may be typed over. While nobody types it shows the figure in use; emptied, it is the server's again. */
+function OverBox({ name, typed, computed, disabled, onChange }: { name: string; typed: string | null; computed?: string; disabled: boolean; onChange: (v: string | null) => void }) {
+  const [typing, setTyping] = useState<string | null>(null); // the text while the cursor is in the box
+  const change = (text: string) => { const v = text.replace(/[,₹\s]/g, ""); setTyping(v); onChange(v === "" ? null : v); };
+  return <input className="input num over-box" data-field="exempt_over" aria-label={`${name}: Exempt`} inputMode="decimal" disabled={disabled}
+                title={typed === null ? "Worked out by the server. Type a figure to use another one, with the reason" : "Typed by hand. Empty the box to use the computed figure"}
+                value={typing ?? inr(typed ?? computed)} onFocus={(e) => { const el = e.target; setTyping(typed ?? (isBlank(computed) ? "" : String(Number(computed)))); requestAnimationFrame(() => document.activeElement === el && el.select()); }}
+                onBlur={() => setTyping(null)} onChange={(e) => change(e.target.value)} />;
 }
 
 /** bare: only the box, for a cell whose heading already names it. given: worked out elsewhere, so not typed here. */

@@ -127,6 +127,23 @@ PART_A_FIELDS = [
 ]
 
 
+# Form 12BA, the statement of perquisites: (key, name, what its line begins with), in the order of the form
+PERQUISITES = [
+    ("accommodation", "Accommodation", r"accommodation"), ("cars", "Cars / other automotive", r"cars?\b"),
+    ("servants", "Sweeper, gardener, watchman or personal attendant", r"sweeper"), ("utilities", "Gas, electricity, water", r"gas\b"),
+    ("loans", "Interest free or concessional loans", r"interest[\s-]*free"), ("holiday", "Holiday expenses", r"holiday"),
+    ("travel", "Free or concessional travel", r"free or concessional travel"), ("meals", "Free meals", r"free meals?"),
+    ("education", "Free education", r"free (or concessional )?education"), ("gifts", "Gifts, vouchers, etc.", r"gifts?\b"),
+    ("credit_card", "Credit card expenses", r"credit card"), ("club", "Club expenses", r"club"),
+    ("asset_use", "Use of movable assets by employees", r"use of mov"), ("asset_transfer", "Transfer of assets to employees", r"transfer of"),
+    ("any_other", "Value of any other benefit, amenity, service or privilege", r"value of any other"),
+    ("startup_options", "Stock options of an eligible start-up", r"stock options allotted"), ("options", "Stock options", r"stock options"),
+    ("fund_excess", "Employer's contribution to funds taxable u/s 17(2)(vii)", r"contribution by employer"),
+    ("fund_growth", "Annual accretion to those funds, taxable u/s 17(2)(viia)", r"annual accretion"),
+    ("others", "Other benefits or amenities", r"other benefits?"),
+]
+
+
 def to_amount(token: str) -> Decimal | None:
     t = token.strip()
     neg = t.startswith("(") and t.endswith(")") or t.startswith("-")
@@ -231,10 +248,45 @@ def _box(words: list[Word]):
             round(max(w.x1 for w in words), 1), round(max(w.bottom for w in words), 1)]
 
 
+# the title stands on a line of its own; line 1(b) of the certificate only mentions it ("as per Form No. 12BA, wherever applicable")
+TITLE_12BA = re.compile(r"[\s\W]*form\s*(no\.?)?\s*:?\s*12\s*BA\b(?!.*(wherever|applicable))[\s\W]*(\[?\(?see\b.*)?$", re.I)
+
+
+def _form_12ba(lines: list[Line]) -> tuple[int, int]:
+    """Where the Form 12BA stands among the lines, (first, end); (0, 0) if there is none."""
+    first = next((i for i, ln in enumerate(lines) if TITLE_12BA.match(ln.text) and any(
+        re.search(r"perquisite", x.text, re.I) for x in lines[i:i + 12])), None)
+    if first is None:
+        return 0, 0
+    end = next((i for i in range(first + 1, len(lines)) if re.match(r"\s*(PART\s*-?\s*[AB]\b|form\s*(no\.?)?\s*16\b)", lines[i].text, re.I)), len(lines))
+    return first, end
+
+
+def read_perquisites(lines: list[Line]) -> list[dict]:
+    """The numbered lines of a Form 12BA that hold a figure: value by the rules, recovered from the employee, taxable."""
+    starts = [(i, m.group(2)) for i, ln in enumerate(lines) if (m := re.match(r"\s*(\d{1,2})[.)]?\s+([A-Za-z].*)", ln.text))]
+    out = []
+    for n, (i, words) in enumerate(starts):
+        found = next(((k, name) for k, name, begins in PERQUISITES if re.match(begins, words, re.I)), None)
+        end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+        figures = next((ws for ln in lines[i:end] if len(ws := [w for w in ln.words[1:] if is_amount(w.text)]) >= 3), None)
+        if found is None or figures is None or any(found[0] == x["key"] for x in out):
+            continue
+        value, recovered, taxable = figures[-3:]
+        a, b, c = (to_amount(w.text) for w in (value, recovered, taxable))
+        if a or b or c:
+            out.append({"key": found[0], "label": found[1], "value": a, "recovered": b, "taxable": c, "page": value.page, "boxes": [_box([value]), _box([recovered])],
+                        "adds_up": a - b == c})
+    return out
+
+
 def parse_lines(lines: list[Line], employer_block: dict | None = None, ocr: bool = False) -> dict:
     text = "\n".join(ln.text for ln in lines)
     is_traces = bool(re.search(r"Certificate No\.|TRACES|Last updated on", text, re.I))
     found: dict[str, Found] = {}
+    first, end = _form_12ba(lines)
+    perquisites = read_perquisites(lines[first:end])
+    lines = lines[:first] + lines[end:]  # it speaks of sections 17(2) and 17(3) too, and must not be taken for Part B
 
     # ---- Part B
     part_b = next((i for i, ln in enumerate(lines) if re.search(r"PART\s*B", ln.text, re.I)), 0)
@@ -342,7 +394,7 @@ def parse_lines(lines: list[Line], employer_block: dict | None = None, ocr: bool
             f.value, f.confidence, f.method = "0", Decimal("0.90") if not ocr else Decimal("0.60"), "line not on the form: nil"
 
     order = [k for k, *_ in FIELDS] + [k for k, *_ in PART_A_FIELDS]
-    return {"is_traces": is_traces, "fields": [found[k] for k in order if k in found], "quarters": quarters,
+    return {"is_traces": is_traces, "fields": [found[k] for k in order if k in found], "quarters": quarters, "perquisites": perquisites,
             "employee_pan": found["employee_pan"].value, "tan": found["tan"].value,
             "assessment_year": found["assessment_year"].value}
 

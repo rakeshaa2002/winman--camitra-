@@ -7,6 +7,8 @@ exists in one place (engine.py); every stored change is audit-logged by BaseMode
 from __future__ import annotations
 
 import datetime as dt
+from collections import Counter
+from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
@@ -18,17 +20,20 @@ from apps.core import clock, statuses
 from apps.core.context import acting_as
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import AuditLog, Client, audit_event
+from apps.core.reading import reading
 from apps.taxrules.models import REGIMES
-from apps.taxrules.services import MissingRule, RuleSet
+from apps.taxrules.services import MissingRule, RuleSet, rule_set
 
 from apps.filing import info as itr_info
 from apps.filing import postfiling
 from apps.practice import pipeline, regime_option
 from apps.practice import settings as practice_settings
 from apps.practice.models import SettingValue
+from apps.salary.models import SalaryRowName
 
-from . import forms, heads, picker_catalogue, schedule_registry
-from .engine import STATEMENTS, Engine, ScheduleContext, SheetDef, regime_admits
+from . import deductions, forms, heads, picker_catalogue, schedule_registry
+from . import house
+from .engine import STATEMENTS, Engine, ScheduleContext, nodes_of, regime_admits, sheet_def
 from .labels import Labels
 from .models import FILING_SECTIONS, Computation, ComputationRow, ImportedFigure, ScheduleData, SheetNode
 
@@ -88,7 +93,7 @@ def _refuse_engine_owned(node: SheetNode, source: str):
 
 def rules_for(ay: str, status: str) -> RuleSet:
     try:
-        return RuleSet(ay, status)
+        return rule_set(ay, status)
     except MissingRule as exc:
         raise BusinessRuleError(str(exc)) from exc
 
@@ -197,6 +202,7 @@ def create_next_return(comp: Computation, section: str, user=None) -> Computatio
     that starts as a copy of `comp` and points at it. `comp` itself is never changed. The acknowledgement number and
     date of the original return come across by themselves; both can be edited on the new draft.
     The new return is of the client's status as it is now, which may have been corrected since."""
+    from apps.sheet import services as item_sheet
     if comp.status != "filed":
         raise BusinessRuleError("Only a filed return can be corrected. Move this one back to draft and change it.")
     allowed = [s["code"] for s in next_sections(comp)]
@@ -214,6 +220,7 @@ def create_next_return(comp: Computation, section: str, user=None) -> Computatio
     _copy_figures(comp, new)
     itr_info.copy(comp, new)
     regime_option.copy(comp, new)
+    item_sheet.copy(comp, new)
     for s in comp.settings.all():
         SettingValue.objects.create(scope=s.scope, computation=new, key=s.key, value=s.value)
     if section != "DISCARDED" and new.assessee_status != new.client.assessee_status:
@@ -338,6 +345,8 @@ def _new_block(comp: Computation, node: SheetNode, instance: int, with_defaults:
 
 def is_blank_row(row: ComputationRow, sd: ScheduleData | None) -> bool:
     """Nothing has been entered in the row or in the form behind it, and no document hangs on it."""
+    if deductions.is_item(row) and deductions.NODES[row.sheet_node.key].auto:
+        return False  # to pick it is to claim it
     if row.value or row.document_id or row.description:
         return False
     if sd is None or not schedule_registry.has(sd.schedule_code):
@@ -356,7 +365,7 @@ def rows_instead_of(comp: Computation, node: SheetNode, block: ComputationRow | 
 def ensure_default_blocks(comp: Computation, new_return: bool = False):
     if comp.is_locked:
         return
-    everything = list(SheetNode.objects.filter(ay=comp.ay).select_related("parent__parent__parent"))
+    everything = nodes_of(comp.ay)
     by_id, shut = {n.id: n for n in everything}, heads.closed(comp.ay, comp.assessee_status)
 
     def exists(n):
@@ -366,16 +375,21 @@ def ensure_default_blocks(comp: Computation, new_return: bool = False):
             n = by_id.get(n.parent_id)
         return True
 
-    nodes = SheetNode.objects.filter(pk__in=[n.id for n in everything if exists(n)])
-    for node in nodes.filter(is_repeatable=True, default_instances__gt=0):
-        existing = ComputationRow.objects.filter(computation=comp, sheet_node=node).count()
-        for i in range(existing + 1, node.default_instances + 1):
+    def in_a_block(n):
+        while (n := by_id.get(n.parent_id)) is not None:
+            if n.node_type == "repeat_slot" and n.is_repeatable:
+                return True
+        return False
+
+    there = Counter(ComputationRow.objects.filter(computation=comp).order_by().values_list("sheet_node_id", flat=True))
+    for node in [n for n in everything if n.is_repeatable and n.default_instances > 0 and exists(n)]:
+        for i in range(there[node.id] + 1, node.default_instances + 1):
             _new_block(comp, node, i, with_defaults=new_return)
     # top-level schedules that gather figures from elsewhere (TDS / TCS) need their row even before anyone opens them
-    for node in nodes.filter(node_type="schedule", is_insertable=False).exclude(schedule_code=""):
+    for node in [n for n in everything if n.node_type == "schedule" and not n.is_insertable and n.schedule_code and exists(n)]:
         if not schedule_registry.has(node.schedule_code) or not schedule_registry.get(node.schedule_code).gathers:
             continue
-        if _enclosing_block_key(node) is None and not ComputationRow.objects.filter(computation=comp, sheet_node=node).exists():
+        if not there[node.id] and not in_a_block(node):
             ComputationRow.objects.create(computation=comp, sheet_node=node, instance_no=1)
 
 
@@ -466,6 +480,8 @@ def apply_changes(comp: Computation, changes: list[dict]) -> list[ComputationRow
                 continue
             if row.sheet_node.node_type not in EDITABLE_TYPES:
                 raise BusinessRuleError(f"'{row.sheet_node.label}' is computed or comes from its schedule; it cannot be typed into.")
+            if deductions.is_item(row) and deductions.NODES[row.sheet_node.key].auto:
+                raise BusinessRuleError(f"'{row.sheet_node.label}' fills by itself.")
             sd = Engine(comp).governing_schedule(row) if ScheduleData.objects.filter(row=row).exists() else None
             if sd is not None and value != row.value:
                 if value is not None:
@@ -515,7 +531,8 @@ def insert_row(comp: Computation, node_key: str, block_row_id=None, description:
     if not block_key:
         block = None
     siblings = ComputationRow.objects.filter(computation=comp, sheet_node__parent=node.parent, parent_row=block)
-    if ComputationRow.objects.filter(computation=comp, sheet_node=node, parent_row=block).exists():
+    here = set(ComputationRow.objects.filter(computation=comp, parent_row=block).values_list("sheet_node__key", flat=True))
+    if not deductions.room_for(node.key, here):
         raise BusinessRuleError(f"'{node.label.rstrip(' :')}' is already added. Delete that row to pick it again.")
     for other in rows_instead_of(comp, node, block):
         if is_blank_row(other, ScheduleData.objects.filter(row=other).first()):
@@ -592,21 +609,44 @@ def statement(comp: Computation, node_key: str) -> dict:
 def picker_offers(comp: Computation):
     """slot -> options of the pickers inside schedules, from the catalogue. An option the filing regime does not allow
     is sent with offered = False: the picker leaves it out, a row entered earlier still needs its label."""
+    from apps.salary import names as row_names  # late import: it reads the catalogue of this app
+    from apps.salary.schedules import EXEMPTION_OF, NOT_EXEMPT_NEW
+    rules = rules_for(comp.ay, comp.assessee_status)
+
+    def taxed(slot, key):
+        """An allowance is offered in both regimes, because it is taxed in both; the list says where it is not exempt."""
+        section = EXEMPTION_OF.get((slot, key))
+        return NOT_EXEMPT_NEW if section and not rules.allowed(comp.filing_regime, section) else ""
     slots: dict[str, list[dict]] = {}
     for n in SheetNode.objects.filter(ay=comp.ay, node_type="option", status_visibility__contains=[comp.assessee_status]).select_related("parent"):
         slots.setdefault(n.parent.key, []).append({
-            "key": n.key.rsplit(".", 1)[1], "label": n.label, "section": f"{{s:{n.section_ref_key}}}" if n.section_ref_key else "", "node_type": n.node_type, "value_col": n.value_col,
+            "note": taxed(n.parent.key, n.key.rsplit(".", 1)[1]), "key": n.key.rsplit(".", 1)[1], "label": n.label, "section": f"{{s:{n.section_ref_key}}}" if n.section_ref_key else "", "node_type": n.node_type, "value_col": n.value_col,
             "schedule_code": n.schedule_code or None, "has_schedule": bool(n.schedule_code), "regime_visibility": n.regime_visibility,
             "required_document_type": n.required_document_type or None, "unavailable": n.why_unavailable(comp.assessee_status) or None,
             "offered": regime_admits(n.regime_visibility, comp.filing_regime)})
+    for own in SalaryRowName.objects.filter(firm_id=comp.firm_id):
+        slots.setdefault(row_names.SLOT[own.group], []).append(row_names.option(own))
     for opts in slots.values():
         opts.sort(key=lambda o: o["label"].lower())
     return lambda slot: slots.get(slot, [])
 
 
+@contextmanager
+def _as_rule_error():
+    try:
+        yield
+    except ValidationError as exc:
+        raise BusinessRuleError("; ".join(exc.messages)) from exc
+
+
 def preview_schedule(comp: Computation, row: ComputationRow, data: dict) -> dict:
     """The working for unsaved data: computed on the real sheet, nothing stored."""
     sched = schedule_registry.get(row.sheet_node.schedule_code)
+    if house.is_house(sched.code) and "house" in data:
+        return {"form": house.opened(comp, row, house.clean(data["house"]))}
+    if deductions.is_item(row):
+        with _as_rule_error():
+            return {"item": deductions.preview(comp, row, data)}
     if sched.block_master:
         return {}
     try:
@@ -636,6 +676,10 @@ def schedule_payload(comp: Computation, row: ComputationRow) -> dict:
     does not know of a change elsewhere in the return since then, or in the rules. A form with nothing in it has none."""
     sched = schedule_registry.get(row.sheet_node.schedule_code)
     sd = ScheduleData.objects.filter(row=row).first()
+    if deductions.is_item(row):  # one item of the Chapter VI-A list
+        return {"row_id": row.id, "block_row_id": None, "node_key": row.sheet_node.key, "schedule_code": sched.code, "block_master": False, "schema": sched.schema(),
+                "data": {**sched.clean(sd.data if sd else {}), "amount": None if row.value is None else f"{deductions.rupee(row.value)}"},
+                "outputs": sched.to_json({"item": deductions.window(comp, row)}), "locked": comp.is_locked}
     data, written = sched.clean(sd.data if sd else {}), sd is not None
     if sched.block_master:
         data, written = sched.clean({**sched.defaults(), **(sd.data if sd else {}), **row.meta}), False
@@ -647,21 +691,31 @@ def schedule_payload(comp: Computation, row: ComputationRow) -> dict:
     held = dict(ComputationRow.objects.filter(computation=comp, parent_row=block, sheet_node__key__in=links.values()).values_list("sheet_node__key", "value")) if links else {}
     data |= {field: held[key] for field, key in links.items() if held.get(key) is not None}
     outputs, labels = _compute_schedule(comp, row, sched, data) if written else {}, labels_for(comp)
+    if house.is_house(sched.code):  # one form for the whole house (house.py)
+        form = house.load(row)
+        data, outputs = {**data, "house": form}, {"form": house.opened(comp, row, form)}
     return {
-        "row_id": row.id, "node_key": row.sheet_node.key, "schedule_code": sched.code,
+        "row_id": row.id, "block_row_id": row.parent_row_id, "node_key": row.sheet_node.key, "schedule_code": sched.code,
         "block_master": sched.block_master, "schema": labels.fill(sched.full_schema(picker_offers(comp))), "data": sched.to_json(data),
         "outputs": labels.fill(sched.to_json(outputs)), "locked": comp.is_locked,
     }
 
 
 @transaction.atomic
-def save_schedule(comp: Computation, row: ComputationRow, data: dict, source: str = "MANUAL", after_approval: bool = False) -> dict:
+def save_schedule(comp: Computation, row: ComputationRow, data: dict, source: str = "MANUAL", after_approval: bool = False,
+                  checked: bool = False) -> dict:
     """Clean and store a schedule, recompute, then let the schedule push linked values (PT, TDS, employer master).
     after_approval: tax is paid once the figures are approved, so a paid challan (filing/challans.py) still goes in then."""
     if not (after_approval and comp.status == "approved"):
         _assert_editable(comp)
     _refuse_engine_owned(row.sheet_node, source)
     sched = schedule_registry.get(row.sheet_node.schedule_code)
+    if house.is_house(sched.code) and "house" in data:
+        return {"form": house.store(comp, row, house.clean(data["house"]), source)}
+    if deductions.is_item(row):
+        with _as_rule_error():
+            deductions.store(comp, row, data, source)
+        return {"item": deductions.window(comp, row)}
     try:
         clean = sched.clean(data)
     except Exception as exc:  # ValidationError -> message
@@ -670,6 +724,15 @@ def save_schedule(comp: Computation, row: ComputationRow, data: dict, source: st
     twice = next(sched.picked_twice(clean), None)
     if twice:
         raise BusinessRuleError(f"'{labels_for(comp).fill(picker_catalogue.label(*twice))}' is added twice. Remove one of the two rows.")
+    sched.stamp(clean, comp.filing_regime)
+    if checked and not sched.block_master:  # a form that shows its own errors: they stop saving, its notes do not
+        wrong = _compute_schedule(comp, row, sched, clean).get("blocking_errors") or []
+        if wrong:
+            raise BusinessRuleError(f"Fix {len(wrong)} {'items' if len(wrong) > 1 else 'item'} marked in red.")
+    try:
+        sched.before_saving(clean)
+    except ValidationError as exc:
+        raise BusinessRuleError("; ".join(exc.messages)) from exc
     sd, _ = ScheduleData.objects.get_or_create(row=row, defaults={"computation": comp, "schedule_code": sched.code})
     sd.schedule_code = sched.code
     sd.data = sched.to_json(clean)
@@ -689,9 +752,14 @@ def save_schedule(comp: Computation, row: ComputationRow, data: dict, source: st
     return outputs
 
 
-@transaction.atomic
 def recalculate(comp: Computation, run_validation: bool = True) -> dict:
-    """The whole computed tree plus header, totals, issues. One function, server-side.
+    """The whole computed tree plus header, totals, issues. One function, server-side."""
+    return worked_out(comp, run_validation)[0]
+
+
+@transaction.atomic
+def worked_out(comp: Computation, run_validation: bool = True) -> tuple[dict, Engine]:
+    """What recalculate() returns, and the engine it was worked out with, for whoever goes on with the same figures.
 
     It also writes: blocks every return has, new findings, the phase. The same return opened twice at one moment (two windows, two
     people) would write them twice, and one of the two would end with an error; so the second waits until the first has finished.
@@ -702,14 +770,14 @@ def recalculate(comp: Computation, run_validation: bool = True) -> dict:
     Computation.objects.select_for_update(no_key=True).filter(pk=comp.pk).values_list("pk").first()
     comp.refresh_from_db()
     ensure_default_blocks(comp)
-    rules = rules_for(comp.ay, comp.assessee_status)
-    sheet = SheetDef(comp.ay, comp.assessee_status, rules)
-    engine = Engine(comp, rules=rules, sheet=sheet)
-    result = engine.run()
-    _section_by_day(comp, engine)
-    issues = run_validations(comp, engine, result) if run_validation else []
-    pipeline.sync(comp, comp._form.form if run_validation else "")
-    return build_payload(comp, engine, result, issues)
+    with reading():  # no setting and no answer of ITR Info is changed from here on
+        rules = rules_for(comp.ay, comp.assessee_status)
+        engine = Engine(comp, rules=rules, sheet=sheet_def(comp.ay, comp.assessee_status))
+        result = engine.run()
+        _section_by_day(comp, engine)
+        issues = run_validations(comp, engine, result) if run_validation else []
+        pipeline.sync(comp, comp._form.form if run_validation else "")
+        return build_payload(comp, engine, result, issues), engine
 
 
 def totals_snapshot(result) -> dict:

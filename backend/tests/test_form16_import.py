@@ -67,10 +67,13 @@ def test_upload_matches_client_and_post(firm, preparer, client_meera):
     [i] = imp.upload(firm, [_pdf()])
     assert i.status == "parsed" and i.client == client_meera and i.ay == "2026-27"
     assert i.page_images and i.page_images[0]["page"] == 1
+    assert all(f.accepted for f in i.items.all())
+    # Explicitly unticking without dropping still blocks commit until reviewed or left out
+    imp.update_items(i, [{"key": "s17_1", "accepted": False}])
     with pytest.raises(BusinessRuleError) as exc:
-        imp.commit(i, preparer)  # fields not found on the specimen are not ticked yet
+        imp.commit(i, preparer)
     assert exc.value.code == "unreviewed"
-    imp.update_items(i, [{"key": f.key, "accepted": True} for f in i.items.all()])
+    imp.update_items(i, [{"key": "s17_1", "accepted": True}])
     i = imp.commit(i, preparer)
     assert i.status == "posted"
     comp = i.computation

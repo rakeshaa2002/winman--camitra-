@@ -17,7 +17,7 @@ from decimal import Decimal
 from django.db import transaction
 
 from apps.computation import forms, picker_catalogue, services
-from apps.computation.engine import Engine, SheetDef, indian
+from apps.computation.engine import Engine, indian, sheet_def
 from apps.computation.models import Computation, ComputationRow, SheetNode
 from apps.core.ay import parse_ay
 from apps.core.exceptions import BusinessRuleError
@@ -132,7 +132,7 @@ def _items(comp) -> tuple[list[dict], list[dict]]:
     result = engine.run()
     now = comp.client.assessee_status  # the new return is of this status, which may have been corrected since: what it has no row for is not offered
     allowed, corrected = services.rules_for(comp.ay, now).regimes(), now != comp.assessee_status
-    gone = SheetDef(comp.ay, now, services.rules_for(comp.ay, now)).absent if corrected else set()
+    gone = sheet_def(comp.ay, now).absent if corrected else set()
     rows_of = lambda key: engine.rows_by_node.get(key, []) if key not in gone else []
     out: list[dict] = []
 
@@ -159,7 +159,7 @@ def _items(comp) -> tuple[list[dict], list[dict]]:
     for b in rows_of("employer"):
         m = b.meta
         if m.get("name") or m.get("tan"):
-            add(f"employer_{b.id}", EMPLOYERS, m.get("name") or m["tan"], m.get("tan") or "TAN not entered", data={k: m[k] for k in ("name", "tan", "address", "employer_category") if m.get(k)})
+            add(f"employer_{b.id}", EMPLOYERS, m.get("name") or m["tan"], m.get("tan") or "TAN not entered", data={k: m[k] for k in ("name", "tan", "address", "city", "state", "pin", "employer_category") if m.get(k)})
     for node, name in PROPERTY_KINDS.items():
         for b in rows_of(node):
             facts = {k: v for k, v in b.meta.items() if k not in OF_ONE_YEAR and v not in (None, "", [])}

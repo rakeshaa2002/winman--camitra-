@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import MasterForm, { MASTER_NAMES } from "../components/MasterForm";
+import PageHead, { EmptyRow } from "../components/PageHead";
 import useLostKeys from "../components/useLostKeys";
 import { errorText } from "../format";
 import { gst } from "../gstApi";
@@ -36,13 +37,11 @@ export default function GstMasters() {
   };
   if (q.error && !m) return <div className="alert err">{errorText(q.error)}</div>;
   return (
-    <div className="stack" style={{ maxWidth: 1100 }}>
-      <div className="row">
-        <Link to="/gst" className="muted">GST</Link><span className="muted">/</span>{m && <><Link to={`/clients/${client}`} className="muted">{m.client_name}</Link><span className="muted">/</span></>}
-        <h1 className="grow">{MASTER_NAMES[kind].many}</h1>
-        <input className="input" aria-label="Search" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} style={{ width: 220 }} />
+    <div className="stack">
+      <PageHead title={MASTER_NAMES[kind].many} way={<><Link to="/gst" className="muted">GST</Link><span>/</span>{m && <Link to={`/clients/${client}`} className="muted">{m.client_name}</Link>}</>}>
+        <input className="input search" aria-label="Search" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />
         <button className="btn primary" onClick={() => setForm({})}>Add {MASTER_NAMES[kind].one}</button>
-      </div>
+      </PageHead>
       <div className="tabs" role="tablist">{KINDS.map((k) => <button key={k} role="tab" aria-selected={k === kind} className={`tab${k === kind ? " on" : ""}`} onClick={() => { setAsked({ kind: k }, { replace: true }); setText(""); setError(""); setWarnings([]); }}>{MASTER_NAMES[k].many}</button>)}</div>
       {error && <div className="alert err" role="alert">{error}</div>}
       {warnings.map((w) => <div key={w} className="alert warn" role="status">{w}</div>)}
@@ -51,12 +50,13 @@ export default function GstMasters() {
         <tbody>
           {found.map((e) => (
             <tr key={e.id} className="clickable" onClick={() => setForm({ entry: e })}>
-              {items ? <><td>{String(e.description)}</td><td>{e.is_service ? "Service" : "Goods"}</td><td>{String(e.hsn_code)}</td><td>{e.is_service ? <span className="muted">not needed</span> : named("units", e.uqc)}</td><td className="num">{String(e.gst_rate)}%</td><td>{cess(e)}</td></>
-                : <><td>{String(e.name)}</td><td>{String(e.gstin)}</td><td>{String(e.city)}</td><td>{named("states", e.state_code)}</td></>}
+              {items ? <><td className="lead">{String(e.description)}</td><td>{e.is_service ? "Service" : "Goods"}</td><td>{String(e.hsn_code)}</td><td>{e.is_service ? <span className="muted">not needed</span> : named("units", e.uqc)}</td><td className="num">{String(e.gst_rate)}%</td><td>{cess(e)}</td></>
+                : <><td className="lead">{String(e.name)}</td><td>{String(e.gstin)}</td><td>{String(e.city)}</td><td>{named("states", e.state_code)}</td></>}
               <td className="nowrap" onClick={(x) => x.stopPropagation()}><button className="btn sm" onClick={() => setForm({ entry: e })}>Change</button> <button className="btn sm danger" onClick={() => remove(e)}>Delete</button></td>
             </tr>
           ))}
-          {m && !found.length && <tr><td colSpan={7} className="muted">{m.entries.length ? "Nothing found." : items ? "Nothing yet. Goods and services entered here bring their HSN, unit and rate into each invoice, and the HSN-wise summary adds up by itself." : `Nothing yet. A ${MASTER_NAMES[kind].one} entered here brings GSTIN and state into each invoice.`}</td></tr>}
+          {m && !found.length && (m.entries.length ? <EmptyRow span={7} title="Nothing found">Try another word.</EmptyRow>
+            : <EmptyRow span={7} title={`No ${MASTER_NAMES[kind].many.toLowerCase()} yet`} action={<button className="btn primary" onClick={() => setForm({})}>Add {MASTER_NAMES[kind].one}</button>}>{items ? "Goods and services entered here bring their HSN, unit and rate into each invoice, and the HSN-wise summary adds up by itself." : `A ${MASTER_NAMES[kind].one} entered here brings GSTIN and state into each invoice.`}</EmptyRow>)}
         </tbody>
       </table>
       {form && <MasterForm key={form.entry?.id ?? "new"} client={client} kind={kind} entry={form.entry} onCancel={() => setForm(null)} onSaved={(e) => { setForm(null); setError(""); setWarnings(e.warnings ?? []); qc.invalidateQueries({ queryKey: key }); }} />}

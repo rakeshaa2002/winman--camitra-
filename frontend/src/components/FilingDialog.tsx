@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, saveText } from "../api";
-import { dmy, errorText, today } from "../format";
+import { Link } from "react-router-dom";
+import { dmy, errorText, inr, today } from "../format";
 import type { FilingState, SheetPayload } from "../types";
 import { heldBackBy } from "./Checks";
 
@@ -59,6 +60,11 @@ export default function FilingDialog({ payload, onClose, onFiled }: { payload: S
         <div className="drawer-body stack" style={{ gap: 14 }}>
           {q.error && <div className="alert err">{errorText(q.error)}</div>}
           {held > 0 && <div className="alert err">Held back by {held}: correct the errors, or record the reason, in the lists beside the sheet first.</div>}
+          {f?.item_sheet && (f.item_sheet.differs || f.item_sheet.errors > 0 || f.item_sheet.pending.length > 0) && <div className={`alert ${f.item_sheet.differs ? "err" : "warn"} stack`}>
+            {f.item_sheet.differs && <span><b>The two sheets do not agree.</b> The return file is made from the earlier sheet: total income {inr(f.item_sheet.earlier_ti)}, tax {inr(f.item_sheet.earlier_tax)}. The new sheet has total income {inr(f.item_sheet.ti)}, tax {inr(f.item_sheet.tax)}.</span>}
+            {f.item_sheet.errors > 0 && <span>{f.item_sheet.errors} to correct in the new sheet.</span>}
+            {f.item_sheet.pending.length > 0 && <span>{f.item_sheet.pending.length} documents are still pending: {f.item_sheet.pending.join("; ")}.</span>}
+            <span><Link to={`/computations/${c.id}/items`}>Open the new sheet</Link></span></div>}
           {f && <>
             <section className="card stack">
               <h3>1. How will it be verified?{!f.verification && usual && method === usual.value && <span className="badge indigo scope-chip">{usual.scope_label}</span>}</h3>

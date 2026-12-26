@@ -32,6 +32,8 @@ export interface Client {
 
 export interface PickerOption {
   key: string; label: string; has_schedule: boolean;
+  /** a row the firm added to the list itself: its name */
+  own?: string;
   /** the section it is under, shown beside the name */
   section?: string;
   /** open the "..." form straight after the pick */
@@ -51,6 +53,12 @@ export interface TreeItem {
   type: "working" | "header" | "input" | "computed" | "schedule" | "repeat_slot" | "picker" | "block" | "add_block";
   depth: number; col: 1 | 2 | 3 | null; mirror_col?: number | null;
   value: Money; entered?: Money; source?: string | null;
+  /** a deduction of the Chapter VI-A list: `inner`, what was paid, is typed in column `edit_col`; `value` is what is allowed of it */
+  edit_col?: 1 | 2 | 3; inner?: Money;
+  /** under the name: what is wrong (red) and what is worth knowing (brown) */
+  said?: { errors: string[]; notes: string[] };
+  /** a picker that shows its whole list in the order of the list: how many items it has for this client */
+  list_size?: number;
   row_id?: number | null; block_row_id?: number | null;
   editable: boolean; schedule_code?: string | null; help?: string | null; tint?: boolean;
   document_required?: string; document_type?: string | null; has_document?: boolean; reviewed?: boolean;
@@ -126,6 +134,7 @@ export interface ComputationHeader {
 
 /** On the open sheet: what this return may be changed to, and what may follow it once it is filed. */
 export interface OpenComputation extends ComputationHeader {
+  /** the sheet of the five statuses serves this return */ item_sheet: boolean;
   regimes: Choice[]; sections: Choice[]; next_sections: Choice[];
   /** the form in force, and why it is not ITR-1 */
   itr_form: string; itr_form_reason: string;
@@ -185,7 +194,7 @@ export interface PipelineOne extends PipelineRow {
 
 /** An answer to "where is it": a row, a box in a form, or an option that has to be picked first (`pick` says from which list). */
 export interface Hit {
-  label: string; path: string[]; value?: Money; text?: string; kind?: string; section: string; why_not: string; pick: string[]; place: Place | null;
+  label: string; path: string[]; value?: Money; text?: string; kind?: string; section: string; why_not: string; note?: string; pick: string[]; place: Place | null;
 }
 export interface SearchResult { q: string; total: number; groups: { code: string; title: string; total: number; hits: Hit[] }[] }
 export interface WhereResult { q: string; ay: string; status: string; status_label: string; answers: Hit[] }
@@ -215,7 +224,8 @@ export interface SheetPayload {
   inserted_row_id?: number;
 }
 
-export type FieldType = "amount" | "number" | "text" | "date" | "bool" | "select";
+/** "over": a figure typed in place of the one the server works out; null = not typed, 0 is a figure */
+export type FieldType = "amount" | "number" | "text" | "date" | "bool" | "select" | "over";
 export interface SchemaField {
   name: string; label: string; type: FieldType; help?: string; options?: [string, string][]; default?: unknown;
   /** typed in this column of the block, not under the name of the row */
@@ -226,11 +236,15 @@ export interface SchemaField {
   shown_if?: string;
   /** changes no figure; the department's return asks for it. Shown on a second line */
   for_return?: boolean;
+  /** belongs to a figure of the server, and is drawn in the cell of that figure */
+  beside?: boolean;
+  /** a checkbox that opens the form behind "..."; while it is off, that form does not count */
+  opens?: boolean;
 }
 /** [key of the figure, heading, "text" when it is words] */
 export type Column = [string, string, "text"?];
 /** A row that ends a block: its figures come from outputs.foot[key], or one is typed (field + col). */
-export interface FootRow { key?: string; label?: string; style?: string; field?: SchemaField; col?: string }
+export interface FootRow { key?: string; label?: string; style?: string; field?: SchemaField; col?: string; /** left out while it is nil */ if_any?: boolean }
 export interface SchemaSection {
   title: string; note?: string; fields?: SchemaField[];
   /** the name of the checkbox that switches this group on */
@@ -261,6 +275,8 @@ export interface ItemOutput { note?: string; sub?: Outputs; block?: ScheduleLine
 export interface Outputs {
   foot?: Record<string, Record<string, Money>>;
   total?: Money; lines?: ScheduleLine[]; running?: Record<string, Money>; items?: Record<string, ItemOutput[]>;
+  /** the working of a form with a window of its own (Form 16) */
+  form?: unknown;
   [k: string]: unknown;
 }
 /** A read-only schedule: one figure per column. "percent" values are plain numbers. */
@@ -270,7 +286,7 @@ export interface Statement {
 }
 export interface ScheduleLine { label: string; amount: Money; style: string; note: string }
 export interface SchedulePayload {
-  row_id: number; node_key: string; schedule_code: string; block_master: boolean;
+  row_id: number; block_row_id?: number | null; node_key: string; schedule_code: string; block_master: boolean;
   schema: Schema;
   data: Record<string, unknown>;
   outputs: Outputs;
@@ -390,6 +406,8 @@ export interface FilingState {
   acknowledgement: { id: number; name: string } | null; aadhaar_masked: string; software_id_set: boolean;
   /** from the settings of the client or the firm */
   default_verification: { value: string; scope_label: string } | null;
+  /** what the new computation sheet says about the same return; null = never opened there */
+  item_sheet: { ti: string; tax: string; earlier_ti: string; earlier_tax: string; differs: boolean; errors: number; pending: string[] } | null;
   ereturns: { id: number; form: string; file_name: string; made_on: string; verification: string }[];
   after: AfterFiling | null;
 }

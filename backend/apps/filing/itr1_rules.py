@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from apps.computation import deductions
 from apps.taxrules.services import round_288a
 
 R = ("ITR", "ITR1")
@@ -130,9 +131,9 @@ def _deductions(d, comp, e, r):
     for name in ("Schedule80DD", "Schedule80U"):  # 238
         if name in d and not d[name].get("Form10IAAckNum") and not d[name].get("UDIDNum"):
             yield (*R, name, "Form10IAAckNum"), "is blank: give it, or the UDID number"
-    others = [k for k in ("d_80jjaa", "d_80qqb", "d_80rrb", "d_80ia", "d_80jja") if r.total(k)]
+    others = [k[2:].upper() for k in ("d_80jjaa", "d_80qqb", "d_80rrb", "d_80ia", "d_80jja") if r.total(k)] + [x.section for k, x in deductions.NODES.items() if x.itr > 1 and r.total(k)]
     if others:
-        yield (*DED,), f"has no place for s.{others[0][2:].upper()}: that deduction needs another form"
+        yield (*DED,), f"has no place for s.{others[0]}: that deduction needs another form"
 
 
 def _donations(d, comp, e, r):

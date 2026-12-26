@@ -13,6 +13,7 @@ from decimal import ROUND_DOWN, Decimal
 from typing import Callable, Mapping
 
 from apps.core import statuses
+from apps.core.reading import law
 
 from .evaluator import Formula, FormulaError
 from .models import ALL, REGIMES, HeadRule, SectionRef, TaxYear, TaxYearParam
@@ -62,6 +63,11 @@ class Slab:
         lo = self.slab_from + 1 if self.slab_from > 0 else ZERO
         hi = f"{self.slab_to:,.0f}" if self.slab_to is not None else "and above"
         return f"{lo:,.0f} - {hi}"
+
+
+def rule_set(ay: str, status: str = statuses.INDIVIDUAL) -> RuleSet:
+    """The rules of a year and status, read once in a request."""
+    return law(("rules", ay, status), lambda: RuleSet(ay, status))
 
 
 class RuleSet:

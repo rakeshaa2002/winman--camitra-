@@ -19,7 +19,7 @@ from apps.practice import settings as practice_settings
 from apps.salary.routes import spoken_months
 from apps.taxrules.models import CONCESSIONAL, REGIMES
 
-from . import forms, schedule_registry, working
+from . import deductions, forms, schedule_registry, working
 from .engine import STATEMENTS, ZERO, Engine, EngineResult, indian
 from .labels import Labels
 from .models import Computation, ComputationRow, SheetNode
@@ -157,6 +157,8 @@ class TreeBuilder:
         item["note"] = self.e.note_for(n.key) or None
         if n.typed_over:
             item.update(self.typing(n, ctx, value))
+        if n.key == "chapter_via":
+            item["said"] = {"errors": [], "notes": self.about_deductions()}
         if n.key == "footnotes":
             item["issue_count"] = self.issue_count
         if n.key == "documents_list":
@@ -234,7 +236,9 @@ class TreeBuilder:
         return self.picker_row(head, None, depth, opts)
 
     def has_room(self, n: SheetNode, ctx) -> bool:
-        limit = n.max_instances if n.node_type == "repeat_slot" else 1  # a row type is picked once
+        if n.node_type != "repeat_slot":  # a row type is picked once, most items of the Chapter VI-A list any number of times
+            return deductions.room_for(n.key, {k for k, rows in self.e.rows_by_node.items() if any(r.parent_row_id == ctx for r in rows)})
+        limit = n.max_instances
         return not limit or len([r for r in self.e.rows_by_node.get(n.key, []) if r.parent_row_id == ctx]) < limit
 
     def working_items(self, ident: str, lines, depth) -> list[dict]:
@@ -253,17 +257,35 @@ class TreeBuilder:
                          has_document=bool(row and row.document_id), reviewed=bool(row and row.reviewed),
                          error=self.error_for(n.key, ctx))
         item["label"] = self.row_label(n, row)
+        if self.sheet.by_id.get(n.parent_id) is not None and self.sheet.by_id[n.parent_id].key == deductions.SLOT and row is not None:
+            item.update(col=2, edit_col=1, inner=_fmt(entered))  # what was paid in the inner column, what is allowed beside it
+            if row.sheet_node.key == "d_80ccd2":
+                item["source"] = "AUTO"  # comes from the salary
+        if row is not None and deductions.is_item(row):
+            return self.deduction(item, row)
         lines = working.for_row(self.e, n, row, ctx, entered, value) if row is not None and value is not None else []
         if lines:
             item["children"] = self.working_items(ident, lines, depth + 1)
         elif row is not None and entered is not None and value is not None and Decimal(entered) != Decimal(value):
             item["note"] = f"entered {Decimal(entered):,.0f}; counted {Decimal(value):,.0f}"
+        if n.key == "d_80cch" and row is not None and row.value and not deductions.cch_label(getattr(self.e.schedules.get(row.id), "data", None)):
+            item["note"] = "80CCH(1) or 80CCH(2)? Choose in \"...\"; counted as the Government's contribution until then"
         if row is not None and row.meta.get("months"):
             item["note"] = f"for {spoken_months(row.meta['months'])}"
         if row is not None and row.id in self.r.outputs:
             running = self.r.outputs[row.id].get("running")
             if running:
                 item["running"] = {k: _fmt(v) for k, v in running.items()}
+        return item
+
+    def deduction(self, item: dict, row: ComputationRow) -> dict:
+        """An item of the Chapter VI-A list: what is wrong in red and what is worth knowing in brown, under its name."""
+        auto, said = deductions.NODES[row.sheet_node.key].auto, self.e.deductions.said(row)
+        if auto:
+            item.update(value=_fmt(self.r.row_values.get(row.id)), inner=None, editable=False, source="AUTO")
+        elif row.value is None:
+            said = {"errors": [], "notes": said["notes"]}  # picked a moment ago: nothing is wrong yet
+        item["said"] = said
         return item
 
     def render_value_rows(self, n: SheetNode, ctx, depth) -> list[dict]:
@@ -282,10 +304,31 @@ class TreeBuilder:
 
     def picker_options(self, slot: SheetNode, ctx=None) -> list[dict]:
         opts = []
+        if slot.key == deductions.SLOT:
+            return self.deduction_options(slot)
         for c in self.sheet.children.get(slot.id, []):
-            if c.is_insertable and self.e.node_visible(c) and self.has_room(c, ctx):
+            if c.is_insertable and c.key not in deductions.SUPERSEDED and self.e.node_visible(c) and self.has_room(c, ctx):
                 opts.append(self.option(c, self.label(c), self.already_entered(slot, c, ctx)))
         return sorted(opts, key=lambda o: o["label"].lower())
+
+    def about_deductions(self) -> list[str]:
+        t, out = self.r.total, []
+        claimed = sum((t(k) for k in ("group_80cce", "via_others_total", "d_80gg", "d_80g", *deductions.RENT_NODES, *deductions.DONATION_NODES)), ZERO)
+        if claimed > t("via_total"):
+            out.append("Total is limited to the gross total income.")
+        if self.e.status in (statuses.INDIVIDUAL, statuses.HUF) and self.e.deductions.form > 1:
+            out.append(f"These rows need {'ITR-3' if self.e.deductions.form == 3 else 'ITR-2 or ITR-3'}, not ITR-1.")
+        return out
+
+    def deduction_options(self, slot: SheetNode) -> list[dict]:
+        """The whole Chapter VI-A list of this kind of client, in its own order. What the regime does not allow is offered too:
+        it is kept for the comparison."""
+        nodes, resident, opts = {c.key: c for c in self.sheet.children.get(slot.id, [])}, bool(self.e.context_flag("is_resident", None)), []
+        for d in deductions.offered(self.e.status, resident):
+            c = nodes.get(d.node)
+            if c is not None and self.has_room(c, None):
+                opts.append(self.option(c, self.label(c), "" if self.e.rules.allowed(self.e.regime, d.section) else deductions.refusal(self.e.regime)))
+        return opts
 
     def already_entered(self, slot: SheetNode, c: SheetNode, ctx) -> str:
         """What the picker says beside a second way to enter the same salary."""
@@ -308,6 +351,9 @@ class TreeBuilder:
 
     def picker_item(self, slot: SheetNode, ctx, depth) -> dict | None:
         opts = self.picker_options(slot, ctx)
+        if opts and slot.key == deductions.SLOT:
+            count = len(deductions.offered(self.e.status, bool(self.e.context_flag("is_resident", None))))
+            return {**self.picker_row(slot, ctx, depth, opts), "options": opts, "list_size": count}
         return self.picker_row(slot, ctx, depth, opts) if opts else None
 
     @staticmethod
@@ -403,8 +449,9 @@ def build_payload(comp: Computation, engine: Engine, result: EngineResult, issue
     tb = TreeBuilder(comp, engine, result, len(open_issues), len(docs), (form.form, form.why))
     tree = tb.build()
     key_totals = ["salaries", "gti", "via_total", "total_income", "tax_on_total_income", "net_tax_liability", "balance_payable"]
+    from apps.sheet import services as item_sheet
     return {
-        "computation": {**computation_header(comp), "regimes": [{"code": r, "label": dict(REGIMES)[r]} for r in engine.rules.regimes()],
+        "computation": {**computation_header(comp), "item_sheet": item_sheet.serves(comp), "regimes": [{"code": r, "label": dict(REGIMES)[r]} for r in engine.rules.regimes()],
                         "sections": own_sections(comp), "next_sections": next_sections(comp), "itr_form": form.form, "itr_form_reason": form.why,
                         "form_choice": {"recommended": form.recommended, "chosen": form.chosen, "reasons": form.reasons, "options": form.options},
                         "settings": settings_line(comp, engine), "regime_option": regime_option.payload(comp, engine.rules),

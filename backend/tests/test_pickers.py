@@ -65,12 +65,11 @@ def test_no_row_exists_until_it_is_picked(make_comp):
 def test_deductions_offered_follow_the_regime(make_comp):
     comp = make_comp("new")
     new = options(cs.recalculate(comp), "via_slot")
-    assert [x.split(":")[0] for x in new] == ["80CCD(2)", "80CCH", "80JJAA"]
+    assert len(new) == 57  # the whole list since 26-12-2026; what the new regime does not allow is marked (test_deductions.py)
     comp.filing_regime = "old"
     comp.save()
     old = options(cs.recalculate(comp), "via_slot")
-    assert {"80CCD(2)", "80CCH", "80JJAA", "80D", "80U", "80P", "80IBA"} <= {x.split(":")[0] for x in old}
-    assert set(options(cs.recalculate(comp), "via_80c")) == {"Deductions u/s 80C", "Pension fund contribution u/s 80CCC", "NPS contribution u/s 80CCD"}
+    assert old == new
 
 
 def test_capped_rows_show_their_working(make_comp):
@@ -103,14 +102,16 @@ def test_every_picker_is_alphabetical(make_comp):
     for regime in ("new", "old"):
         comp = make_comp(regime)
         payload = cs.recalculate(comp)
-        for p in [i for i in walk(payload["tree"]) if i["type"] == "picker"]:
+        for p in [i for i in walk(payload["tree"]) if i["type"] == "picker" and i["key"] != "via_slot"]:  # that one has the order of its sample
             labels = [o["label"].lower() for o in p["options"]]
             assert labels == sorted(labels), p["key"]
         row = cs.insert_row(comp, "sal_detail", employer_block(comp).id)
         for sec in cs.schedule_payload(comp, row)["schema"]["sections"]:
             if "picker" not in sec:
                 continue
-            labels = [o["label"].lower() for o in sec["picker"]["options"]]
+            first = sec["picker"]["seed"]  # House Rent Allowance is always the first of its list
+            assert [o["key"] for o in sec["picker"]["options"]][:len(first)] == first
+            labels = [o["label"].lower() for o in sec["picker"]["options"] if o["key"] not in first]
             assert labels == sorted(labels) and (labels or sec.get("legacy"))
         comp.delete()
 
@@ -140,11 +141,11 @@ def test_regime_decides_what_inner_pickers_offer(make_comp):
     comp = make_comp("new")
     row = cs.insert_row(comp, "sal_detail", employer_block(comp).id)
     offered = lambda: {o["label"] for s in cs.schedule_payload(comp, row)["schema"]["sections"] for o in (s.get("picker") or {"options": []})["options"] if o["offered"]}
-    assert not any(x.startswith(("Leave travel", "Hostel", "Children")) for x in offered())
-    assert "House Rent Allowance" in offered()  # received under either regime; only the exemption depends on it
+    received = {"House Rent Allowance", "Children allowance - Hostel - 1 child", "Leave travel allowance"}
+    assert received <= offered()  # taxed under either regime; only the exemption depends on it
     comp.filing_regime = "old"
     comp.save()
-    assert {"House Rent Allowance", "Hostel allowance - 10(14)(ii)", "Leave travel concession - 10(5)"} <= offered()
+    assert received <= offered()
 
 
 def test_a_property_may_be_picked_again(make_comp):

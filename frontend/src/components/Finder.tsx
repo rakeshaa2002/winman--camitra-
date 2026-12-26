@@ -30,6 +30,7 @@ export function HitLine({ h, onGo }: { h: Hit; onGo?: (h: Hit) => void }) {
     <span className="muted small">{wayTo(h.path) || "The sheet"}</span>
     {h.pick.length > 0 && !h.why_not && <span className="small pick-hint">{pickHint(h)}</span>}
     {h.why_not && <span className="small why-not">{h.why_not}</span>}
+    {h.note && !h.why_not && <span className="small why-not">{h.note}</span>}
   </>;
   return onGo && h.place && !h.why_not
     ? <button type="button" className="hit" onClick={() => onGo(h)}>{said}</button>

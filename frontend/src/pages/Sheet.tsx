@@ -45,6 +45,9 @@ const canType = (it: TreeItem) => it.editable || !!it.can_type_over;
 /** What the edit box starts with: the amount, without the minus sign a deduction may be printed with. */
 const editText = (it: TreeItem) => (it.can_type_over ? (it.entered ?? "").replace(/^-/, "").replace(/\.00$/, "") : it.entered ?? "");
 
+/** The column a figure is typed in. */
+const typedIn = (it: TreeItem) => it.edit_col ?? it.col;
+
 const cellKey = (it: TreeItem) => (it.row_id && !it.can_type_over ? `r${it.row_id}` : `${it.key}@${it.block_row_id ?? ""}`);
 
 function flatten(tree: TreeItem[], collapsed: Set<string>): Flat[] {
@@ -105,7 +108,9 @@ export default function Sheet() {
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const wantFocusRow = useRef<number | null>(null);
-  const inserting = useRef(false); // one pick, one row: ignored while the server is still adding the last one
+  const inserting = useRef<Promise<void> | null>(null); // the pick the server is adding: another one is ignored, or waits for it in the Chapter VI-A list
+  const pickerOpen = useRef(false);
+  pickerOpen.current = picker !== null;
   const seenFolded = useRef<Set<string>>(new Set());
   const keepNotice = useRef(false); // a notice about the row the cursor is being sent to outlives that move
   const covered = !!(drawer || statement || ais || form16 || paying || filing || tool || months);
@@ -150,37 +155,43 @@ export default function Sheet() {
   }, [focusId]);
 
   // ---------- saving: queue -> 500 ms -> one request
-  const flush = useCallback(async () => {
+  /** Saves what is typed. One save at a time; resolves when everything typed so far is stored. */
+  const lastSave = useRef<Promise<void>>(Promise.resolve());
+  const flush = useCallback(() => (lastSave.current = lastSave.current.then(async () => {
     window.clearTimeout(timer.current);
-    const changes = [...pendingRef.current.values()];
+    const sent = pendingRef.current, changes = [...sent.values()];
     if (!changes.length) return;
+    const settle = () => {  // a figure typed while the save ran waits for the next one
+      pendingRef.current = new Map([...pendingRef.current].filter(([k, v]) => sent.get(k) !== v));
+      setPending(pendingRef.current);
+      if (pendingRef.current.size) timer.current = window.setTimeout(() => flush(), 500);
+    };
     setSaving(true);
     setError("");
     try {
       const p = await api.setValues(id, changes.map((c) => ({ row_id: c.row_id, node_key: c.node_key, block_row_id: c.block_row_id, value: c.value })));
-      setPending(new Map());
+      settle();
       setPayload(p);
     } catch (e) {
       setError(errorText(e));
-      setPending(new Map());
+      settle();
       qc.invalidateQueries({ queryKey: key });
     } finally {
       setSaving(false);
     }
-  }, [id, qc, key, setPayload]);
+  })), [id, qc, key, setPayload]);
 
   const queue = useCallback((items: { it: TreeItem; text: string }[]) => {
-    setPending((prev) => {
-      const next = new Map(prev);
-      for (const { it, text } of items) {
-        const value = parseTyped(text);
-        next.set(cellKey(it), {
-          ...(it.row_id && !it.can_type_over ? { row_id: it.row_id } : { node_key: it.key, block_row_id: it.block_row_id ?? null }),
-          value, display: value ?? "",
-        });
-      }
-      return next;
-    });
+    const next = new Map(pendingRef.current);
+    for (const { it, text } of items) {
+      const value = parseTyped(text);
+      next.set(cellKey(it), {
+        ...(it.row_id && !it.can_type_over ? { row_id: it.row_id } : { node_key: it.key, block_row_id: it.block_row_id ?? null }),
+        value, display: value ?? "",
+      });
+    }
+    pendingRef.current = next;
+    setPending(next);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => flush(), 500);
   }, [flush]);
@@ -226,8 +237,8 @@ export default function Sheet() {
     then?.();
   };
 
-  const openSchedule = (it: TreeItem) => {
-    if (pendingRef.current.size) flush();
+  const openSchedule = async (it: TreeItem) => {
+    await flush();  // the form shows, and saves, the figure just typed
     if (it.statement) setStatement(it.key);
     else if (it.type === "block") setDrawer({ row_id: it.row_id!, title: it.label });
     else if (it.row_id) setDrawer({ row_id: it.row_id, title: it.label });
@@ -277,12 +288,12 @@ export default function Sheet() {
     setNotice(at.form && at.row_id ? "" : hint);
     setFocusId(hit.item.id);
     if (at.form && at.row_id) setDrawer({ row_id: at.row_id, title: hit.item.label, focus: at.form, hint });
-    else scrollRef.current?.focus();
+    else scrollRef.current?.focus({ preventScroll: true });
   };
 
   const goTo = (h: Hit) => { setTool(null); if (h.place) locate(h.place, pickHint(h)); };
   const openTool = (t: Tool) => { commitEdit(); setPicker(null); setTimeout(() => flush().then(() => setTool(t)), 0); };
-  const closeTool = () => { setTool(null); scrollRef.current?.focus(); };
+  const closeTool = () => { setTool(null); scrollRef.current?.focus({ preventScroll: true }); };
 
   // ?go=: another page named a place on this sheet
   useEffect(() => {
@@ -317,15 +328,23 @@ export default function Sheet() {
 
   const insertFromPicker = async (opt: PickerOption, it: TreeItem) => {
     setPicker(null);
-    if (inserting.current) return;
-    inserting.current = true;
+    const before = inserting.current;
+    if (before && !it.list_size) return;
+    let ready = () => {};
+    const mine = new Promise<void>((r) => { ready = r; });
+    inserting.current = mine;
+    await before;
     setError("");
     try {
       await flush();
       const p = await api.insertRow(id, opt.key, it.block_row_id);
       setPayload(p);
-      if (opt.opens && p.inserted_row_id) setDrawer({ row_id: p.inserted_row_id, title: opt.label });
-    } catch (e) { setError(errorText(e)); } finally { inserting.current = false; }
+      if (opt.opens && !it.list_size && p.inserted_row_id) setDrawer({ row_id: p.inserted_row_id, title: opt.label });
+      else if (it.list_size && p.inserted_row_id) {  // the cursor goes to the amount paid, unless the item fills by itself
+        const row = flatten(p.tree, new Set()).find((f) => f.item.row_id === p.inserted_row_id)?.item;
+        if (row && inserting.current === mine && !pickerOpen.current) { setFocusId(row.id); if (row.editable) setEditing({ id: row.id, text: "" }); }
+      }
+    } catch (e) { setError(errorText(e)); } finally { if (inserting.current === mine) inserting.current = null; ready(); }
   };
 
   /** A button beside an error. */
@@ -459,7 +478,7 @@ export default function Sheet() {
         <SheetHeader payload={payload} onSheet={setPayload} />
         <FormLine payload={payload} onTool={openTool} onCarry={comp.superseded_by_id || comp.filing_section === "DISCARDED" ? undefined : carryForward} />
         {payload.hidden_notes.length > 0 && (
-          <div className="alert info hidden-notes" style={{ margin: "8px 12px 0" }}>
+          <div className="alert info hidden-notes">
             {payload.hidden_notes.map((n) => <div key={n.reason} className={n.reason} title={n.rows.join("\n")}>{n.text}</div>)}
           </div>
         )}
@@ -490,22 +509,24 @@ export default function Sheet() {
             </tbody>
           </table>
         </div>
+        <div className="sheet-under">
         <RuleLine it={current?.item} />
         <div className="sheet-foot">
           <span className={`saving${saving || pending.size ? " on" : ""}`}>{saving ? "Saving…" : pending.size ? `${pending.size} change(s) queued` : "All changes saved"}</span>
           <span className="muted small">Prepared by <b>{comp.prepared_by ?? "-"}</b></span>
           <span className="muted small">Approved by <b>{comp.approved_by ?? "-"}</b>{comp.approved_at && ` on ${comp.approved_at.slice(0, 10)}`}</span>
           <StatusButtons payload={payload} canApprove={!!me.data?.can_approve} onSheet={setPayload} onError={setError} onFile={() => flush().then(() => setFiling("file"))} onAfter={() => setFiling("after")} />
-          <div className="help-keys grow" style={{ justifyContent: "flex-end" }}>
+          <details className="keys"><summary>Keyboard shortcuts</summary><div className="help-keys">
             <span><span className="kbd">↑↓</span> move</span><span><span className="kbd">Ctrl+↑↓</span> every row</span><span><span className="kbd">←→</span> fold</span>
             <span><span className="kbd">Enter</span> edit / pick / open</span><span><span className="kbd">Ctrl+Enter</span> or <span className="kbd">F11</span> schedule</span>
             <span><span className="kbd">Ctrl+Del</span> delete row</span><span><span className="kbd">Alt+R</span> reviewed</span><span><span className="kbd">Ctrl+S</span> save</span><span><span className="kbd">Ctrl+F</span> find</span>
-          </div>
+          </div></details>
+        </div>
         </div>
       </div>
       <IssuesPanel payload={payload} me={me.data} onSheet={setPayload} onGo={locate} onAct={act} onAis={() => { flush(); setAis(true); }} />
       {ais && <AisDrawer payload={payload} onSheet={setPayload} onLocate={(k) => locate({ node_key: k })}
-                         onClose={() => { setAis(false); if (asked.has("ais")) setAsked({}, { replace: true }); scrollRef.current?.focus(); }} />}
+                         onClose={() => { setAis(false); if (asked.has("ais")) setAsked({}, { replace: true }); scrollRef.current?.focus({ preventScroll: true }); }} />}
       {form16 && (
         <div className="overlay" onMouseDown={() => setForm16(false)}>
           <div className="modal small-modal" role="dialog" aria-label="Import Form 16" onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") setForm16(false); }}>
@@ -517,10 +538,10 @@ export default function Sheet() {
         </div>
       )}
       {paying && <ChallanDrawer compId={id} pay={comp.pay} what={{ kind: paying }} onPaid={() => qc.invalidateQueries({ queryKey: key })}
-                                onClose={() => { setPaying(null); scrollRef.current?.focus(); }} />}
-      {filing === "file" && <FilingDialog payload={payload} onClose={() => { setFiling(null); scrollRef.current?.focus(); }}
+                                onClose={() => { setPaying(null); scrollRef.current?.focus({ preventScroll: true }); }} />}
+      {filing === "file" && <FilingDialog payload={payload} onClose={() => { setFiling(null); scrollRef.current?.focus({ preventScroll: true }); }}
                                           onFiled={() => { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["computations"] }); qc.invalidateQueries({ queryKey: ["post-filing"] }); qc.invalidateQueries({ queryKey: ["alerts"] }); setFiling("after"); }} />}
-      {filing === "after" && <AfterFilingDrawer compId={id} onClose={() => { setFiling(null); scrollRef.current?.focus(); }}
+      {filing === "after" && <AfterFilingDrawer compId={id} onClose={() => { setFiling(null); scrollRef.current?.focus({ preventScroll: true }); }}
                                                 onChanged={() => { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ["post-filing"] }); qc.invalidateQueries({ queryKey: ["alerts"] }); }} />}
       {(tool === "search" || tool === "where") && <Finder compId={id} mode={tool} onMode={setTool} onGo={goTo} onClose={closeTool} />}
       {tool === "changes" && <ChangesDrawer compId={id} name={`${comp.client.name}, A.Y. ${comp.ay}`} onGo={(at) => { setTool(null); locate(at); }} onClose={closeTool} />}
@@ -536,11 +557,11 @@ export default function Sheet() {
           </div>
         </div>
       )}
-      {months && <MonthsDialog asked={months} onClose={() => { setMonths(null); scrollRef.current?.focus(); }}
-                               onSave={async (answer) => { setPayload(await api.fix(id, "different_months", { block_row_id: months.block_row_id, months: answer })); setMonths(null); scrollRef.current?.focus(); }} />}
-      {statement && <StatementDrawer compId={id} nodeKey={statement} onClose={() => { setStatement(null); scrollRef.current?.focus(); }} />}
+      {months && <MonthsDialog asked={months} onClose={() => { setMonths(null); scrollRef.current?.focus({ preventScroll: true }); }}
+                               onSave={async (answer) => { setPayload(await api.fix(id, "different_months", { block_row_id: months.block_row_id, months: answer })); setMonths(null); scrollRef.current?.focus({ preventScroll: true }); }} />}
+      {statement && <StatementDrawer compId={id} nodeKey={statement} onClose={() => { setStatement(null); scrollRef.current?.focus({ preventScroll: true }); }} />}
       {drawer && <ScheduleDrawer compId={id} target={drawer} onSheet={setPayload}
-                                 onClose={() => { setDrawer(null); scrollRef.current?.focus(); }} />}
+                                 onClose={() => { setDrawer(null); scrollRef.current?.focus({ preventScroll: true }); }} />}
     </div>
   );
 }
@@ -583,7 +604,7 @@ function FormLine({ payload, onTool, onCarry }: { payload: SheetPayload; onTool:
       </div>
       {(other.length > 0 || option || c.settings.default_regime.differs) && <div className="row chips">
         {other.map((r) => <button key={r.key} className="badge warn chip" title={`The firm has: ${r.firm_value_label}`} onClick={() => onTool("settings")}>{r.label}: {r.value_label.toLowerCase()} · {r.scope_label}</button>)}
-        {c.settings.default_regime.differs && <span className="badge" title="The regime was changed on this return">By default it would be: {c.settings.default_regime.label} · {c.settings.default_regime.scope_label}</span>}
+        {c.settings.default_regime.differs && <span className="badge" title="The regime was changed on this return. By default it would be this one">Default: {c.settings.default_regime.label} · {c.settings.default_regime.scope_label}</span>}
         {option && <button className="badge indigo chip" onClick={() => onTool("option")}>{option.regime_label}, Form {option.form}{option.exercised_on && ` of ${dmy(option.exercised_on)}`} · A.Y. {option.from_ay}{option.state === "withdrawn" ? `, withdrawn A.Y. ${option.withdrawn_ay}` : option.final ? ", cannot be withdrawn" : ""}</button>}
       </div>}
       <div><b>{c.itr_form}</b>{c.scope_line && <> · {c.scope_line}</>}</div>
@@ -604,26 +625,24 @@ function SheetHeader({ payload, onSheet }: { payload: SheetPayload; onSheet: (p:
     <div className="sheet-head">
       <div>
         <div className="who"><Link to={`/clients/${c.client.id}`} style={{ textDecoration: "none" }}>{c.client.name}</Link></div>
-        <div className="muted small">{c.client.pan} · AY {c.ay} · {c.assessee_status === "INDIVIDUAL" ? AGE_BAND[c.client.age_band] : c.status_label} · {RESIDENCE[c.client.residential_status]}</div>
+        <div className="muted small">{c.client.pan} · AY {c.ay} · {c.assessee_status === "INDIVIDUAL" ? AGE_BAND[c.client.age_band] : c.status_label} · {RESIDENCE[c.client.residential_status]}{c.employer_regime && <> · Payroll used: <b>{regimeLabel(c.employer_regime)}</b></>}</div>
       </div>
       <label className="field"><span>Filing regime</span>
         <select className="select" value={c.filing_regime} disabled={c.locked || c.regimes.length < 2} onChange={(e) => patch({ filing_regime: e.target.value })}>
           {c.regimes.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
         </select>
       </label>
-      {c.employer_regime && <span className="small muted">Payroll used: <b>{regimeLabel(c.employer_regime)}</b></span>}
       <label className="field"><span>Return form</span>
         <select className="select" name="itr_form" value={c.itr_form} disabled={c.locked} onChange={(e) => patch({ itr_form: e.target.value === c.form_choice.recommended ? "" : e.target.value })}>
           {c.form_choice.options.map((o) => <option key={o.code} value={o.code}>{o.code}{o.title && ` ${o.title}`}{o.recommended ? " (recommended)" : ""}</option>)}
         </select>
       </label>
-      <label className="field"><span>Expected filing date (234A)</span>
+      <label className="field" title="Expected filing date, for interest u/s 234A. Blank: worked out as if filed today"><span>{!c.expected_filing_date && c.status !== "filed" ? "Filing date (blank: today)" : "Expected filing date (234A)"}</span>
         <input className="input" name="expected_filing_date" type="date" value={c.expected_filing_date ?? ""} disabled={c.locked}
                onChange={(e) => patch({ expected_filing_date: e.target.value || null })} />
-        {!c.expected_filing_date && c.status !== "filed" && <em className="small">Blank: as if filed today</em>}
       </label>
       <label className="field"><span>Return filed u/s</span>
-        <select className="select" name="filing_section" style={{ width: 240 }} title={c.filing_section_label} value={c.filing_section} disabled={c.locked} onChange={(e) => patch({ filing_section: e.target.value })}>
+        <select className="select" name="filing_section" style={{ width: 196 }} title={c.filing_section_label} value={c.filing_section} disabled={c.locked} onChange={(e) => patch({ filing_section: e.target.value })}>
           {(c.locked ? [{ code: c.filing_section, label: c.filing_section_label }] : c.sections).map((s) => <option key={s.code} value={s.code}>{s.label}</option>)}
         </select>
       </label>
@@ -638,13 +657,13 @@ function SheetHeader({ payload, onSheet }: { payload: SheetPayload; onSheet: (p:
         </label>
       </>}
       <Link className="btn" to={`/computations/${c.id}/info`}>ITR Info</Link>
-      <span className="grow" />
-      <div className="small" style={{ textAlign: "right", marginLeft: "auto" }}>
-        <div>Total income <b className="num">{inr(payload.totals.total_income)}</b></div>
-        <div>{Number(payload.totals.balance_payable ?? 0) < 0 ? "Refund due" : "Tax payable"}{" "}
-          <b className="num" style={{ color: "var(--indigo)" }}>{inr(payload.totals.balance_payable, { abs: true })}</b></div>
+      {c.item_sheet && <Link className="btn" to={`/computations/${c.id}/items`}>New sheet</Link>}
+      <div className="totals">
+        <div><span>Total income</span> <b className="num">{inr(payload.totals.total_income)}</b></div>
+        <div><span>{Number(payload.totals.balance_payable ?? 0) < 0 ? "Refund due" : "Tax payable"}</span>{" "}
+          <b className="num">{inr(payload.totals.balance_payable, { abs: true })}</b></div>
       </div>
-      <span className={`badge ${c.status === "approved" ? "ok" : c.status === "review" ? "warn" : c.status === "filed" ? "indigo" : ""}`}>{c.status}</span>
+      <span className={`badge cap ${c.status === "approved" ? "ok" : c.status === "review" ? "warn" : c.status === "filed" ? "indigo" : ""}`}>{c.status}</span>
       {(c.status === "filed" || c.supersedes_id) && (
         <div className="small muted" style={{ width: "100%" }}>
           {c.status === "filed" && <>Filed on <b>{dmy(c.filed_on)}</b>{c.ack_no && <> · acknowledgement no. <b>{c.ack_no}</b></>}. A filed return cannot be changed. </>}
@@ -726,10 +745,11 @@ function SheetRow({ f, focused, collapsed, editing, pending, menu, onCloseMenu, 
   action?: { label: string; run: () => void };
 }) {
   const it = f.item;
+  const said = [...(it.said?.errors ?? []).map((text) => ({ text, cls: "said bad" })), ...(it.said?.notes ?? []).map((text) => ({ text, cls: "said" }))];
   const classes = [it.style, focused && "focus", it.tint && it.value && Number(it.value) !== 0 && "tint", it.error && "error",
-    it.type === "picker" && "picker-row", it.unavailable && "na", it.type === "header" && it.note && "explained"].filter(Boolean).join(" ");
+    it.type === "picker" && "picker-row", it.unavailable && "na", ((it.type === "header" && it.note) || said.length > 0) && "explained"].filter(Boolean).join(" ");
   const shownValue = pending !== undefined ? pending : it.value;
-  const cols = [1, 2, 3].map((c) => (it.col === c || it.mirror_col === c ? shownValue : null));
+  const cols = [1, 2, 3].map((c) => (c === it.edit_col ? pending ?? it.inner : it.col === c || it.mirror_col === c ? (it.edit_col ? it.value : shownValue) : null));
   const label = it.type === "picker" ? "Select from the list… (Enter or type)" :
     it.type === "add_block" ? `+ ${it.label}` : it.label;
 
@@ -751,7 +771,8 @@ function SheetRow({ f, focused, collapsed, editing, pending, menu, onCloseMenu, 
           {it.has_document && <span className="badge teal" title="Document attached">📎</span>}
           {it.issue_count !== undefined && it.issue_count > 0 && <span className="badge warn">{it.issue_count}</span>}
           {it.document_count !== undefined && <span className="badge">{it.document_count}</span>}
-          {menu !== null && <PickerMenu options={it.options ?? []} initial={menu} onPick={onPick} onClose={onCloseMenu} />}
+          {said.map((s) => <span key={s.text} className={s.cls}>{s.text}</span>)}
+          {menu !== null && <PickerMenu options={it.options ?? []} size={it.list_size} initial={menu} onPick={onPick} onClose={onCloseMenu} />}
         </div>
       </td>
       <td className="act">
@@ -763,15 +784,15 @@ function SheetRow({ f, focused, collapsed, editing, pending, menu, onCloseMenu, 
                              onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={onDelete}>✕</button>}
       </td>
       {cols.map((v, i) => {
-        const isEditCell = editing !== null && it.col === i + 1;
+        const isEditCell = editing !== null && typedIn(it) === i + 1;
         return (
-          <td key={i} className={`amt num${canType(it) && it.col === i + 1 ? " editable" : ""}${v ? " filled" : ""}${it.overridden && v ? " typed-over" : ""}`}
+          <td key={i} className={`amt num${canType(it) && typedIn(it) === i + 1 ? " editable" : ""}${v ? " filled" : ""}${it.overridden && v ? " typed-over" : ""}`}
               title={it.overridden && v ? `Typed over. Computed ${inr(it.computed, { abs: true })}` : undefined}>
             {isEditCell ? (
               <input className="cell-edit" autoFocus value={editing} onChange={(e) => onEditText(e.target.value)}
                      onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)} />
             ) : v !== null && v !== undefined && v !== "" ? inr(v, { abs: it.show_abs }) :
-              (it.editable && it.col === i + 1 && focused ? <span className="cell-hint">type</span> : null)}
+              (it.editable && typedIn(it) === i + 1 && focused ? <span className="cell-hint">type</span> : null)}
           </td>
         );
       })}

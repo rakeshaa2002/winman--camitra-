@@ -39,6 +39,24 @@ def gratuity_terms(ctx) -> calc.GratuityTerms:
     return calc.GratuityTerms(p("exempt_limit"), p("days"), p("month_days"), p("round_up_months"), p("uncovered_den"))
 
 
+CA_BOX = boolean("ca_confirmed", "Confirmed by the CA", "The figure counts either way. Until this is ticked, Pending issues asks the CA to confirm the working")
+
+
+def to_confirm(d, what: str, needed=True) -> dict:
+    """The "CA to confirm" flag of a working: SAL019 asks until the box is ticked."""
+    return {"confirm": what} if needed and not d.get("ca_confirmed") else {}
+
+
+def mark_used(lines: list, result: Decimal) -> list:
+    """Says beside the first of several figures compared that it is the one taken."""
+    compared = [x for x in lines if x["style"] == "normal" and x["amount"] is not None and not x["label"].startswith("Exempt")]
+    if result > 0 and len(compared) > 1:
+        hit = next((x for x in compared if x["amount"] == result and not x["note"]), None)
+        if hit:
+            hit["note"] = "used: the least"
+    return lines
+
+
 def _lines(working):
     return [line(label, amt) for label, amt in working]
 
@@ -58,8 +76,9 @@ class ExemptionCalculator(Schedule):
 
     def finish(self, ctx, received: Decimal, exempt: Decimal, lines: list, **more) -> dict:
         note = ""
+        mark_used(lines, exempt)
         if not ctx.allowed(self.section):
-            exempt, note = ZERO, "not allowed under the new regime: fully taxable"
+            exempt, note = ZERO, "Not exempt in the new regime: fully taxable"
         lines = lines + [line(f"Exempt u/s {self.section}", exempt, "total", note), line("Taxable", received - exempt)]
         return {"total": exempt, "received": received, "exempt": exempt, "note": note, "lines": lines, **more}
 
@@ -146,11 +165,13 @@ class HraMonths(HraCalculator):
             work, received, rent = out["hra_months"], out["received"], out["rent_paid"]
             city = named["metro"] if all(w["metro"] for w in work) else named["nonmetro"] if not any(w["metro"] for w in work) else f"{named['nonmetro']} / {named['metro']}"
             out["given"] = {"received": received, "rent_paid": rent}
+            used = "the least of the three in each month, added up"
         else:
             received, rent, metro = d.get("received", ZERO), d.get("rent_paid", ZERO), d.get("city") == "metro"
             total, work = calc.hra_exemption([calc.HraMonth("Year", ctx.extra.get("hra_salary", ZERO), received, rent, metro)],
                                              pct["metro"], pct["nonmetro"], pct["rent_excess"])
             city = named["metro"] if metro else named["nonmetro"]
+            used = "HRA received" if total == received else f"rent paid in excess of {named['rent_excess']} of salary" if total == work[0]["rent_less_10pct"] else f"{city} of the salary"
             lines = [line("(a) HRA received", received), line(f"(b) Rent paid less {named['rent_excess']} of salary", work[0]["rent_less_10pct"]),
                      line(f"(c) {city} of salary", work[0]["pct_of_salary"]), line("Least of the three", total, "computed")]
             if rent > ctx.param("rent_landlord_pan_limit") and not d.get("landlord_pan"):
@@ -159,9 +180,9 @@ class HraMonths(HraCalculator):
         out["metro"] = any(w["metro"] for w in work)
         if received:
             total_of = lambda k: sum((w[k] for w in work), ZERO)
-            out["block"] = [line("Rent paid", rent), line(f"{city} of the salary", total_of("pct_of_salary")),
+            out["block"] = [line("HRA received", received), line("Rent paid", rent), line(f"{city} of the salary", total_of("pct_of_salary")),
                             line(f"Rent paid in excess of {named['rent_excess']} of salary", total_of("rent_less_10pct")),
-                            line("Exempt: the least of these and the HRA received", out["exempt"], "computed", out["note"])]
+                            line("Exempt: the least of HRA received, the percentage and the excess rent", out["exempt"], "computed", out["note"] or f"used: {used}")]
         return out
 
 
@@ -171,24 +192,27 @@ class LtaCalculator(ExemptionCalculator):
     title = "Leave travel allowance u/s 10(5), Rule 2B"
     section = "10(5)"
     BLOCKS = [["2022-2025", "Calendar years 2022 to 2025"], ["2026-2029", "Calendar years 2026 to 2029"]]
-    JOURNEYS = [["1", "First journey of the block"], ["2", "Second journey of the block"],
-                ["carry", "Journey carried over from the last block"], ["more", "Third or later journey"]]
+    JOURNEYS = [["1", "None: this is the first of the block"], ["2", "One: this is the second of the block"],
+                ["carry", "Carried over from the last block (in the first calendar year only)"], ["more", "Two or more: nothing is exempt"]]
 
     def schema(self, ctx=None):
         return {"title": self.title, "sections": [{"title": "Journey", "note": "Travel within India only; fare by the shortest route. "
             "Two journeys in a block of four calendar years.", "fields": [
-                amount("received", "LTA received"), amount("cost", "Actual travel cost within the limits"),
-                select("block", "Block of four years", self.BLOCKS), select("journey", "Journey", self.JOURNEYS),
-                text("places", "Travel from / to and dates"),
+                amount("received", "LTA received"), amount("cost", "Spent on fares"),
+                amount("fare_limit", "Fare limit of Rule 2B", "Economy air fare, or first class AC rail fare, by the shortest route"),
+                select("block", "Block of four years", self.BLOCKS), select("journey", "Journeys already used", self.JOURNEYS),
+                text("places", "Travel from / to and dates"), CA_BOX,
             ]}]}
 
     def compute(self, d, ctx):
         third = d["journey"] == "more"
-        exempt = ZERO if third else min(d["received"], d["cost"])
-        lines = [line("LTA received", d["received"]), line("Actual travel cost", d["cost"])]
+        limit = d.get("fare_limit", ZERO)
+        exempt = ZERO if third else min(d["received"], d["cost"], *([limit] if limit else []))
+        lines = [line("LTA received", d["received"]), line("Spent on fares", d["cost"]),
+                 line("Fare limit of Rule 2B", limit or None, note="" if limit else "not entered, so not compared")]
         if third:
             lines.append(line("Two journeys of this block are already used: nil", ZERO))
-        return self.finish(ctx, d["received"], exempt, lines)
+        return self.finish(ctx, d["received"], exempt, lines, **to_confirm(d, "the journeys of the block and the fare limit", exempt and ctx.allowed(self.section)))
 
 
 @register
@@ -331,17 +355,25 @@ class LoanCalculator(Schedule):
             number("charged_rate", "Rate charged by the employer (%)"), with_default(number("months", "Months outstanding"), 12),
             amount("aggregate", "Aggregate of all loans", "Blank = this loan only. Up to Rs {p:perq_loan_exempt_limit} in all: no perquisite"),
             boolean("medical", "For treatment of specified diseases (Rule 3A)"),
+            text("disease", "Disease and patient", "For a medical loan"),
+            amount("reimbursed", "Part of the medical loan repaid by insurance", "Only this part is charged"), CA_BOX,
         ]}]}
 
     def missing(self, d, facts):
-        return _not_entered(((d["principal"], "the outstanding balance"), (d["sbi_rate"] or d["medical"], "SBI's rate of interest")))
+        return _not_entered(((d["principal"], "the outstanding balance"), (d["sbi_rate"] or d["medical"] and not d.get("reimbursed"), "SBI's rate of interest")))
 
     def compute(self, d, ctx):
         limit = ctx.param("perq_loan_exempt_limit")
         aggregate = d["aggregate"] or d["principal"]
-        value = calc.loan_perquisite(d["principal"], d["sbi_rate"], d["charged_rate"], d["months"] or 12, aggregate, d["medical"], limit)
-        note = "loans in all do not exceed the limit" if aggregate <= limit else "specified disease" if d["medical"] else ""
-        return {"total": value, "lines": [line("Aggregate of loans", aggregate), line("Value of the perquisite", value, "total", note)]}
+        charged = min(d.get("reimbursed", ZERO), d["principal"]) if d["medical"] else d["principal"]
+        value = calc.loan_perquisite(charged, d["sbi_rate"], d["charged_rate"], d["months"] or 12, aggregate, False, limit)
+        small = aggregate <= limit
+        note = "loans in all do not exceed the limit" if small else "specified disease: only the part repaid by insurance is charged" if d["medical"] else ""
+        lines = [line("Aggregate of loans", aggregate), line("Exempt up to, for all loans", limit)]
+        if not small:
+            lines += [line("Loan that is charged", charged), line(f"Interest at SBI's rate less the rate charged: {max(ZERO, d['sbi_rate'] - d['charged_rate']).normalize():f}% for {(d['months'] or 12):.0f} months", value)]
+        return {"total": value, "lines": [*lines, line("Value of the perquisite", value, "total", note)],
+                **to_confirm(d, "a loan for the treatment of a specified disease", d["medical"] and not small)}
 
 
 @register
@@ -359,7 +391,7 @@ class CarCalculator(Schedule):
             boolean("big_engine", "Engine above 1.6 litres"), boolean("driver", "Chauffeur provided"),
             with_default(number("months", "Months provided"), 12),
             amount("running_cost", "Actual running and maintenance cost"), amount("driver_salary", "Chauffeur's salary"),
-            amount("car_cost", "Cost of the car (owned)"), amount("hire", "Hire charges (hired)"), amount("recovered", "Recovered from the employee"),
+            amount("car_cost", "Cost of the car (owned)"), amount("hire", "Hire charges (hired)"), amount("recovered", "Recovered from the employee"), CA_BOX,
         ]}]}
 
     def missing(self, d, facts):
@@ -380,4 +412,77 @@ class CarCalculator(Schedule):
             rates = {k: ctx.param(f"perq_car_{k}") for k in ("small_incl", "big_incl", "small_excl", "big_excl", "driver", "wear_pct")}
             value, work = calc.car_perquisite(d["owner"], d["use"], d["expenses_by"], d["big_engine"], d["driver"], d["months"], d["running_cost"],
                                               d["driver_salary"], d["car_cost"], d["hire"], d["recovered"], rates)
-        return {"total": value, "lines": _lines(work)}
+        own = d["owner"] == "employee" and d["expenses_by"] == "employer"
+        return {"total": value, "lines": _lines(work), **to_confirm(d, "the employee's own car, run by the employer" if own else "a car used only privately",
+                                                                    d["basis"] != "given" and d["use"] != "official" and (own or d["owner"] == "employer" and d["use"] == "personal"))}
+
+
+@register
+class TransportCalculator(Schedule):
+    code = "calc_transport"
+    title = "Employer's transport - Rule 3(6)"
+    KINDS = [["private", "Private journeys: the employer carries passengers or goods as a business"],
+             ["office", "Between home and office, or on duty"], ["carrier", "Employee of an airline or the railways"]]
+
+    def schema(self, ctx=None):
+        return {"title": self.title, "sections": [{"title": "Journeys", "note": "Charged only to a specified employee: see 'Specified employee' in the employer's details.", "fields": [
+            select("kind", "What is provided", self.KINDS), amount("value", "Price the public pays for the same journeys"),
+            amount("recovered", "Recovered from the employee"), text("description", "Details"), CA_BOX,
+        ]}]}
+
+    def missing(self, d, facts):
+        return _not_entered(((d["value"], "the price the public pays"),)) if d["kind"] == "private" else ""
+
+    def compute(self, d, ctx):
+        specified, why = ctx.extra.get("specified", (True, ""))
+        value = max(ZERO, d["value"] - d["recovered"]) if d["kind"] == "private" and specified else ZERO
+        note = {"office": "journeys to the office and on duty are not a perquisite", "carrier": "Rule 3(6) leaves out airlines and the railways"}.get(
+            d["kind"], why if specified else f"nothing is charged: {why}")
+        return {"total": value, "lines": [line("Price the public pays", d["value"]), line("Less: recovered from the employee", d["recovered"]),
+                                          line("Value of the perquisite", value, "total", note)],
+                "note": note, **to_confirm(d, "the value of the employer's transport", d["value"])}
+
+
+@register
+class MedicalCalculator(Schedule):
+    """s.17(2), proviso: what the employer pays for treatment is no perquisite in the cases listed there."""
+    code = "calc_medical"
+    title = "Medical treatment - proviso to s.17(2)"
+    KINDS = [["other", "Any other treatment, or bills repaid"], ["own", "Hospital or clinic of the employer"],
+             ["government", "Hospital of the Government or a local authority, or one approved for its staff"],
+             ["prescribed", "Prescribed disease, in a hospital approved by the Chief Commissioner (Rule 3A)"],
+             ["insurance", "Health insurance premium, approved scheme"], ["abroad", "Treatment abroad"]]
+    FREE = {"own": "the employer's own hospital", "government": "a Government or approved hospital", "prescribed": "a prescribed disease in an approved hospital",
+            "insurance": "health insurance premium"}
+
+    def schema(self, ctx=None):
+        return {"title": self.title, "sections": [
+            {"title": "Treatment", "fields": [select("kind", "What the employer paid for", self.KINDS), amount("value", "Paid by the employer", "Abroad: treatment and stay, without the travel"),
+                                              amount("recovered", "Recovered from the employee"), text("description", "Patient and details"), CA_BOX]},
+            {"title": "Treatment abroad", "note": "Fill only for treatment abroad: the patient and one attendant.", "fields": [
+                amount("rbi_limit", "Treatment and stay: allowed by the Reserve Bank"), amount("travel", "Travel paid by the employer"),
+                amount("gti", "Gross total income without this travel", "Up to Rs {p:perq_medical_travel_gti} the travel is not a perquisite")]}]}
+
+    def missing(self, d, facts):
+        if d["kind"] == "abroad":
+            return _not_entered(((d["value"] or d["travel"], "the amount paid by the employer"), (d["rbi_limit"] or not d["value"], "the amount allowed by the Reserve Bank"),
+                                 (d["gti"] or not d["travel"], "the gross total income")), ", so nothing is left out")
+        return _not_entered(((d["value"], "the amount paid by the employer"),))
+
+    def compute(self, d, ctx):
+        from .schedules import indian
+        abroad, paid = d["kind"] == "abroad", d["value"] + (d["travel"] if d["kind"] == "abroad" else ZERO)
+        lines = [line("Paid by the employer", paid)]
+        if abroad:
+            limit = ctx.param("perq_medical_travel_gti")
+            stay, travel = min(d["value"], d["rbi_limit"]), d["travel"] if ZERO < d["gti"] <= limit else ZERO
+            free, note = stay + travel, "treatment abroad"
+            lines += [line("Not a perquisite: treatment and stay, up to what the Reserve Bank allows", stay),
+                      line(f"Not a perquisite: travel, where the gross total income is not above {indian(limit)}", travel, note="" if d["gti"] or not d["travel"] else "the gross total income is not entered")]
+        else:
+            free = paid if d["kind"] in self.FREE else ZERO
+            note = f"not a perquisite: {self.FREE[d['kind']]}" if free else "taxed in full"
+            lines.append(line("Not a perquisite", free, note=self.FREE.get(d["kind"], "")))
+        value = max(ZERO, paid - free - d["recovered"])
+        return {"total": value, "note": note, "lines": [*lines, line("Less: recovered from the employee", d["recovered"]), line("Value of the perquisite", value, "total")],
+                **to_confirm(d, "the conditions of medical treatment paid by the employer", paid)}

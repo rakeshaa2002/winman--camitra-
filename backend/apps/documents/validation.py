@@ -26,11 +26,13 @@ from functools import cached_property
 
 from django.utils import timezone
 
-from apps.computation import forms
+from apps.computation import deductions, forms, house
 from apps.computation.engine import indian
 from apps.computation.labels import Labels, spoken
 from apps.computation.models import ImportedFigure
 from apps.core import clock
+from apps.core.reading import law
+from apps.filing.joined import items_of
 from apps.practice import regime_option
 
 from .entries import EntryChecks
@@ -52,6 +54,7 @@ RULES = {
     "SAL006": ("warning", "HRA exemption of {hra} is claimed. Is there a rent agreement to attach?", "RENT_AGREEMENT", ""),
     "SAL007": ("error", "Annual rent {rent} exceeds {limit} but the landlord's PAN is missing.", "LANDLORD_PAN",
                "CBDT Circular 8/2013: landlord PAN is required when annual rent exceeds the limit."),
+    "SAL017": ("error", "Annual rent {rent} exceeds {limit} but the landlord's name is missing.", "LANDLORD_PAN", "The landlord's name and PAN are required when annual rent exceeds the limit."),
     "SAL008": ("warning", "Professional tax of {pt} is above the Rs {cap} a State may charge in a year. Was all of it paid for this year?", "", "Article 276(2)."),
     "SAL009": ("warning", "Salary from {employer} is entered. Is there a Form 16 to attach?", "FORM_16", ""),
     "SAL010": ("info", "{other} regime gives lower tax: {other_tax} against {this_tax} under the {this} regime.", "",
@@ -83,12 +86,16 @@ RULES = {
     "ITR004": ("warning", "'{flag}' is not answered on the ITR Info screen. Has the client been asked?", "", ""),
     "ITR005": ("error", "Agricultural income {agri} exceeds {limit}: ITR-1 cannot be used.", "", ""),
     "ITR006": ("error", "LTCG u/s 112A {ltcg} exceeds {limit}: ITR-1 cannot be used.", "", ""),
+    "VIA001": ("error", "{row}: {what}", "", ""),
+    "VIA002": ("error", "{row}: the return also asks for {what}.", "", "Open \"...\" beside the row. The return file is held back until these are filled."),
+    "HP001": ("error", "{house}: {what}{more}", "", "The form of this house, opened again under the present regime, still asks for this."),
     "ITR007": ("error", "{count} house properties: ITR-1 allows {limit}.", "", ""),
     "ITR008": ("error", "Brought-forward losses cannot be set off in ITR-1.", "", ""),
     "ITR009": ("error", "House property loss of {loss} is to be carried forward: ITR-1 cannot be used.", "", ""),
     "OVR001": ("warning", "{row}: computed {computed}; entered {entered}. Is the entered figure right?", "",
                "A person typed over a figure the software computes. It stays here until a reviewer clears it, and comes back if either figure changes."),
     "ITR011": ("error", "Relief u/s 90 to 91 of {relief} claimed: ITR-1 cannot be used.", "", "Foreign income and foreign tax credit need ITR-2."),
+    "ITR021": ("error", "Salary of {amount} earned abroad: ITR-1 cannot be used.", "", "Income from outside India needs ITR-2."),
     "ITR012": ("warning", "Relief u/s 90 to 91 is claimed. Has Form 67 been filed? Its acknowledgement number is not entered.", "", "Form 67 is mandatory for foreign tax credit."),
     "ITR013": ("error", "Capital loss of {loss} u/s 112A must be carried forward: ITR-1 cannot be used.", "", ""),
     "ITR014": ("error", "Expenses of {expenses} deducted from bank interest: ITR-1 cannot be used.", "", "ITR-1 allows no deduction u/s 57 except on family pension."),
@@ -100,9 +107,12 @@ RULES = {
     "ITR018": ("error", "Dividend from a foreign company of {income}: ITR-1 cannot be used.", "", "Foreign income needs ITR-2, with the schedules of foreign income and assets."),
     "TDS001": ("warning", "TDS u/s {section} was deducted by {name}. Is the income taxed at a special rate, or business income? ITR-1 cannot carry either.", "",
                "ITR-1 validation rules, Category B: the department questions these sections on ITR-1."),
+    "ITR020": ("error", "{deduction}: ITR-1 has no place for this deduction. Use {form}.", "", ""),
     "ITR019": ("warning", "These answers are last year's, from A.Y. {ay}: {flags} Has the client confirmed them for this year?", "", "They are facts of one year. Confirm them on the ITR Info screen."),
     "HRA001": ("warning", "HRA exemption worked month by month is {ours}; the return's own schedule gives {theirs} for the whole year. Will you claim {ours}?", "",
                "ITR-1 validation rule 263 compares the claim with the least of the three yearly figures."),
+    "SAL018": ("warning", "Tax of {paid} was paid abroad on the salary, but relief u/s 90 to 91 is claimed for {claimed}. Enter it in 'Relief u/s 90 to 91'.", "", "The relief needs Form 67."),
+    "SAL019": ("warning", "'{row}': {what}. Has the CA confirmed this working? Tick 'Confirmed by the CA' on the row.", "", "The rule behind it depends on facts only the CA can check."),
     "SAL013": ("info", "Arrears of salary {arrears} received: check whether relief u/s 89 is available.", "", "Form 10E must be filed before the return."),
     "IMP001": ("warning", "{source} shows {what} of {theirs}; the computation has {ours}. Is the difference explained?", "",
                "The engine computes this row itself. The document's figure is compared, never copied."),
@@ -145,7 +155,7 @@ REPLACED = {
 
 
 def ensure_rules() -> dict[str, ValidationRule]:
-    existing = {r.code: r for r in ValidationRule.objects.all()}
+    existing = dict(law("validation rules", lambda: {r.code: r for r in ValidationRule.objects.all()}))
     for code, (sev, tmpl, doc, desc) in RULES.items():
         if code in existing and existing[code].message_template in REPLACED.get(code, ()):
             existing[code].message_template = tmpl
@@ -213,6 +223,8 @@ class Checker(EntryChecks):
         if "salaries" not in self.e.sheet.absent:
             self.salary_checks()
         self.entry_checks()
+        self.house_checks()
+        self.deduction_checks()
         self.regime_check()
         if self.form.form == "ITR-1":
             self.findings += self.against_itr1
@@ -339,6 +351,8 @@ class Checker(EntryChecks):
                 rent = Decimal(out.get("rent_paid") or 0)
                 if hra > 0 and rent > limit and not out.get("landlord_pan") and "LANDLORD_PAN" not in have_docs:
                     self.fire("SAL007", f"row:{row.id}", [self.ref(row)], rent=_rupees(rent), limit=_rupees(limit))
+                if key == "sal_detail" and hra > 0 and rent > limit and not out.get("landlord_name"):
+                    self.fire("SAL017", f"row:{row.id}", [self.ref(row)], rent=_rupees(rent), limit=_rupees(limit))
 
         # SAL008: professional tax cap
         pt = sum((x.value or ZERO for x in self.rows.get("pt_employer", [])), ZERO)
@@ -358,6 +372,13 @@ class Checker(EntryChecks):
                 arrears = out.get("receipts", {}).get("arrears", {}).get("taxable") or ZERO
                 if arrears > 0:
                     self.fire("SAL013", f"row:{row.id}", [self.ref(row)], arrears=_rupees(arrears))
+        for row, out in self.outputs("sal_detail"):
+            for n, c in enumerate(out.get("to_confirm") or []):
+                self.fire("SAL019", f"row:{row.id}:{n}", [self.ref(row)], row=c["row"], what=c["what"])
+        paid = sum((Decimal(out.get("tax_abroad") or 0) for _, out in self.outputs("sal_detail")), ZERO)
+        claimed = sum((Decimal(out.get("claimed") or 0) for _, out in self.outputs("relief_90_91")), ZERO)
+        if paid > claimed:
+            self.fire("SAL018", "abroad", [self.ref(r) for r, out in self.outputs("sal_detail") if Decimal(out.get("tax_abroad") or 0) > 0], paid=_rupees(paid), claimed=_rupees(claimed))
 
     def regime_check(self):
         """SAL010: the other regime, where the status has a choice of two and may still make it."""
@@ -407,9 +428,16 @@ class Checker(EntryChecks):
             self.fire("ITR008", "bfl", [self.ref(x) for x in self.rows.get("bf_losses", [])])
         if r.total("hp_loss_cf") > 0:  # none in the new regime, where the loss lapses: ITR-1 validation rule 160 expects it left out
             self.fire("ITR009", "hploss", [], loss=_rupees(r.total("hp_loss_cf")))
+        for row in deductions.rows_of(e):
+            item = deductions.NODES[row.sheet_node.key]
+            if item.itr > 1:
+                self.fire("ITR020", f"row:{row.id}", [self.ref(row)], deduction=self.ref(row)["label"], form="ITR-3" if item.itr == 3 else "ITR-2 or ITR-3")
         for row, out in self.outputs("relief_90_91"):
             if Decimal(out.get("total") or 0) > 0:
                 self.fire("ITR011", f"row:{row.id}", [self.ref(row)], relief=_rupees(out["total"]))
+        for row, out in self.outputs("sal_detail"):
+            if Decimal(out.get("salary_abroad") or 0) > 0:
+                self.fire("ITR021", f"row:{row.id}", [self.ref(row)], amount=_rupees(out["salary_abroad"]))
         for row, out in self.outputs("os_bank_interest"):
             if (out.get("expenses") or ZERO) > 0:
                 self.fire("ITR014", f"row:{row.id}", [self.ref(row)], expenses=_rupees(out["expenses"]))
@@ -446,6 +474,14 @@ class Checker(EntryChecks):
             self.fire("OVR001", f"{key}:{block or ''}:{self.e.regime}:{computed}:{row.value}", [self.ref(row, name)], row=name,
                       computed=indian(abs(computed)), entered=indian(abs(row.value)))
 
+        for row, out in self.outputs("sal_detail"):  # an exemption typed over in the salary form
+            for slot in ("s17_1", "allowances", "s17_3"):
+                for x in out.get("items", {}).get(slot, []):
+                    if "computed" in x:
+                        name = f"{x['title']}, exempt ({self.employer_name(self.e.row_by_id[row.parent_row_id])})"
+                        self.fire("OVR001", f"{row.id}:{slot}:{x['title']}:{self.e.regime}:{x['computed']}:{x['exempt']}", [self.ref(row, name)], row=name,
+                                  computed=indian(x["computed"]), entered=indian(x["exempt"]))
+
     def return_checks(self):
         """What the return itself needs, whatever the status, and the figures documents reported for computed rows."""
         c, rules, regime = self.c, self.e.rules, self.e.regime
@@ -474,7 +510,7 @@ class Checker(EntryChecks):
             if key in self.e.sheet.absent or key == "d_80c" and self.e.hidden_reason(node):
                 continue  # the row does not exist for this status, or the deduction under this regime: there is nothing to compare
             theirs = sum((f.value for f in figures), ZERO)
-            ours = self.r.values.get((key, block), ZERO)
+            ours = self.r.values.get((key, block), ZERO) + sum((self.r.entered.get(r.id) or ZERO for r in items_of(self.e, key)), ZERO)
             if abs(ours - theirs) >= 1:  # certificates are in whole rupees
                 source = " and ".join(sorted({f.get_source_display() for f in figures}))
                 self.fire("IMP001", f"{key}:{block or ''}", [self.ref(self.e.row_by_id.get(f.row_id)) for f in figures], source=source,
@@ -489,6 +525,28 @@ class Checker(EntryChecks):
                           row=self.labels.text(node), amount=_rupees(amount), where=self.e.settings[key].said)
         if self.e.settings["rounding"].value != "act":
             self.fire("SET002", "rounding", [{"row_id": None, "node_key": "total_income", "label": "Total income"}], where=self.e.settings["rounding"].said)
+
+    def house_checks(self):
+        """A house saved in its own window, where something is missing since: the loan, once the regime allows the interest."""
+        for block in [b for key in house.TYPE_OF for b in self.rows.get(key, [])]:
+            sd = self.e.schedules.get(block.id)
+            if sd is None or not (sd.data or {}).get("house"):
+                continue
+            wrong = house.calc(house.load(block), house.limits_for(self.c, block, self.e))["errors"]
+            if wrong:
+                self.fire("HP001", f"block:{block.id}", [self.ref(block)], house=self.ref(block)["label"], what=wrong[0]["text"], more=f" ({len(wrong) - 1} more)" if len(wrong) > 1 else "")
+
+    def deduction_checks(self):
+        """The Chapter VI-A list: what the row says in red, and the details the return asks for where something is allowed."""
+        rounds = self.e.deductions
+        for row in rounds.rows:
+            name = self.ref(row)["label"]
+            for n, words in enumerate(rounds.said(row)["errors"]):
+                self.fire("VIA001", f"row:{row.id}:{n}", [self.ref(row)], [self.delete_button(row)] if words.startswith(("Enter the amount", "Add this only")) else (), row=name, what=words)
+            item = deductions.NODES[row.sheet_node.key]
+            blank = deductions.needed(item, deductions.boxes_of(self.e, row)) if self.r.row_values.get(row.id) else []
+            if blank:
+                self.fire("VIA002", f"row:{row.id}", [{**self.ref(row), "form": {"table": None, "index": None, "field": blank[0]}}], row=name, what=", ".join(deductions.BOX[b][0] for b in blank))
 
     def rent_check(self):
         """HRA001: the form works the HRA exemption out for the whole year. A month-by-month exemption can come out lower."""
@@ -508,7 +566,7 @@ def run_validations(comp, engine, result) -> list[dict]:
     checker = Checker(comp, engine, result)
     findings = checker.run()
     now = timezone.now()
-    existing = {v.fingerprint: v for v in ValidationResult.objects.filter(computation=comp).select_related("rule")}
+    existing = {v.fingerprint: v for v in ValidationResult.objects.filter(computation=comp).select_related("rule", "acknowledged_by")}
     seen = set()
     actions = {}
     for f in findings:
