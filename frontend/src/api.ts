@@ -38,6 +38,9 @@ export const auth = {
   set(token: string | null) { token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY); },
 };
 
+/** An empty list would look as if everything were gone; so a server that is off, or still waking up, is called that. */
+const NO_ANSWER = "The server does not answer, so nothing can be shown. Your data is not lost. Reload the page in a minute. On your own PC, check that PostgreSQL and the CA Mitra server are running.";
+
 async function request<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
   const headers: Record<string, string> = {};
   if (auth.token) headers.Authorization = `Token ${auth.token}`;
@@ -50,8 +53,13 @@ async function request<T>(method: string, path: string, body?: unknown, form?: F
     if (!location.pathname.startsWith("/login")) location.assign("/login");
   }
   if (res.status === 204) return undefined as T;
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data as Record<string, unknown>);
+  const text = await res.text();
+  let data: unknown = {};
+  try { data = JSON.parse(text); } catch { /* a page or nothing, from whatever stands before the server */ }
+  if (!res.ok) {
+    const off = [502, 503, 504].includes(res.status) || (res.status === 500 && !text);
+    throw new ApiError(res.status, off && !(data as { detail?: string }).detail ? { detail: NO_ANSWER } : data as Record<string, unknown>);
+  }
   return data as T;
 }
 

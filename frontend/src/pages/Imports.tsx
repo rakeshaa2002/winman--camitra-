@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import UploadBox from "../components/UploadBox";
-import { dmy } from "../format";
+import { dmy, errorText } from "../format";
 import type { PortalRequest, StagedImport } from "../types";
 
 export const PASTE: [string, string][] = [["26AS", "Form 26AS"], ["AIS", "AIS"]];
@@ -61,6 +61,7 @@ export default function Imports() {
   return (
     <div className="stack" style={{ maxWidth: 1100, gap: 14 }}>
       <h1>Imports</h1>
+      {list.error && <div className="alert err" role="alert">{errorText(list.error)}</div>}
       <Arrived requests={waiting.data?.requests} />
       <div className="card stack">
         <UploadBox multiple label="Choose files" clientId={clientId ? Number(clientId) : undefined} ay="2026-27" password={password} paste={PASTE}

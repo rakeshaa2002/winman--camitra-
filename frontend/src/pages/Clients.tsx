@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import ClientForm from "../components/ClientForm";
-import { AGE_BAND, dmy, RESIDENCE } from "../format";
+import { AGE_BAND, dmy, errorText, RESIDENCE } from "../format";
 
 export default function Clients() {
   const [q, setQ] = useState("");
@@ -18,6 +18,7 @@ export default function Clients() {
         <input className="input" placeholder="Search name or PAN" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} />
         <button className="btn primary" onClick={() => setAdding(true)}>Add client</button>
       </div>
+      {clients.error && <div className="alert err" role="alert">{errorText(clients.error)}</div>}
       <table className="list">
         <thead><tr><th>Name</th><th>PAN</th><th>Status</th><th>Born / formed</th><th>Age band (AY 2026-27)</th><th>Residence</th></tr></thead>
         <tbody>

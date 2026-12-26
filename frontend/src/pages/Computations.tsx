@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { errorText } from "../format";
 
 const STATUS_BADGE: Record<string, string> = { draft: "", review: "warn", approved: "ok", filed: "indigo" };
 
@@ -14,6 +15,7 @@ export default function Computations() {
         <Link className="btn primary" to="/clients">New: pick a client</Link>
         <Link className="btn" to="/imports">Import documents</Link>
       </div>
+      {comps.error && <div className="alert err" role="alert">{errorText(comps.error)}</div>}
       <table className="list">
         <thead><tr><th>Client</th><th>PAN</th><th>Assessee</th><th>AY</th><th>Return u/s</th><th>Filing regime</th><th>Status</th><th>Prepared by</th><th>Approved by</th></tr></thead>
         <tbody>
