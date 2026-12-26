@@ -64,7 +64,7 @@ ca-mitra/
                             gstr4a.py, workbook.py (Excel out and back), routing.py (which table a line goes to), board.py (what the lines come to),
                             targets.py (what is there already), formulas.py, base.py (commit and report), service.py (what the screen does), fetching.py,
                             typed.py (purchases typed into sheets)
-    tests/                  pytest suite (681 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py)
+    tests/                  pytest suite (682 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py)
   frontend/
     src/api.ts, types.ts    typed API client
     src/pages/              Login, Clients, ClientPage, Computations, Sheet, ItrInfo, Imports, ImportReview, PostFiling,
@@ -108,7 +108,7 @@ Demo clients: Meera Rao (the specimen Form 16 in `backend/apps/imports/tests_fix
 Checks:
 
 ```powershell
-cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 681 tests
+cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 682 tests
 cd frontend; npm run typecheck; npm run build
 ..\venv\Scripts\python.exe manage.py print_taxrules              # every rate and limit, for a CA to tick
 ```

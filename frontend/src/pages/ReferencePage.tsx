@@ -49,6 +49,8 @@ export default function ReferencePage() {
         <label className="field grow"><span>Show only</span><input className="input" name="filter" type="search" value={name} onChange={(e) => setName(e.target.value)} placeholder="allowances, 10(13A), capital gains" /></label>
       </div>
       {ref.error && <div className="alert err">{errorText(ref.error)}</div>}
+      {ref.data?.closed.note && <div className="alert info" role="note">{ref.data.closed.note}
+        {ref.data.closed.heads.map((h) => <div key={h.head} className="small"><b>{h.name}</b>: {h.why}</div>)}</div>}
       {lists.map((l) => (
         <details key={`${l.key}${words.length > 0}`} className="card ref-list" open={words.length > 0 || undefined}>
           <summary><b>{l.title}</b> <span className="muted">({l.items.length})</span>{l.path.length > 0 && <div className="muted small">{wayTo(l.path)}</div>}</summary>

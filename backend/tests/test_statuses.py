@@ -415,3 +415,17 @@ def test_next_year_starts_with_what_the_new_status_has(make_comp, next_year, cli
     assert "employer" in kinds() and "regime" in kinds()
     change_status(client_meera, "LLP")
     assert not kinds() & {"employer", "regime", "option"}
+
+
+def test_where_to_enter_names_the_heads_a_status_cannot_use(api):
+    """The user's Excel (CA_Mitra_Winman status.xlsx): frozen heads are left out of the lists, and the page says which and why."""
+    excel = {"INDIVIDUAL": set(), "AJP": {"salary"}, "DOMESTIC_CO": {"salary", "self_occupied"}, "FOREIGN_CO": {"salary", "self_occupied"}, "TRUST": {"salary", "profession"},
+             "LOCAL_AUTHORITY": {"salary", "profession", "other_sources"}, **{s: {"salary"} for s in ("FIRM", "LLP", "HUF", "AOP", "BOI", "PDT", "AOP_MMR", "BOI_MMR", "PDT_MMR", "COOP")}}
+    assert set(excel) == set(statuses.ALL_STATUSES)
+    nodes = {n.key: n for n in SheetNode.objects.filter(ay=AY)}
+    for status, frozen in excel.items():
+        data = api.get(f"/api/reference?status={status}").data
+        assert {h["head"] for h in data["closed"]["heads"]} == frozen, status
+        assert bool(data["closed"]["note"]) == bool(frozen) and all(heads.NAMES[h] in data["closed"]["note"] for h in frozen), status
+        offered = [i["label"] for x in data["lists"] for i in x["items"] if not i["why_not"] and (n := nodes.get(i["key"])) is not None and n.heads and set(n.heads) <= frozen]
+        assert not offered, (status, offered)

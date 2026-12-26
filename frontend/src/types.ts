@@ -192,6 +192,8 @@ export interface WhereResult { q: string; ay: string; status: string; status_lab
 export interface Reference {
   ay: string; status: string; statuses: Choice[]; regimes: Choice[];
   lists: { key: string; title: string; path: string[]; items: { key: string; label: string; section: string; only: string; why_not: string; has_form: boolean; document: string }[] }[];
+  /** heads the status cannot use: their drop-downs are not in `lists` */
+  closed: { heads: { head: string; name: string; why: string }[]; note: string };
 }
 
 /** Rows left out, one note per reason: the regime (a choice), the status (never applies), or a fact of this client. */

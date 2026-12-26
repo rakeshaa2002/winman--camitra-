@@ -474,4 +474,13 @@ def reference(ay: str = "", status: str = "") -> dict:
     for slot in SLOTS:  # lists of forms that no row opens yet, for any status
         if slot in index.by_key and slot not in opened and not any(x["key"] == slot for x in lists):
             add(slot, index.labels.plain(index.by_key[slot]), ["Prepared for a later version"], index.children[index.by_key[slot].id])
-    return {"ay": index.ay, "status": index.status, "statuses": [{"code": c, "label": label} for c, label in statuses.CHOICES], "regimes": [{"code": r, "label": dict(REGIMES)[r]} for r in index.rules.regimes()], "lists": lists}
+    return {"ay": index.ay, "status": index.status, "statuses": [{"code": c, "label": label} for c, label in statuses.CHOICES], "regimes": [{"code": r, "label": dict(REGIMES)[r]} for r in index.rules.regimes()], "lists": lists,
+            "closed": frozen(index.ay, index.status)}
+
+
+def frozen(ay: str, status: str) -> dict:
+    """The heads this status cannot use (table status_head), so that the page can say why their drop-downs are missing."""
+    shut = heads.closed(ay, status)
+    names = [name for code, name in heads.HEADS if code in shut]
+    return {"heads": [{"head": code, "name": name, "why": shut[code]} for code, name in heads.HEADS if code in shut],
+            "note": f"Not available for {statuses.WITH_ARTICLE[status]}: {', '.join(names)}. Their drop-downs are left out below." if names else ""}
