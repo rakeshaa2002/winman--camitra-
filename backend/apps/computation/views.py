@@ -21,15 +21,23 @@ OF_A_RETURN = ("computation.ComputationRow", "computation.ScheduleData", "docume
                "filing.FilingStatus", "filing.Intimation", "filing.PostFiling", "filing.Alert", "sheet.ItemRow", "sheet.ItemSheet", "sheet.DocumentAnswer")  # what the change log of a return is made of
 
 
-def get_computation(request, pk) -> Computation:
-    return get_object_or_404(Computation.objects.select_related("client", "prepared_by", "approved_by", "superseded_by"), pk=pk,
+def get_computation(request, pk, employee: str = "") -> Computation:
+    """employee: the right in TDS work that lets a person do this with the salary of an employee. Without one the address is for
+    returns only: an employee's salary goes into a TDS return and is never reviewed or filed by itself."""
+    comp = get_object_or_404(Computation.objects.select_related("client", "prepared_by", "approved_by", "superseded_by"), pk=pk,
                              firm=require_firm(request))
+    if comp.client.employee_of_id:
+        from apps.tds import rights
+        if not employee:
+            raise BusinessRuleError("This is the salary of an employee in a TDS return. Open it there.", code="employee", status_code=404)
+        rights.need(request, employee)
+    return comp
 
 
 class ComputationList(APIView):
     def get(self, request):
         firm = require_firm(request)
-        qs = Computation.objects.filter(firm=firm).select_related("client", "prepared_by", "approved_by", "superseded_by")
+        qs = Computation.objects.filter(firm=firm, client__employee_of=None).select_related("client", "prepared_by", "approved_by", "superseded_by")
         if request.query_params.get("client"):
             qs = qs.filter(client_id=request.query_params["client"])
         return Response([computation_header(c) for c in qs[:MOST]])
@@ -44,7 +52,7 @@ class ComputationList(APIView):
 
 class ComputationDetail(APIView):
     def get(self, request, pk):
-        return Response(services.recalculate(get_computation(request, pk)))
+        return Response(services.recalculate(get_computation(request, pk, "VIEW")))
 
     def patch(self, request, pk):
         comp = get_computation(request, pk)
@@ -63,7 +71,7 @@ class ComputationDetail(APIView):
 
 @api_view(["POST"])
 def set_values(request, pk):
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "PREPARE")
     changes = request.data.get("changes")
     if not isinstance(changes, list) or not changes:
         raise BusinessRuleError("Send changes: [{row_id or node_key, value}].")
@@ -73,7 +81,7 @@ def set_values(request, pk):
 
 @api_view(["POST"])
 def insert_row(request, pk):
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "PREPARE")
     row = services.insert_row(comp, request.data.get("node_key", ""), request.data.get("block_row_id"),
                               request.data.get("description", ""))
     return Response({**services.recalculate(comp), "inserted_row_id": row.id})
@@ -81,14 +89,14 @@ def insert_row(request, pk):
 
 @api_view(["POST"])
 def add_block(request, pk):
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "PREPARE")
     row = services.add_block(comp, request.data.get("node_key", ""))
     return Response({**services.recalculate(comp), "inserted_row_id": row.id})
 
 
 @api_view(["DELETE"])
 def delete_row(request, pk, row_id):
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "PREPARE")
     services.delete_row(comp, row_id)
     return Response(services.recalculate(comp))
 
@@ -96,7 +104,7 @@ def delete_row(request, pk, row_id):
 @api_view(["POST"])
 def fix(request, pk):
     """A button beside an error: {"fix": name, "args": {...}} as the check made it."""
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "PREPARE")
     fixes.apply(comp, request.data.get("fix", ""), request.data.get("args") or {})
     return Response(services.recalculate(comp))
 
@@ -105,7 +113,7 @@ def fix(request, pk):
 def add_salary_name(request, pk):
     """"Add to list" in the salary form: the name is offered in every return of the firm from now on."""
     from apps.salary import names
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "PREPARE")
     services._assert_editable(comp)
     own = names.add(comp.firm, request.data.get("name"), request.data.get("group"))
     return Response({"slot": names.SLOT[own.group], "option": names.option(own)}, status=201)
@@ -113,7 +121,7 @@ def add_salary_name(request, pk):
 
 @api_view(["POST"])
 def review_row(request, pk, row_id):
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "PREPARE")
     row = get_object_or_404(ComputationRow, pk=row_id, computation=comp)
     row.reviewed = bool(request.data.get("reviewed", True))
     row.save()
@@ -122,12 +130,12 @@ def review_row(request, pk, row_id):
 
 @api_view(["GET"])
 def statement(request, pk, node_key):
-    return Response(services.statement(get_computation(request, pk), node_key))
+    return Response(services.statement(get_computation(request, pk, "VIEW"), node_key))
 
 
 @api_view(["GET"])
 def schedule_get(request, pk):
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "VIEW")
     q = request.query_params
     row = services.get_schedule_row(comp, q.get("row_id"), q.get("node_key"), q.get("block_row_id"))
     return Response(services.schedule_payload(comp, row))
@@ -135,7 +143,7 @@ def schedule_get(request, pk):
 
 @api_view(["PUT"])
 def schedule_put(request, pk, row_id):
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "PREPARE")
     row = services.get_schedule_row(comp, row_id=row_id)
     services.save_schedule(comp, row, request.data.get("data") or {}, request.data.get("source") or "MANUAL", checked=bool(request.data.get("checked")))
     payload = services.recalculate(comp)
@@ -145,7 +153,7 @@ def schedule_put(request, pk, row_id):
 
 @api_view(["POST"])
 def schedule_preview(request, pk, row_id):
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "VIEW")
     row = services.get_schedule_row(comp, row_id=row_id)
     return Response({"outputs": services.preview_schedule(comp, row, request.data.get("data") or {})})
 
@@ -169,7 +177,7 @@ def next_return(request, pk):
 
 @api_view(["GET"])
 def audit(request, pk):
-    comp = get_computation(request, pk)
+    comp = get_computation(request, pk, "VIEW")
     where = Q(model="computation.Computation", record_id=str(comp.id))
     for name, ids in ids_of(OF_A_RETURN, computation=comp).items():
         if ids:

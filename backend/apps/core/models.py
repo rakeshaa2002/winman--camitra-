@@ -180,6 +180,14 @@ class FirmScopedModel(BaseModel):
         abstract = True
 
 
+class ClientManager(models.Manager):
+    """The clients of a firm. An employee whose salary stands in a TDS return is a record of the same kind, but no client: nothing
+    that lists or finds clients finds them. Client.everyone has both."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(employee_of=None)
+
+
 class Client(FirmScopedModel):
     RESIDENTIAL = [
         ("resident", "Resident (ROR)"),
@@ -197,9 +205,14 @@ class Client(FirmScopedModel):
     mobile = models.CharField(max_length=15, blank=True, default="")
     bank_ifsc = models.CharField(max_length=11, blank=True, default="")
     bank_account = models.CharField(max_length=20, blank=True, default="")
+    employee_of = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="employees",
+                                    help_text="An employee of this client, for the salary in its TDS returns (tds/salary.py). Their PAN is not kept here")
+
+    objects = ClientManager()
+    everyone = models.Manager()
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["firm", "pan"], name="client_pan_unique_per_firm")]
+        constraints = [models.UniqueConstraint(fields=["firm", "pan"], condition=models.Q(employee_of=None), name="client_pan_unique_per_firm")]
         ordering = ["name"]
 
     def __str__(self):

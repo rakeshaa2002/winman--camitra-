@@ -5,9 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { dmy, errorText } from "../format";
 import { gst, plainWhy } from "../gstApi";
 import type { Go } from "../gstApi";
+import { useEscape } from "./useEscape";
 
 /** A panel at the side. Esc, F12 and a click beside it close it. */
 export function SidePanel({ title, note, wide, onClose, foot, children }: { title: string; note?: string; wide?: boolean; onClose: () => void; foot?: React.ReactNode; children: React.ReactNode }) {
+  useEscape(onClose);
   return (
     <div className="overlay" onMouseDown={onClose}>
       <div className={`drawer${wide ? " full-drawer" : ""}`} role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape" || e.key === "F12") { e.preventDefault(); if (!e.repeat) onClose(); } }}>

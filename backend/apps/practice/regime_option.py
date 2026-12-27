@@ -47,9 +47,10 @@ def form_needed(rules, regime: str, business: bool) -> str:
 
 def closed(engine, regime: str) -> str:
     """Why the regime can no longer be chosen on this return; blank while it can. A correction of a return that was in time
-    keeps the choice made there; one whose original has no date yet is asked for it (FRM004)."""
+    keeps the choice made there; one whose original has no date yet is asked for it (FRM004). What an employer keeps of an employee
+    for the TDS return is no return: there the choice told to the employer counts, on any day."""
     c, rules = engine.c, engine.rules
-    if not rules.has_param(regime, "regime_in_time_only") or not rules.param(regime, "regime_in_time_only") or engine.totals.get("business"):
+    if c.client.employee_of_id or not rules.has_param(regime, "regime_in_time_only") or not rules.param(regime, "regime_in_time_only") or engine.totals.get("business"):
         return ""
     first = engine.filing_date() if c.filing_section in ("139(1)", "139(4)") else c.original_filing_date
     if first is None or first <= engine.due_date():

@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "apps.filing",
     "apps.practice",
     "apps.gst",
+    "apps.tds",
     "apps.sheet",
 ]
 
@@ -130,6 +131,11 @@ CAMITRA_GSP_PUBLIC_KEY = env("CAMITRA_GSP_PUBLIC_KEY", "")
 CAMITRA_GSP_ADAPTER = env("CAMITRA_GSP_ADAPTER", "apps.gst.adapters.gsp.Gsp")
 CAMITRA_GSP_TEST = False  # the tests talk to a stand-in on this computer without https
 CAMITRA_GST_DIRECT_CLIENT = env("CAMITRA_GST_DIRECT_CLIENT", "")
+
+# TDS: a licensed PAN verification service (apps/tds/pan_check.py). Without the first two no PAN is ever sent anywhere
+CAMITRA_PAN_CHECK_URL = env("CAMITRA_PAN_CHECK_URL", "")
+CAMITRA_PAN_CHECK_KEY = env("CAMITRA_PAN_CHECK_KEY", "")
+CAMITRA_PAN_CHECK_NAME = env("CAMITRA_PAN_CHECK_NAME", "")
 
 # Alerts by e-mail: nothing is sent until the sender and the mail server are set
 CAMITRA_ALERT_FROM = env("CAMITRA_ALERT_FROM", "")

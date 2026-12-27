@@ -76,9 +76,12 @@ function isStop(f: Flat, collapsed: Set<string>): boolean {
   return f.hasKids && collapsed.has(f.item.id);
 }
 
-export default function Sheet() {
+/** The salary of an employee in a TDS return is the same sheet, without what belongs to a return that is reviewed and filed by itself. */
+export interface InReturn { id: number; top: React.ReactNode; aside: React.ReactNode; onChanged: () => void }
+
+export default function Sheet({ of }: { of?: InReturn }) {
   useLostKeys("F12");
-  const id = Number(useParams().id);
+  const at = Number(useParams().id), id = of?.id ?? at;
   const qc = useQueryClient();
   const me = useMe();
   const key = useMemo(() => ["sheet", id], [id]);
@@ -119,8 +122,11 @@ export default function Sheet() {
   const stops = useMemo(() => flat.map((f, i) => (isStop(f, collapsed) ? i : -1)).filter((i) => i >= 0), [flat, collapsed]);
   const locked = payload?.computation.locked ?? true;
 
+  const changed = useRef(of?.onChanged);
+  changed.current = of?.onChanged;
   const setPayload = useCallback((p: SheetPayload) => {
     qc.setQueryData(key, p);
+    changed.current?.();
     if (p.inserted_row_id) wantFocusRow.current = p.inserted_row_id;
   }, [qc, key]);
 
@@ -306,7 +312,7 @@ export default function Sheet() {
   // Ctrl+F finds folded rows too, which the browser's own search cannot. With the box open a second Ctrl+F is the browser's
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && !covered) { e.preventDefault(); openTool("search"); }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && !covered && !of) { e.preventDefault(); openTool("search"); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -475,9 +481,9 @@ export default function Sheet() {
   return (
     <div className="sheet-page">
       <div className="sheet-main">
-        <SheetHeader payload={payload} onSheet={setPayload} />
-        <FormLine payload={payload} onTool={openTool} onCarry={comp.superseded_by_id || comp.filing_section === "DISCARDED" ? undefined : carryForward} />
-        {payload.hidden_notes.length > 0 && (
+        {of ? of.top : <SheetHeader payload={payload} onSheet={setPayload} />}
+        {!of && <FormLine payload={payload} onTool={openTool} onCarry={comp.superseded_by_id || comp.filing_section === "DISCARDED" ? undefined : carryForward} />}
+        {!of && payload.hidden_notes.length > 0 && (
           <div className="alert info hidden-notes">
             {payload.hidden_notes.map((n) => <div key={n.reason} className={n.reason} title={n.rows.join("\n")}>{n.text}</div>)}
           </div>
@@ -501,7 +507,7 @@ export default function Sheet() {
                           onDouble={() => activate(f)}
                           onToggle={() => toggle(f.item.id)}
                           onDots={() => openSchedule(f.item)}
-                          action={!locked && f.item.key === "salaries" && !f.item.closed ? { label: "Import Form 16", run: () => setForm16(true) }
+                          action={of ? undefined : !locked && f.item.key === "salaries" && !f.item.closed ? { label: "Import Form 16", run: () => setForm16(true) }
                             : comp.status !== "filed" && f.item.key === "balance_payable" && comp.pay.self_assessment ? { label: "Pay this", run: () => flush().then(() => setPaying("self_assessment")) }
                             : comp.status !== "filed" && f.item.key === "advance_tax" && (comp.pay.advance.length || comp.pay.advance_note) ? { label: "Pay this", run: () => flush().then(() => setPaying("advance")) } : undefined}
                           onDelete={!locked && f.item.deletable ? () => removeRow(f.item) : undefined} />
@@ -513,18 +519,18 @@ export default function Sheet() {
         <RuleLine it={current?.item} />
         <div className="sheet-foot">
           <span className={`saving${saving || pending.size ? " on" : ""}`}>{saving ? "Saving…" : pending.size ? `${pending.size} change(s) queued` : "All changes saved"}</span>
-          <span className="muted small">Prepared by <b>{comp.prepared_by ?? "-"}</b></span>
+          {!of && <><span className="muted small">Prepared by <b>{comp.prepared_by ?? "-"}</b></span>
           <span className="muted small">Approved by <b>{comp.approved_by ?? "-"}</b>{comp.approved_at && ` on ${comp.approved_at.slice(0, 10)}`}</span>
-          <StatusButtons payload={payload} canApprove={!!me.data?.can_approve} onSheet={setPayload} onError={setError} onFile={() => flush().then(() => setFiling("file"))} onAfter={() => setFiling("after")} />
+          <StatusButtons payload={payload} canApprove={!!me.data?.can_approve} onSheet={setPayload} onError={setError} onFile={() => flush().then(() => setFiling("file"))} onAfter={() => setFiling("after")} /></>}
           <details className="keys"><summary>Keyboard shortcuts</summary><div className="help-keys">
             <span><span className="kbd">↑↓</span> move</span><span><span className="kbd">Ctrl+↑↓</span> every row</span><span><span className="kbd">←→</span> fold</span>
             <span><span className="kbd">Enter</span> edit / pick / open</span><span><span className="kbd">Ctrl+Enter</span> or <span className="kbd">F11</span> schedule</span>
-            <span><span className="kbd">Ctrl+Del</span> delete row</span><span><span className="kbd">Alt+R</span> reviewed</span><span><span className="kbd">Ctrl+S</span> save</span><span><span className="kbd">Ctrl+F</span> find</span>
+            <span><span className="kbd">Ctrl+Del</span> delete row</span><span><span className="kbd">Alt+R</span> reviewed</span><span><span className="kbd">Ctrl+S</span> save</span>{!of && <span><span className="kbd">Ctrl+F</span> find</span>}
           </div></details>
         </div>
         </div>
       </div>
-      <IssuesPanel payload={payload} me={me.data} onSheet={setPayload} onGo={locate} onAct={act} onAis={() => { flush(); setAis(true); }} />
+      {of ? <div className="side">{of.aside}</div> : <IssuesPanel payload={payload} me={me.data} onSheet={setPayload} onGo={locate} onAct={act} onAis={() => { flush(); setAis(true); }} />}
       {ais && <AisDrawer payload={payload} onSheet={setPayload} onLocate={(k) => locate({ node_key: k })}
                          onClose={() => { setAis(false); if (asked.has("ais")) setAsked({}, { replace: true }); scrollRef.current?.focus({ preventScroll: true }); }} />}
       {form16 && (

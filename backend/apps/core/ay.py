@@ -25,6 +25,12 @@ def ay_start(ay: str) -> dt.date:
     return dt.date(parse_ay(ay), 4, 1)
 
 
+def ay_of(fy: str) -> str:
+    """The assessment year of a financial or tax year: "2025-26" -> "2026-27"."""
+    y = parse_ay(fy) + 1
+    return f"{y}-{str(y + 1)[-2:]}"
+
+
 def fy_label(ay: str) -> str:
     y = parse_ay(ay)
     return f"{y - 1}-{str(y)[-2:]}"

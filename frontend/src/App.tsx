@@ -25,6 +25,11 @@ import GstHome from "./pages/GstHome";
 import GstIms from "./pages/GstIms";
 import GstReconcile from "./pages/GstReconcile";
 import GstScreen from "./pages/GstScreen";
+import Tds from "./pages/Tds";
+import TdsRates from "./pages/TdsRates";
+import TdsEmployee from "./pages/TdsEmployee";
+import TdsReturn from "./pages/TdsReturn";
+import TdsTan from "./pages/TdsTan";
 import type { User } from "./types";
 
 export function useMe() {
@@ -65,6 +70,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <NavLink to="/computations">Computations</NavLink>
           <NavLink to="/clients">Clients</NavLink>
           <NavLink to="/gst">GST</NavLink>
+          <NavLink to="/tds">TDS</NavLink>
           <NavLink to="/pipeline">Pipeline</NavLink>
           <NavLink to="/imports">Imports<Waited /></NavLink>
           <NavLink to="/post-filing">After filing<Alerts /></NavLink>
@@ -102,6 +108,11 @@ export default function App() {
       <Route path="/clients" element={<Private><Clients /></Private>} />
       <Route path="/clients/:id" element={<Private><ClientPage /></Private>} />
       <Route path="/gst" element={<Private><Gst /></Private>} />
+      <Route path="/tds" element={<Private><Tds /></Private>} />
+      <Route path="/tds/rates" element={<Private><TdsRates /></Private>} />
+      <Route path="/tds/returns/:id" element={<Private><TdsReturn /></Private>} />
+      <Route path="/tds/returns/:id/salary/:who" element={<Private><TdsEmployee /></Private>} />
+      <Route path="/tds/:id" element={<Private><TdsTan /></Private>} />
       <Route path="/gst/annual" element={<Private><GstAnnualPipeline /></Private>} />
       <Route path="/gst/tasks" element={<Private><GstTasks /></Private>} />
       <Route path="/gst/masters/:clientId" element={<Private><GstMasters /></Private>} />

@@ -234,18 +234,28 @@ def create_next_return(comp: Computation, section: str, user=None) -> Computatio
     return new
 
 
-def _copy_figures(source: Computation, target: Computation):
-    copies: dict[int, ComputationRow] = {}
-    rows = list(source.rows.order_by("id"))
+def copy_rows(rows: list[ComputationRow], target: Computation, into: dict[int, ComputationRow] | None = None, documents: bool = True) -> dict[int, ComputationRow]:
+    """Copies of these rows, with the form behind each, in another computation. into: {id of a block: the block there that takes
+    its rows}. documents: whether the copies point at the documents the figures came from. Returns {id of a row: its copy}."""
+    copies, given = dict(into or {}), set(into or {})
+    rows = [r for r in rows if r.id not in given]
+    everyone = [r.id for r in rows]
     while rows:  # a block before the rows inside it
         ready = [r for r in rows if r.parent_row_id is None or r.parent_row_id in copies]
+        if not ready:
+            raise BusinessRuleError("A row to copy stands in a block that is not copied.")
         for r in ready:
             copies[r.id] = ComputationRow.objects.create(
                 computation=target, sheet_node_id=r.sheet_node_id, parent_row=copies.get(r.parent_row_id), instance_no=r.instance_no,
-                position=r.position, value=r.value, source=r.source, document_id=r.document_id, description=r.description, meta=r.meta)
+                position=r.position, value=r.value, source=r.source, document_id=r.document_id if documents else None, description=r.description, meta=r.meta)
         rows = [r for r in rows if r.id not in copies]
-    for s in source.schedules.all():
+    for s in ScheduleData.objects.filter(row__in=everyone):
         ScheduleData.objects.create(computation=target, row=copies[s.row_id], schedule_code=s.schedule_code, data=s.data, outputs=s.outputs)
+    return copies
+
+
+def _copy_figures(source: Computation, target: Computation):
+    copies = copy_rows(list(source.rows.order_by("id")), target)
     for f in source.imported_figures.all():
         ImportedFigure.objects.create(computation=target, sheet_node_id=f.sheet_node_id, row=copies[f.row_id], value=f.value, source=f.source)
 
@@ -774,6 +784,11 @@ def worked_out(comp: Computation, run_validation: bool = True) -> tuple[dict, En
         rules = rules_for(comp.ay, comp.assessee_status)
         engine = Engine(comp, rules=rules, sheet=sheet_def(comp.ay, comp.assessee_status))
         result = engine.run()
+        if comp.client.employee_of_id:  # the salary of an employee in a TDS return: the same figures, but no return to check or to follow
+            from apps.tds import salary
+            salary.remember(comp, engine, result)
+            payload = build_payload(comp, engine, result, [])
+            return {**payload, "tree": [n for n in payload["tree"] if n["key"] in salary.ON_SHEET]}, engine
         _section_by_day(comp, engine)
         issues = run_validations(comp, engine, result) if run_validation else []
         pipeline.sync(comp, comp._form.form if run_validation else "")

@@ -19,25 +19,30 @@ function Table({ t }: { t: PaperTable }) {
 }
 
 /** The browser offers the page's title as the name of the PDF. */
-function print(p: Paper) {
+function print(p: Paper, who: string) {
   const title = document.title;
-  document.title = `${p.registration.gstin} - ${p.title}`;
+  document.title = `${who} - ${p.title}`;
   window.addEventListener("afterprint", () => { document.title = title; }, { once: true });
   window.print();
 }
 
 export default function GstPaper({ reg, kind, on, type, onClose }: { reg: number; kind: string; on: string; type: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ["gst-paper", reg, kind, on, type], queryFn: () => gst.paper(reg, kind, on, type), staleTime: 0, gcTime: 0 });
+  return <PaperPanel q={q} who={q.data?.registration.gstin ?? ""} onFile={(as) => gst.paperFile(reg, kind, on, type, as)} onClose={onClose} />;
+}
+
+/** Any list the server makes for paper. who: what the PDF is called after. extra: more buttons. */
+export function PaperPanel({ q, who, extra, onFile, onClose }: { q: { data?: Paper; error: unknown }; who: string; extra?: React.ReactNode; onFile: (as: "xlsx" | "docx") => Promise<unknown>; onClose: () => void }) {
   const [error, setError] = useState("");
   const d = q.data, cut = d?.tables.some((t) => t.more > 0);
-  const save = (as: "xlsx" | "docx") => { setError(""); gst.paperFile(reg, kind, on, type, as).catch((e) => setError(errorText(e))); };
+  const save = (as: "xlsx" | "docx") => { setError(""); onFile(as).catch((e) => setError(errorText(e))); };
   return (
     <SidePanel title={d?.title ?? "Loading…"} wide onClose={onClose} foot={<><span className="grow" /><button className="btn" onClick={onClose}>Close</button></>}>
-      {q.error && <div className="alert err">{errorText(q.error)}</div>}
+      {!!q.error && <div className="alert err">{errorText(q.error)}</div>}
       {d && <>
         <div className="row paper-head"><div className="grow">{d.sub.map((s) => <div key={s} className="muted small">{s}</div>)}</div>{d.flag && <span className="badge warn">{d.flag}</span>}
-          <button className="btn primary" disabled={cut} title={cut ? "There are too many lines for the screen. Take Excel or Word: every line is in them." : "Choose 'Save as PDF' as the printer for a PDF"} onClick={() => print(d)}>Print / PDF</button>
-          <button className="btn" onClick={() => save("xlsx")}>Excel</button><button className="btn" onClick={() => save("docx")}>Word</button></div>
+          <button className="btn primary" disabled={cut} title={cut ? "There are too many lines for the screen. Take Excel or Word: every line is in them." : "Choose 'Save as PDF' as the printer for a PDF"} onClick={() => print(d, who)}>Print / PDF</button>
+          <button className="btn" onClick={() => save("xlsx")}>Excel</button><button className="btn" onClick={() => save("docx")}>Word</button>{extra}</div>
         {error && <div className="alert err" role="alert">{error}</div>}
         {d.tables.map((t) => <section key={t.title} data-table={t.title}><h3 className="grid-title">{t.title}</h3><div className="grid-scroll"><Table t={t} /></div>
           {t.more > 0 && <div className="muted small">{t.more} more lines are in the Excel and Word files.</div>}{t.note && <div className="muted small">{t.note}</div>}</section>)}

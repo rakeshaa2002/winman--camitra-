@@ -5,8 +5,9 @@ manage.py seed: everything a fresh database needs, safe to run again.
   2. the computation sheet schema (seed_sheet)
   3. the return forms and the questions of the ITR Info screen (seed_itr)
   4. the GST tables (seed_gst)
-  5. validation rules
-  6. with --demo: a demo firm, a preparer and a reviewer (password from DEMO_PASSWORD, default shown below), two demo
+  5. the TDS and TCS tables (seed_tds)
+  6. validation rules
+  7. with --demo: a demo firm, a preparer and a reviewer (password from DEMO_PASSWORD, default shown below), two demo
      clients. Demo data only: never run --demo against a production database.
 """
 import datetime as dt
@@ -29,6 +30,7 @@ class Command(BaseCommand):
         call_command("seed_sheet")
         call_command("seed_itr")
         call_command("seed_gst")
+        call_command("seed_tds")
         from apps.documents.validation import ensure_rules
         ensure_rules()
         self.stdout.write("Validation rules ready.")

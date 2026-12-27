@@ -9,3 +9,6 @@ frontend/node_modules/
 frontend/dist/
 backend/static_files/
 docs/
+
+# the reports hold pictures of another product: not for a public repository
+reference/tds-pack/*.pdf

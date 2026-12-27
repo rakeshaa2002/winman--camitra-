@@ -1,0 +1,713 @@
+CA MITRA - BUILD THE COMPLETE TDS / TCS MODULE
+(Tax Year 2026-27 under the Income-tax Act, 2025, and FY 2025-26 and earlier under
+the Income-tax Act, 1961)
+Version 1 - 27 December 2026
+
+======================================================================
+0. HOW TO WORK. READ THIS FIRST.
+======================================================================
+You are working in the existing CA Mitra repository: React + Django + PostgreSQL.
+It already has income tax (with the salary head) and GST. Add TDS / TCS to the same
+application. This one file is the full job. Finish ALL stages, 0T to 11T.
+
+0.1  Save this file as /reference/tds-pack/PROMPT.txt. The 18 video reports
+     (CA_Mitra_TDS1_Report.pdf to TDS18) are in the same folder. Open a report when
+     you build its screen. The table in section 13 says which report belongs where.
+0.2  Create /reference/tds-pack/PROGRESS.md. After every stage write: what was built,
+     files changed, tests run and results, open questions. If the session restarts,
+     read PROMPT.txt and PROGRESS.md first and continue from there.
+0.3  Do the stages in order. After each stage run ALL tests, including the old income
+     tax and GST tests. If they pass, write PROGRESS.md, commit, and go to the next
+     stage without asking me. A stage is not done while a screen has dead buttons,
+     placeholder text or sample data in place of working code.
+0.4  STOP and ask me only when: an existing test breaks and you cannot fix it; a
+     migration would delete or change existing client data; or a rule marked CA
+     blocks the work. For other doubts, choose the safer option, write it in
+     PROGRESS.md and continue.
+0.5  Read the existing code before writing. Reuse the client record, sheet engine,
+     salary engine, import staging, credential vault, change log, maker-checker
+     review, settings scopes, compliance calendar and permissions. Do not build a
+     second copy of anything.
+0.6  Tax, interest, fees and balances are computed on the SERVER only.
+0.7  No rate, limit, date, section or form number is written in code. All are rows
+     with valid_from and valid_to.
+0.8  Never change an expected answer to make a test pass.
+0.9  Marks: [S] seen in the Winman videos. [L] from current tax rules, not in the
+     videos. CA = a Chartered Accountant must approve; build it, show "CA to
+     confirm" to the firm admin, and keep the value editable as data.
+0.10 Copy the working method, not Winman's name, icons, colours or text. Use CA
+     Mitra's own design. On the web use normal tables: one ROW per deductee, not one
+     column as in Winman.
+0.11 Do not remove or restyle anything that already works.
+
+SAFETY RULES
+- Passwords for government portals: encrypted, never shown again, never exported,
+  every use logged with user, client, purpose and time.
+- PAN, TAN and Aadhaar are masked in lists, as elsewhere in the product. Reveal is
+  logged. Never write them to log files.
+- Do not solve or bypass a captcha or OTP. A person types them on the portal.
+- Never submit a return, sign, or make a payment by itself. A named user must press
+  the final button.
+- CA Mitra never handles a bank login or moves money.
+- Never print a Form 16A / 131 / 130 Part A that looks as if TRACES issued it.
+- Test data uses made-up PANs and TANs only. Never send them to a government site.
+
+======================================================================
+1. THE TWO LAWS. BOTH MUST WORK.
+======================================================================
+The EARLIER of the payment date and the credit date decides the law. The date of
+deposit or filing does not. [L]
+
+  Up to 31-Mar-2026 (1961 Act)       From 1-Apr-2026 (2025 Act)
+  24Q   salary                       138
+  26Q   residents, other             140
+  27Q   non-residents                144
+  27EQ  TCS                          143
+  26QB, 26QC, 26QD, 26QE             141 (one form, schedules A to E)
+  Form 16                            130
+  Form 16A                           131
+  Form 16B, 16C, 16D, 16E            132
+  Form 27D                           133
+  Form 26AS                          168
+  Form 15G / 15H                     121
+  Form 13 (lower deduction)          128
+  Section 192                        392
+  Sections 193 to 196D               393  (table and serial number)
+  Section 206C                       394
+  Section 197                        395
+  Section 206AA (no PAN)             397(2)
+  Section 201(1A) interest           398(3)
+  Section 234E late fee              427
+  Financial Year                     Tax Year (label on the forms)
+  Section code such as 94C           4-digit payment code such as 1023
+  Challan ITNS 281                   ITNS 281N (choose "Income Tax Act 2025" on the portal)
+
+The person picks the YEAR. The product then shows the right form number, section
+list, payment codes, labels and file layout. An old return and its correction stay on
+the old forms for ever.
+
+======================================================================
+2. STAGE 0T - READ THE CODE, THEN THE DATABASE
+======================================================================
+2.1  Print a table: item needed here / exists / partly / missing, with file paths.
+     Save it in PROGRESS.md. Then continue.
+
+2.2  If GST Stage 0G is in the code, extend its portal_request, credential and
+     period structures. If it is not, build those pieces here in a shared app so GST
+     can use them later.
+
+2.3  Models (rename to fit the repo's style):
+  tan_registration   client, TAN, branch_or_division, deductor_type, valid_from,
+                     valid_to. A client may have several TANs. The unit of filing is
+                     the TAN, not the client.
+  deductor_profile   per TAN and year: deductor details and responsible person
+                     (fields in 4.1)
+  tds_return         TAN, form, year, quarter, kind (REGULAR / CORRECTION / NIL),
+                     previous_return, status, token_no (PRN / RRR), ack_no,
+                     filed_on, fvu_version, layout_version, locked
+  deductee           client, name, PAN, PAN state, type, contact, country, TIN.
+                     Unique by client + PAN when the PAN is present
+  employee_tds       link to the existing employee / salary record if there is one
+  tds_challan        TAN, year, date, section or payment code, tax, interest, fee,
+                     other, total, serial_no, BSR code, minor head, major head,
+                     book_entry, interest_allocated, others_allocated,
+                     verification state and date, source
+  tds_challan_code   challan, payment code, tax (new law: 1 to 20 rows per challan)
+  tds_deduction      return, challan, deductee, amount, date paid or credited, date
+                     deducted, rate, tax, surcharge, cess, total, section or code,
+                     reason code, certificate no., 144 extra fields (4.4)
+  tds_rule           law, section, table_ref, payment_code, nature, payee type,
+                     payer condition, rate, threshold, threshold_type, no_pan_rate,
+                     forms allowed, valid_from, valid_to, source, ca_confirmed
+  tds_due_date       what, form, period, date, valid range, source, ca_confirmed
+  lower_certificate  deductee, TAN, certificate no., section, rate, limit amount,
+                     amount used, valid_from, valid_to
+  declaration        Form 15G / 15H / 121: deductee, year, UIN, amount, date
+  tds_file           every file made or uploaded, with hash, version, who and when
+  tds_status_event   history of statuses, never only the latest
+  tds_default        rows read from a Justification Report
+  tds_certificate    deductee, form, quarter, state, file, sent_to, sent_on
+
+2.4  RULES IN THE DATABASE
+  a. Every deduction belongs to exactly one challan, or to "no challan yet".
+  b. CHALLAN BALANCE = tax deposited less deductions, across ALL forms and ALL
+     quarters of that TAN. One challan can serve 26Q and 24Q together. [S, TDS_17]
+  c. Interest and Others are allocated to a quarter. Total allocated may not exceed
+     what was paid. (The 2026-27 file layout needs both columns. [L])
+  d. Total challan = tax + interest + fee + other. Always calculated.
+  e. A filed return is locked. Change it only by making a correction return.
+  f. One client record with all years. No file per year.
+
+2.5  CHECKS
+  - Old income tax and GST tests all pass.
+  - A payment dated 31-Mar-2026 opens under 26Q with section 194C. The same payment
+    dated 1-Apr-2026 opens under 140 with payment code 1023 or 1024.
+
+======================================================================
+3. STAGE 1T - RATES, LIMITS AND DUE DATES (DATA)
+======================================================================
+Load the tables below. Put the source in each row and ca_confirmed = false. The firm
+admin gets a screen to see, edit and confirm them.
+
+3.1  THRESHOLD TYPES - the engine must support all of these
+  FULL_ON_CROSS   once the year's total crosses the limit, tax applies to the whole
+                  total, including earlier payments not yet taxed
+  SINGLE_OR_TOTAL a single payment over the first limit, OR the year total over the
+                  second limit
+  EXCESS_ONLY     tax only on the part above the limit
+  PER_MONTH       limit for a month or part of a month
+  PER_TXN         limit for each transaction
+  NIL             from the first rupee
+
+3.2  RESIDENTS, SECTION 393(1), FROM 1-APR-2026 [L] [CA]
+  Code | Table | Nature | Limit and type | Rate | Old section
+  1005 | 1(i)   | Insurance commission           | 20,000 FULL_ON_CROSS | 2%; company 10% | 194D
+  1006 | 1(ii)  | Commission or brokerage        | 20,000 FULL_ON_CROSS | 2%   | 194H
+  1008 | 2(ii)  | Rent, plant / machinery        | 50,000 PER_MONTH     | 2%   | 194I(a)
+  1009 | 2(ii)  | Rent, land / building /
+                  furniture                      | 50,000 PER_MONTH     | 10%  | 194I(b)
+  1011 | 3(i)   | Purchase of immovable property | 50,00,000 or more    | 1%   | 194-IA
+  1013 | 4(i)   | Income from mutual fund units  | 10,000 FULL_ON_CROSS | 10%  | 194K
+  1019 | 5(i)   | Interest on securities         | 10,000 FULL_ON_CROSS | 10%  | 193
+  1020 | 5(ii)  | Bank / co-op / post office
+                  interest, senior citizen       | 1,00,000 FULL_ON_CROSS | 10% | 194A
+  1021 | 5(ii)  | The same, others               | 50,000 FULL_ON_CROSS | 10%  | 194A
+  1022 | 5(iii) | Other interest                 | 10,000 FULL_ON_CROSS | 10%  | 194A
+  1023 | 6(i)   | Contractor, payee individual
+                  or HUF                         | 30,000 / 1,00,000 SINGLE_OR_TOTAL | 1% | 194C
+  1024 | 6(i)   | Contractor, other payee        | 30,000 / 1,00,000 SINGLE_OR_TOTAL | 2% | 194C
+  1026 | 6(iii) | Technical fees, film royalty,
+                  call centre                    | 50,000 FULL_ON_CROSS | 2%   | 194J(a)
+  1027 | 6(iii) | Professional fees, other
+                  royalty, non-compete           | 50,000 FULL_ON_CROSS | 10%  | 194J(b)
+  1028 | 6(iii) | Director's fees, not salary    | NIL                  | 10%  | 194J
+  1029 | 7      | Dividend                       | 10,000 for an individual,
+                                                   otherwise NIL        | 10%  | 194
+  1030 | 8(i)   | Life insurance, income part    | 1,00,000 FULL_ON_CROSS | 2% | 194DA
+  1031 | 8(ii)  | Purchase of goods              | 50,00,000 EXCESS_ONLY,
+                                                   buyer's last-year turnover
+                                                   above 10 crore       | 0.1% | 194Q
+  1033 | 8(iv)  | Business benefit or perquisite | 20,000 FULL_ON_CROSS | 10%  | 194R
+  1035 | 8(v)   | E-commerce sales               | NIL; 5,00,000 relief for
+                                                   individual / HUF with PAN | 0.1% | 194-O
+  1037 | 8(vi)  | Virtual digital asset          | 50,000 or 10,000 by payer | 1% | 194S
+  By Form 141, not by 140: rent by individual / HUF 2(i), 50,000 a month, 2%
+  (194-IB); payment by individual / HUF 6(ii), 50,00,000, 2% (194M).
+  Land acquisition (194LA), joint development (194-IC), business trust, investment
+  fund, securitisation and senior citizen under 8(iii): add the row, leave the
+  payment code empty and mark "code to be loaded".
+
+3.3  ANY PERSON, SECTION 393(3) [L] [CA]
+  1058 | 1 | Lottery, card games, betting        | 10,000 PER_TXN       | 30% | 194B
+  1060 | 2 | Online games                        | NIL, on net winnings | 30% | 194BA
+  1062 | 3 | Horse race                          | 10,000 PER_TXN       | 30% | 194BB
+  1063 | 4 | Lottery ticket commission           | 20,000 FULL_ON_CROSS | 2%  | 194G
+  1064 | 5 | Cash withdrawal, co-op society      | 3,00,00,000 EXCESS_ONLY | 2% | 194N
+  1065 | 5 | Cash withdrawal, others             | 1,00,00,000 EXCESS_ONLY | 2% | 194N
+  1067 | 7 | Firm to partner: remuneration,
+             commission, bonus, interest         | 20,000 FULL_ON_CROSS | 10% | 194T
+
+3.4  TCS, SECTION 394(1) [L] [CA]
+  1068 | Alcoholic liquor                | NIL                    | 2%
+  1069 | Tendu leaves                    | NIL                    | 2%
+  1070 | Timber, forest lease            | NIL                    | 2%
+  1073 | Scrap                           | NIL                    | 2%
+  1074 | Coal, lignite, iron ore         | NIL                    | 2%
+  1075 | Motor vehicle                   | above 10,00,000, on the full price | 1%
+  1076 to 1085 | Notified luxury goods   | above 10,00,000, on the full price | 1%
+  1086 | LRS, education or medical       | 10,00,000 EXCESS_ONLY  | 2%
+  1087 | LRS, other purpose              | 10,00,000 EXCESS_ONLY  | 20%
+  1088, 1089 | Overseas tour package     | NIL                    | 2%
+  LRS paid from an education loan: no TCS.
+
+3.5  NON-RESIDENTS, SECTION 393(2): build the table and screens. Rates depend on the
+  income, treaty, surcharge and cess. Seed no rate from memory. The user enters the
+  rate and the basis (Act or treaty), until a CA loads the table.
+
+3.6  OLD LAW: load FY 2025-26 for the sections above from the government's rate chart.
+  For a year that is not loaded, show "Rates for this year are not loaded", let the
+  user type the rate, and do not guess. Do NOT copy the 2026-27 TCS rates to
+  2025-26: several were 1% then.
+
+3.7  RATE CHOICE, IN THIS ORDER
+  1. Law and year from the date.
+  2. Section, payee type and payer condition.
+  3. Valid lower or nil certificate: its rate, only up to its limit and dates. The
+     part above the limit takes the normal rate.
+  4. Valid 15G / 15H / 121 declaration, where allowed: nil, and the UIN is needed.
+  5. No valid PAN: the higher of the normal rate and 20% (5% for purchase of goods
+     and e-commerce). A certificate or declaration without PAN is not accepted. [CA]
+  6. Section 206AB higher rate: only for payments from 1-Jul-2021 to 31-Mar-2025. It
+     has been removed. Do not show it for later years.
+  Show the reason for the chosen rate beside it, for example "194C, company, 2%".
+  A typed rate needs a reason code.
+
+3.8  DUE DATES [L] [CA]
+  Deposit: 7th of the next month. For March: 30 April. Government deductors have
+  different dates; leave the row for the CA.
+  Statements 138, 140, 144 and 143: Q1 31 July, Q2 31 October, Q3 31 January,
+  Q4 31 May.
+  Form 141: 30 days from the end of the month of deduction.
+  Form 131 and 133: 15 days after the statement's due date. Form 130: 15 June.
+  Form 132: 15 days after the due date of Form 141.
+  Old TCS form 27EQ: 15 July, 15 October, 15 January, 15 May.
+  Put all of these in the existing compliance calendar.
+
+3.9  TESTS
+  a. Contractor, individual, code 1023, 5,85,970 -> 5,860. Company, code 1024,
+     4,85,750 -> 9,715.
+  b. Contractor: 28,000 then 28,000 -> no tax. A third 50,000 makes the total
+     1,06,000 -> tax is due on 1,06,000.
+  c. Contractor: one payment of 35,000 -> tax is due at once.
+  d. Professional fees 30,000 then 25,000 -> tax 0, then 5,500 on the second.
+  e. Professional fees 60,000 with no PAN -> 20%, 12,000.
+  f. Purchase of goods 60,00,000 -> 0.1% of 10,00,000 = 1,000.
+  g. A certificate at 2% with a limit of 1,00,000, professional fees of 1,50,000 ->
+     2,000 + 5,000 = 7,000.
+  h. Scrap 1,00,000 dated 31-Mar-2026 gives 1,000; dated 1-Apr-2026 gives 2,000.
+
+======================================================================
+4. STAGE 2T - THE FOUR MAIN SCREENS (TDS_17 IS THE BASE)
+======================================================================
+Top bar on every screen: client, TAN, year, form, quarter, return status. Tabs:
+Deductor, Deductees, Challans, Deductions, and Salary for 24Q / 138 Quarter 4.
+Keyboard: Tab, Enter, arrow keys, and shortcuts for the tabs. Copy and paste of many
+rows from Excel must work in every table.
+
+4.1  DEDUCTOR [S]
+  TAN*, PAN* (or "PAN not required"), GSTIN, Name*, Name as per department records,
+  Branch / Division, Door no.*, Building, Road, Area, City, State*, Pincode*,
+  Address changed since last return?*, STD code, Telephone*, Mobile with country code
+  (2026-27 layout [L]), Email*, Deductor type*.
+  Responsible person: Name*, Designation*, PAN*, Father's name, Gender, Mobile*, the
+  same address fields, Address changed?*
+  Button "Copy deductor's address". Fill from the client record; ask before
+  overwriting. Copy forward from the last quarter.
+  Deductor types [S]: Artificial Juridical Person, AOP, AOP (Trust), Autonomous body
+  (Central), Autonomous body (State), Body of Individuals, Branch / Division of
+  Company, Central Government, Company, Firm, Individual / HUF, Local Authority
+  (Central), Local Authority (State), State Government, Statutory body (Central),
+  Statutory body (State).
+  For government types also ask for PAO code, DDO code and ministry [L].
+
+4.2  DEDUCTEES [S]
+  26Q / 140, 27Q / 144: Name*, PAN*, Type* (Company / Non Company, filled from the
+  fourth letter of the PAN), PAN check result, Name in the records, PAN status,
+  206AB (old years only).
+  24Q / 138: Employee ID, Name*, Designation, Employed from, Employed to, PAN*,
+  Type (Others, Senior Citizen, Very Senior Citizen, Woman), PAN check result, status.
+  27Q / 144 also: country, TIN, address, email, phone.
+  "PAN not available", "PAN applied for" and "PAN invalid" are choices.
+  Same PAN typed twice: offer to join the two. Never create a silent duplicate.
+
+4.3  CHALLANS [S]
+  Date*, Section (old) or payment code (new), Tax, Surcharge and Cess (old 24Q and
+  27Q only), Interest, Fee, Other, Total (calculated), Serial no.*, BSR code*, Book
+  entry?, Type of payment* (100 Advance Tax, 200 Self Assessment / payable by
+  taxpayer, 400 Regular Assessment), Check result, Interest for this quarter, Others
+  for this quarter. Remember BSR codes already used.
+  Next to each challan: Deposited, Used, Balance. Clicking Balance opens "Where this
+  challan is used": form by quarter table with totals.
+  Codes in one challan [L]: under the old law (ITNS 281) one challan has ONE section.
+  Under the new law (ITNS 281N, minor head 200) one challan can have up to 20 payment
+  codes, each used once. Allow several code rows inside a new-law challan; their total
+  must equal the challan's tax.
+
+4.4  DEDUCTIONS [S]
+  Choose the challan, then the deductee, amount and dates. Tax fills by itself.
+  Name*, PAN, Amount*, Date paid or credited*, Date deducted*, Rate, Tax*,
+  Surcharge, Cess, Total, Section or code*, Reason for lower or no deduction,
+  Certificate no.
+  27Q / 144 also: Nature of remittance*, Grossing up?, Rate from Act or treaty,
+  15CA acknowledgement no., country, TIN.
+  Bottom line: Challan amount, Used, Balance, Number of deductions.
+  Filters: by challan, deductee, section, errors only. "No challan yet" list.
+
+4.5  WARNINGS while typing (Winman misses the first four)
+  - The payment date is outside the quarter. In TDS_17 a 1 October payment sits in
+    Quarter 2 without a warning.
+  - The deduction's section differs from the challan's section.
+  - Nature of remittance and section do not agree (TDS_16: Dividend with 194B).
+  - The challan is over-used, or a large balance is unused.
+  - Deduction date before payment date is allowed only for credit or advance cases.
+  - PAN or TAN format is wrong; BSR is not 7 digits; serial is over 5 digits.
+
+4.6  TESTS
+  a. Challan 58,597 with deductions 5,860 and 9,715 -> used 15,575, balance 43,022.
+  b. Challan 2,66,798 used 14,277 in 24Q Q2 and 16,419 in 26Q Q3 -> used 30,696,
+     balance 2,36,102, shown the same in both returns.
+  c. Paste 500 deduction rows from Excel in one action; totals are right.
+  d. A new-law challan accepts codes 1023 and 1027 together, refuses a 21st code, and
+     refuses code rows that do not add up. An old-law challan has one section only.
+     Using it for a deduction of another section or form, as in test b, gives a
+     WARNING, not an error.
+
+======================================================================
+5. STAGE 3T - SALARY RETURN, 24Q / 138 (TDS_8, TDS_9)
+======================================================================
+5.1  USE THE EXISTING SALARY AND TAX ENGINE. Do not write a second one. In Winman the
+     two programs gave different incomes for the same person (1,54,468 and 41,970).
+     That must be impossible here.
+5.2  Quarters 1 to 3 need only challans and deductions. Quarter 4 needs the yearly
+     salary of every employee.
+5.3  Salary tab, one row per employee: Employee ID, Name, PAN, Designation, Employed
+     from / to, Type, Regime (each employee chooses), Salary 17(1), Perquisites
+     17(2), Profits in lieu 17(3), Exempt allowances, Salary from other employer,
+     Standard deduction, Entertainment allowance, Professional tax, Other income,
+     House property, 80C / 80CCC / 80CCD, 80D, 80E, 80G, other Chapter VI-A, Income
+     tax, Rebate 87A, Relief 89, Net tax, TDS here, TDS by other employers,
+     Superannuation fund, SHORTFALL / EXCESS. Each amount opens the existing detail
+     window.
+5.4  Detail windows needed: Salary 17(1); Other salary (advance salary, commission,
+     commuted pension, employer's NPS, fees, gratuity, leave encashment and so on);
+     Allowances; Perquisites with value and recovered amount; Exempt perquisite
+     (LTC); Profits in lieu; Section 10 exemptions; Other section 10; Other income
+     and house property; Landlords (up to 4: name, PAN) and lenders (name, PAN);
+     80C list; other deductions (80DD, 80DDB, 80EE, 80EEA, 80EEB, 80GG, 80GGA,
+     80QQB, 80RRB, 80U); Superannuation fund.
+     For 2026-27 the section numbers change; labels come from the year's data.
+5.5  Calculated, never typed: standard deduction, income tax, rebate, TDS total.
+5.6  TDS from a superannuation fund is shown but not counted in the shortfall, as in
+     Winman. CA to confirm.
+5.7  "Fill from income tax computation", for an employee who is also a client. Needs
+     recorded consent, because it moves a person's data between two clients. The
+     reverse button fills the income tax return from this Form 16 data.
+5.8  Monthly TDS estimate [L]: yearly tax, less TDS done, divided by the months left.
+5.9  Tax Year 2026-27: check that slabs, rebate and standard deduction for that year
+     are loaded in tax_year_param. If they are not, show "Not loaded" and block the
+     Quarter 4 salary calculation. Do not reuse the earlier year silently.
+5.10 TESTS: use the existing salary test cases. Run each through the income tax
+     screen and through 24Q; total income and tax must be equal to the rupee.
+
+======================================================================
+6. STAGE 4T - CHECKS, INTEREST AND LATE FEE (TDS_4, 7, 10, 18)
+======================================================================
+6.1  INTEREST, for each deduction
+  Late deduction: 1% a month, from the date tax was deductible to the date deducted.
+  Late payment: 1.5% a month, from the date deducted to the date deposited. No
+  interest when deposited on or before the due date.
+  Part of a month counts as a full month. First round the tax DOWN to the nearest
+  100, then round each interest to the nearest rupee. [S] [CA]
+  Show TWO methods side by side:
+    Actual     period from date to date, part month = 1
+    Department calendar months touched
+  Show the difference, and use Department as the safer default.
+  Report columns: deductee, section, amount, dates, tax, months, late payment, late
+  deduction, total, department total, already paid in challans, still to pay.
+
+6.2  LATE FEE [L]: 200 for each day after the statement's due date, never more than
+  the tax in the statement. Must be paid before filing. Warn before filing.
+
+6.3  CHECK BEFORE FILING - three tables (TDS_18)
+  A. Deductions: amount, rate used, tax deducted, rate due, tax due, short / excess.
+     No shortfall when a valid certificate, declaration or reason exists.
+  B. Challans: amount, total of linked deductions, short / excess, check result.
+  C. PANs: only invalid, inoperative, not available or not checked.
+  One-click fixes: correct the tax, link another challan, open the deductee.
+  Runs again by itself when data changes. Save each report as a version. Excel, PDF.
+
+6.4  PAN CHECK (TDS_4)
+  States: Not checked, Valid, Invalid, Inoperative, Name differs; with date and
+  source. Check one or check all, with a progress count and a summary.
+  TWO questions, not one: is the PAN valid, and whose is it? In the video "Deepak
+  Kumar" had the valid PAN of "Manoj Kumar", and Winman gave no warning. Compare the
+  names and warn. Ignore spaces, dots, case and word order.
+  Build an adapter with two versions now: MANUAL (upload the TRACES result file or
+  mark by hand) and PROVIDER (a licensed PAN verification API, switched off until I
+  give its keys). No automatic reading of the portal.
+
+6.5  CHALLAN CHECK (TDS_10)
+  States: Not checked, Matched, Partly matched, Not found. Compare BSR code, date,
+  serial number, amount, section or code, type of payment, and name the field that
+  differs, with "Use the bank's value".
+  Source: the CSI file or challan receipt uploaded by the user.
+  Editing a challan sets it back to Not checked. Warn before filing if any challan
+  is not matched. In TDS_3 one wrong BSR code led to a demand of 2,72,730.
+
+6.6  ERROR LIST (TDS_12): one panel for the whole return. Columns: severity, message,
+  screen, row, field. Clicking opens the exact cell; the list stays open. Errors
+  block the file. Warnings need a reason and the user's name, and the reviewer sees
+  them. Refresh runs by itself.
+
+6.7  TESTS
+  Interest, tax / late-payment months / late-deduction months -> actual total:
+    20,199 / 2 / 1 -> 603 + 201 = 804        20,769 / 2 / 1 -> 828
+    13,577 / 2 / 1 -> 540                    20,763 / 1 / 0 -> 311
+    20,762 / 1 / 0 -> 311                    45,252 / 0 / 1 -> 452
+    92,146 / 0 / 1 -> 921                    74,157 / 0 / 1 -> 741
+    All eight: 4,908. By the department's months: 5,528.
+  20,763 deducted 29 July: paid 25 August -> actual 311, department 621.
+    Paid 7 August -> 0.
+  Late fee: Q2 2026-27 filed on 20-Nov-2026 -> 20 days, 4,000. If the tax is only
+    3,500 -> 3,500.
+  Shortfall, with the rates of FY 2020-21 loaded as a test fixture only:
+    5,85,970 at 10%, deducted 28,000 -> short 30,597
+      85,000 at 10%, deducted 5,000  -> short 3,500
+      48,790, no PAN, 20%, deducted 40,000 -> excess 30,242
+      72,342 at 30%, deducted 25,000 -> excess 3,297
+  Challan 48,151 with linked TDS 83,392 -> short 35,241.
+  Do NOT use the "Faijas M I" row of TDS_18. Winman's figure is wrong there:
+  3,90,000 at 30% is 1,17,000, not 9,000.
+
+======================================================================
+7. STAGE 5T - GETTING DATA IN (TDS_1, 2, 8, 13)
+======================================================================
+Every import: upload -> staging -> review -> save. Nothing is saved before the user
+confirms. Show rows to add, change, skip and in error, with counts and totals. Undo
+the last import. Large files run in the background with progress.
+
+7.1  EXCEL, plain .xlsx without macros
+  Three downloads: blank format, format with my data, data only (quarter or year).
+  Sheets: Help, Challan, Deduction; for Quarter 4 also Salary and its detail sheets.
+  Challan sheet: ID, Date, Section / code, Tax, Interest, Fee, Other, Total, Book
+  entry, Serial no., BSR, Type of payment, Interest allocated, Others allocated.
+  Deduction sheet: Challan ID, Name, PAN, Type, Amount, Date paid, Date deducted,
+  Tax, Rate, Reason, Certificate no., Section / code.
+  Two modes: ADD to existing, or REPLACE ALL. Replace all says exactly what will be
+  deleted, with row counts, and the default button is Cancel.
+  Return the file with wrong cells marked red and a reason column.
+  Allow the user to map the columns of their own Excel and save the mapping.
+7.2  OLD RETURN FILES: .txt (return input), .fvu, .tds (consolidated file from TRACES)
+  Read the TAN, form, year and quarter FROM THE FILE. Refuse if the TAN differs from
+  the open client; offer to open or create the right one. Fill all four screens.
+  Winman leaves the challan's section blank here; fill it from its deductions. Match
+  deductees by PAN, so that none is doubled.
+  This is the main way to bring in a firm's old clients: allow many files at once.
+  A TRACES consolidated file may be a ZIP with a password; the user types it.
+7.3  CHALLANS: upload the CSI file or challan receipt PDFs. Suggest a date range one
+  month wider than the quarter. Match by BSR + date + serial. Skip other years and
+  say why. Split tax, interest, fee and other from the receipt.
+7.4  FROM THE CLIENT'S BOOKS IN CA MITRA [L]: pick expense vouchers with a TDS ledger,
+  suggest section and deductee, and list expenses over the limit where no TDS was
+  deducted. If the books module is not present, leave this screen out and say so in
+  PROGRESS.md.
+7.5  TESTS: export and re-import gives no change. An import with one bad row saves
+  nothing from that row and names the cell. A file of another TAN is refused.
+
+======================================================================
+8. STAGE 6T - PAYMENT SHEET, DRAFT AND RETURN FILE (TDS_6, 12, 14)
+======================================================================
+8.1  CHALLAN WORKSHEET (better than Winman, which leaves the typing to the user)
+  For a month: tax due by section or code, company and non-company apart (major head
+  0020 and 0021 where the portal still asks for it), interest and fee added, less
+  already paid. Due date and days left. A Copy button beside every value. "Open
+  e-Pay Tax" opens the portal in a new tab. States: Due, Generated, Paid, Expired.
+  After payment, save BSR, serial and date and link the deductions.
+
+8.2  DRAFT RETURN: PDF in the official form's order, with a DRAFT mark until filed.
+  Deductor, responsible person, challan list, then one annexure per challan with its
+  deductees and totals. A corrected return shows the original token number. "Send to
+  client for approval" through the portal, with the approval recorded.
+
+8.3  RETURN FILE
+  Build the text file from the OFFICIAL file formats only. Before writing code,
+  download or ask me for these from Protean's e-TDS/TCS page and save them in
+  /reference/tds-pack/formats/ :
+    From Tax Year 2026-27: 138 Q1-Q3 v1.2, 140 v1.2, 144 v1.2, 143 v1.2, their
+    correction formats, sample files, and FVU 1.2.
+    FY 2025-26 and earlier: current 24Q, 26Q, 27Q, 27EQ formats and FVU 9.5.
+  Check the page again on the build day; versions change often.
+  FORM 138 QUARTER 4: its format was not released when this was written. Build the
+  salary screens, but show "Official layout not released yet" on the file button and
+  keep it a data-driven layout, so it can be added without new code.
+  Each layout is a versioned definition (record, field, length, type, required,
+  rule), not code. A return remembers the version it was made with.
+  Never guess a field. If the format does not explain one, write it in PROGRESS.md.
+
+8.4  FVU: run the official Java utility on the server in an isolated job with a
+  timeout, no internet and its own temporary folder. Read its error file and put the
+  errors into the panel of 6.6 with the exact row. If its licence or design does not
+  allow server use, give the text file and CSI file for the user to run on their own
+  computer, and let them upload the results. Tell me which one applies.
+
+8.5  THE "MAKE RETURN" WINDOW [S]
+  Token number of the last accepted original return of this form; "Was an original
+  return filed for another quarter?"; CSI file; tick-boxes for interest report and
+  short deduction report. Fill the token number from history.
+  Results kept together: text file, .fvu, control totals PDF (old Form 27A),
+  statistics, warnings.
+
+8.6  TOTALS CHECK BEFORE THE FILE: number of records, amount paid, tax deducted, tax
+  deposited, unused balance. In TDS_12 the return showed deducted 1,025 and deposited
+  30,01,025, because two deductions were missing, and nothing warned. If deposited is
+  more than deducted, list the unused challans and ask for a clear "Continue".
+
+8.7  NIL RETURN: allow a declaration for a quarter with no deductions, with reason.
+
+8.8  TESTS: build a file for each sample published by Protean and compare record by
+  record. A real FVU run must give zero errors for: 140 with 2 challans and 4
+  deductees; 138 Q2; 144 with one non-resident; 143 with one sale; 26Q for FY
+  2025-26; and one correction. If FVU cannot run here, say so plainly in PROGRESS.md.
+  Do not claim this test as passed.
+
+======================================================================
+9. STAGE 7T - FILING, STATUS, DEFAULTS, CORRECTIONS (TDS_3, 5, 16)
+======================================================================
+9.1  FILING PAGE, in five steps: File ready -> Reviewed by -> Uploaded -> Verified ->
+  Receipt saved.
+  Give the ZIP and a list of exact values to choose on the portal: form, year,
+  quarter, Regular / Correction. "Open portal" opens a new tab. The user uploads,
+  verifies (DSC, Aadhaar OTP or EVC) and submits there.
+  Then the user uploads the receipt PDF. Read acknowledgement number, RRR / token
+  number and date; the user confirms. Lock the return.
+  A partner or reviewer must approve before "File ready", using the existing
+  maker-checker.
+  Keep the portal step behind an adapter, so an authorised API can be added later.
+
+9.2  STATUS. Three separate facts: Accepted? Processed? With defaults?
+  States: Draft, Under review, Ready, Filed, Accepted, Rejected (with reason),
+  Processed without defaults, Processed with defaults, Corrected. Keep history:
+  one quarter can have a regular return and many corrections.
+  Upload TRACES' status list to update many returns at once. Remind two days after
+  filing to check. Excel export.
+
+9.3  DEFAULTS (Justification Report)
+  Track the request: Requested, Ready, Downloaded; request number; reminder next day.
+  "TRACES proof helper": choose one challan of that return with up to three
+  different PAN and amount pairs, and show BSR, date, serial, amount and the pairs,
+  each with a Copy button. The same helper serves consolidated file and certificate
+  requests.
+  Read the downloaded report. Default types: Short payment; Short deduction; Interest
+  on late payment; Interest on late deduction; Late filing fee; Interest u/s 220(2);
+  net payable. Link each to its challan or deductee, explain it in one plain line,
+  and offer the right action: pay, correct the challan, correct the PAN, or link
+  another challan.
+
+9.4  CORRECTION RETURN [S menu, L detail]
+  Start only from the latest consolidated file for that quarter.
+  Show old and new values side by side; send only what changed.
+  Types: C1 deductor details, C2 challan, C3 deductee, C4 salary, C5 PAN, C9 add a
+  challan with deductees, Y cancel. Choose the type from the changes, do not ask.
+  Rules: TAN cannot be changed; a deductee row is set to nil, not deleted; a matched
+  challan has limited changes. Take exact rules from the official correction format.
+  Time limit: two years from the end of the tax year in which the statement was due.
+  For statements of the old law show "CA to confirm" with the date. [CA]
+  Report "What changed", for the client.
+
+9.5  TESTS
+  a. Report with short payment 2,46,818 and interest 25,914 -> net 2,72,730 after
+     rounding, linked to the challan with the wrong BSR code.
+  b. A filed return cannot be edited by any route, including the API.
+  c. Changing only a PAN makes a C5 correction and nothing else.
+
+======================================================================
+10. STAGE 8T - CERTIFICATES (TDS_15)
+======================================================================
+10.1 Certificates page, for each quarter and form: number needed, Requested, Ready,
+     Downloaded, Signed, Sent, Overdue.
+10.2 Upload the TRACES ZIP or the PDFs. File each to the deductee by PAN. List any
+     deductee without a certificate and any certificate without a deductee.
+10.3 Form 16 / 130: Part A comes from TRACES. CA Mitra makes Part B and the
+     perquisite statement from the salary engine, joins them, and marks Part B
+     "Draft" until signed. Form 16A / 131, 27D / 133 and 16B-16E / 132 come from
+     TRACES only.
+10.4 Read the challan matching status: F final, U unmatched, P provisional, O
+     overbooked. Alert for U and O.
+10.5 Signing: use the existing DSC route if there is one. If there is none, accept
+     signed PDFs back. Do not store a DSC password.
+10.6 Send by email or client portal, one deductee at a time, with a record of who,
+     when and what. The user confirms the list before sending. A person can never
+     receive another person's certificate: match PAN in the file before each send,
+     and test this.
+
+======================================================================
+11. STAGE 9T - FORM 141 AND TCS
+======================================================================
+These are not in the videos. Build them from the current rules. [L] [CA]
+11.1 FORM 141, by PAN, no TAN. Schedules: A rent by individual / HUF, B property,
+     C payment by individual / HUF to contractor, professional or commission agent,
+     D virtual digital asset, E property bought from a non-resident by a resident
+     individual / HUF (from 1-Oct-2026).
+     Old transactions stay on 26QB, 26QC, 26QD, 26QE.
+     Each joint buyer files a separate Form 141 for his or her own share. One buyer
+     can list many sellers. Fields: payer and payee with PAN and address, share,
+     property or asset details, date and amount of each payment, stamp duty
+     value, rate, tax, interest, fee, challan. Property tax is worked on the higher
+     of price and stamp duty value. Rent is deducted once: last month of the year or
+     of the tenancy.
+     Give a worksheet with Copy buttons and an "Open portal" button. Save the
+     acknowledgement. Track Form 132.
+     Test: property 60,00,000 with stamp value 65,00,000 -> 1% = 65,000. One buyer
+     and one seller, paid in one instalment.
+11.2 TCS, 27EQ / 143: the same four screens with the words Collector, Collectee,
+     Collection. Extra fields: amount received, collection code, reason for no or
+     lower collection, non-resident and PE flags. Certificate 133.
+     Test: car 12,00,000 -> 12,000 on the full price. LRS other purpose 15,00,000 ->
+     20% of 5,00,000 = 1,00,000.
+
+======================================================================
+12. STAGE 10T - TAX AUDIT REPORT AND THE FIRM'S VIEW (TDS_11, 5)
+======================================================================
+12.1 TDS PART OF THE TAX AUDIT REPORT (3CD clause 34 in the old law)
+     From FILED data of all quarters and forms: TAN, section, nature, total payments
+     of that nature, amount liable, amount taxed at the normal rate and its tax,
+     amount taxed at a lower rate and its tax, tax not deposited. Return details:
+     form, quarter, due date, filing date, complete or not. Interest: payable, paid,
+     date.
+     Two columns come from the books: "total payments" and "amount liable". Suggest
+     them from the trial balance if it exists; the user confirms.
+     Compare books, my return and the filed file, and list the differences. List
+     payments without TDS for the disallowance clause 21(b).
+     Send straight to the existing 3CD screen, no Excel copying. For the 2025 Act
+     take the new form and clause numbers from data. [CA]
+12.2 FIRM DASHBOARD, one line per TAN: deposit due, return due, status for each
+     quarter, unmatched challans, invalid PANs, defaults with amount, certificates
+     pending, person in charge. Filters and Excel export. Must load fast for 2,000
+     TANs.
+12.3 Reminders through the existing calendar and messages: deposit (5 days and 1 day
+     before), return (15, 7 and 1 day), certificates, follow-up of TRACES requests.
+12.4 TASKS: create the firm's quarterly tasks from a template, preparer to reviewer.
+12.5 PERMISSIONS: view, prepare, review, file, manage rates, see full PAN, manage
+     portal passwords, send certificates. Check them on the server for every API.
+     One firm can never read another firm's data: write tests for this.
+12.6 Reports, each to Excel and PDF: deductions by deductee, by section, by month;
+     challan register; interest; short deduction; PAN list; certificate list; year
+     summary by quarter.
+
+======================================================================
+13. WHICH VIDEO REPORT BELONGS TO WHICH STAGE
+======================================================================
+  TDS_1  Excel import                    5T
+  TDS_2  Import of return files          5T
+  TDS_3  Justification Report            7T
+  TDS_4  PAN check                       4T
+  TDS_5  Processing status               7T, 10T
+  TDS_6  Paper return                    6T
+  TDS_7  Interest                        4T
+  TDS_8  Salary import from Excel        3T, 5T
+  TDS_9  Salary from income tax          3T
+  TDS_10 Challan check                   4T
+  TDS_11 3CD report                      10T
+  TDS_12 Make the return file            6T, error list in 4T
+  TDS_13 Challan download                5T
+  TDS_14 e-challan and paper challan     6T
+  TDS_15 Form 16A                        8T
+  TDS_16 Online filing, 27Q fields       7T, 2T
+  TDS_17 Main screens                    2T
+  TDS_18 Short deduction report          4T
+Also seen in Winman's menus; decide and note each in PROGRESS.md: Surrender
+Registration (not needed), Format Wizard and Paste from Excel (5T), View previous
+returns (2T), PDF Digital Signer and PDF Merge (8T), User Generated List (saved
+lists), Transaction Based Report (certificate for non-filing cases; ask me), Form
+12BA (8T), NIL return (6T), Online Correction (7T), Add Challan (7T, type C9).
+
+======================================================================
+14. STAGE 11T - FINAL CHECK
+======================================================================
+14.1 Create one demo firm with made-up data: a company with two TANs; 140 for all of
+     Q1 to Q3 of 2026-27; 138 with 5 employees, both regimes; 144 with one
+     non-resident; 143 with one scrap sale; 26Q for FY 2025-26 Q4; one correction;
+     one Form 141. Add a "Demo" badge on every page and file.
+14.2 Do the full journey in a browser with an automated test: add the client, import
+     Excel, check PAN and challans, fix errors, make the draft, make the file, mark
+     filed, record a default, make the correction, file certificates, build the 3CD
+     report.
+14.3 Open every screen at 1366 x 768 and on a phone width. No cut text, no sideways
+     page scroll (tables may scroll inside).
+14.4 Search the TDS code for numbers such as 0.01, 0.015, 0.02, 0.1, 0.2, 200, 5000,
+     20000, 50000 and for "26Q", "140". Each must come from data, or be explained.
+14.5 Run all income tax and GST tests again.
+14.6 Give me a final report: a table of every numbered item of this file (2.1 to
+     12.6) with Done / Partly / Not done and the reason; all test results; the list
+     of CA items; what needs a key, a file or a decision from me. Be exact. Do not
+     mark an item Done if it was not tested.

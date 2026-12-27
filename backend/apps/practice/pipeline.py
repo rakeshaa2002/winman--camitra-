@@ -180,7 +180,7 @@ def _no_return(client: Client, ay: str) -> dict:
 def catch_up(firm):
     """Returns that nobody has opened since there are phases."""
     from apps.computation.models import Computation
-    for comp in Computation.objects.filter(~Exists(ReturnPhase.objects.filter(computation=OuterRef("pk"), left_at=None)), firm=firm).select_related("client", "prepared_by"):
+    for comp in Computation.objects.filter(~Exists(ReturnPhase.objects.filter(computation=OuterRef("pk"), left_at=None)), firm=firm, client__employee_of=None).select_related("client", "prepared_by"):
         sync(comp)
 
 

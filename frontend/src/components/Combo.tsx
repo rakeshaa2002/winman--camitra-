@@ -29,7 +29,7 @@ export default function Combo({ text, entries, onText, onPick, onLeave, onAdd, a
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown" && (at || e.altKey)) { e.preventDefault(); e.stopPropagation(); if (!at) open(); setIndex(Math.min(index + 1, last)); }
     else if (e.key === "ArrowUp" && at) { e.preventDefault(); e.stopPropagation(); setIndex(Math.max(index - 1, -1)); }
-    else if (e.key === "Enter" && at && index >= 0) { e.preventDefault(); e.stopPropagation(); choose(index); }
+    else if (e.key === "Enter" && at && index >= 0 && index <= last) { e.preventDefault(); e.stopPropagation(); choose(index); }
     else if (e.key === "Escape" && at) { e.preventDefault(); e.stopPropagation(); close(); }
   };
   return (

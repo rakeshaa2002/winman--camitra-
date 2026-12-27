@@ -16,10 +16,12 @@ export interface Registration {
   id: number; client: number; gstin: string; trade_name: string; status: string; valid_from: string; valid_to: string | null; types: Span[]; schemes: Span[]; quarterly?: { allowed: boolean | null; why: string }; einvoice_from?: string | null;
 }
 
-export interface Column { name: string; label: string; kind?: string; hint?: string; of_line?: boolean; read_only?: boolean; options?: Choice2[] }
+export interface Column { name: string; label: string; kind?: string; hint?: string; of_line?: boolean; read_only?: boolean; options?: Choice2[]; /** kind "listed": which list */ list?: string; wide?: boolean; /** a "…" beside the figure opens what is behind it */ opens?: string }
+export interface Remark { level: "error" | "warning" | "note"; field?: string; text: string }
 export interface GridRow {
   /** made from the invoices: not a row of this table, and changed there */ given?: boolean; /** the portal would refuse it */ invalid?: boolean;
   irn?: string; irn_was?: string; row_id: number | null; line_no: number; of: number; values: Values; editable: string[]; shade: string; state: string; state_label: string; error: string; can_delete: boolean; can_keep: boolean; minus: boolean;
+  /** pointed out under the row */ remarks?: Remark[]; /** what the row stands for, for the page around the table */ facts?: Values;
   /** the portal has it; Action: what the next upload tells the portal to do with it */ on_portal?: boolean; action?: string; amendment?: boolean; /** where a filed row was amended */ amended_in?: string; correction?: string;
 }
 /** What deleting did: gone here, or only marked because the portal has it; and the record that was kept of what is gone. */
