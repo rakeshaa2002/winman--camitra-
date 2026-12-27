@@ -231,6 +231,7 @@ PARAMS = [  # parameter, option, from, to, value, unit, description, source
     ("shortfall_ignored", "", LONG_AGO, None, "1", "rupee", "A shortfall up to this is not reported", "Setting of the check before filing"),
     ("bsr_digits", "", LONG_AGO, None, "7", "digits", "Length of a BSR code", "Official file format"),
     ("serial_digits", "", LONG_AGO, None, "5", "digits", "Longest serial number of a challan", "Official file format"),
+    ("challan_valid_days", "", LONG_AGO, None, "15", "days", "How long a challan that was made at the portal can be paid", "Printed on the challan of the portal"),
     ("balance_warn", "", LONG_AGO, None, "1000", "rupees", "A balance of a challan above this is pointed out", "Setting of the check before filing"),
     ("remind_status_after", "", LONG_AGO, None, "2", "days", "After filing: when to look whether the return was accepted", "Setting"),
 ]

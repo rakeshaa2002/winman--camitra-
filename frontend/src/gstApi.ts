@@ -162,7 +162,7 @@ export interface FormsMenu { period: string; on: string; type: string; gstin: st
 interface OfReg { id: number; gstin: string; trade_name: string; client: number; client_name: string }
 export type CellKind = "text" | "amount" | "number" | "count" | "date";
 export interface PaperTable { title: string; note: string; columns: { label: string; kind: CellKind }[]; more: number; rows: { cells: (string | number | null)[]; kind: "" | "total" | "heading" }[] }
-export interface GstPaper { registration: OfReg; on: string; type: string; kind: string; title: string; sub: string[]; notes: string[]; flag: string; made_at: string; tables: PaperTable[] }
+export interface GstPaper { registration: OfReg; on: string; type: string; kind: string; title: string; sub: string[]; notes: string[]; flag: string; mark: string; made_at: string; tables: PaperTable[] }
 export interface Guide { period: string; general: string[]; forms: { form: string; name: string; period: string; due_date: string | null; optional: boolean; about: string[]; words: string[]; no_return_at: string; replaces: boolean; tables: { label: string; ref: string; notes: string[] }[] }[] }
 export interface YearLine { form: string; name: string; period: string; on: string; type: string; return: number | null; filed_on: string | null; arn: string; here: boolean; read_at: string | null; import: number | null; import_status: string; over: boolean; can: boolean; why: string }
 export interface YearData { registration: OfReg; fy: string; rows: YearLine[]; missing: number; unfiled: number; not_connected: string; groups: { key: string; label: string; forms: string[] }[] }

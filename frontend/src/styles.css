@@ -1170,6 +1170,18 @@ table.list tr.from-portal td, table.list tr.from-portal:hover td { background: #
   .tds-top > .field { flex: 1 1 40%; } .tds-top .select { width: 100%; }
   .sum-strip { position: static; } .tds-findings { max-height: 46vh; } .tds-findings .accept { flex-wrap: wrap; } .list-btn { margin-left: 0; }
 }
+/* TDS: the payment sheet, the draft and the return file */
+.copy-btn { border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--muted); padding: 0 6px; font: inherit; font-size: 11.5px; line-height: 18px; cursor: pointer; min-width: 44px; } .copy-btn:hover { border-color: var(--teal); color: var(--teal); }
+.copy-btn[data-copied] { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); } .copy-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.copy-pair { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; } td.num .copy-pair { justify-content: flex-end; }
+.pay-heads, .file-totals { display: flex; flex-wrap: wrap; gap: 8px 30px; margin: 0; } .pay-heads > div, .file-totals > div { display: grid; gap: 2px; align-content: start; } .pay-heads dt, .file-totals dt { font-size: 12px; color: var(--muted); } .pay-heads dd, .file-totals dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pay-heads dd .small { display: block; font-weight: 400; max-width: 260px; } .pay-heads dd.big { font-size: 18px; color: var(--indigo); } .file-totals .minus dd { color: var(--err); }
+.tds-file .card p, .tds-pay .card p { margin: 0; } .pay-table { min-width: 640px; } .pay-table td { vertical-align: top; } .row.ends { align-items: flex-end; } .row.ends .tick { padding-bottom: 9px; } .tds-pay h2, .tds-file h3, .tds-pay h3 { margin: 0; }
+.ask { border: 1px solid var(--line); border-radius: 9px; padding: 8px 14px 12px; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: flex-end; } .ask legend { font-size: 13px; padding: 0 4px; } .ask > label:not(.field) { display: flex; gap: 6px; align-items: center; min-height: 34px; } .ask .field { min-width: 240px; }
+.ask > .small { flex: 1 1 240px; } .file-row { gap: 6px; } [data-unused].stack { gap: 8px; color: var(--ink); } [data-unused] .list td { background: transparent; }
+@media (max-width: 640px) { .row.ends > .field, .ask .field { flex: 1 1 100%; min-width: 0; } .tds-pay .page-head .select, .tds-pay .page-head .btn { flex: 1 1 100%; } }
+.print-mark { display: none; }
+@media print { .print-mark { display: block; position: fixed; top: 42%; left: 0; right: 0; text-align: center; font-size: 110pt; font-weight: 700; letter-spacing: 14pt; color: rgba(120, 120, 120, .17); transform: rotate(-24deg); print-color-adjust: exact; -webkit-print-color-adjust: exact; pointer-events: none; } }
 /* TDS: files on their way into a return */
 .bring-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
 .bring-cards p { margin: 0; } .bring-cards .card { gap: 10px; } .plain-list.tight li { padding: 3px 0; border: 0; } ul.tight { margin: 0; padding-left: 18px; } ul.plain-list.tight { padding: 0; }

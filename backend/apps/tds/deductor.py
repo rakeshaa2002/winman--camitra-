@@ -98,6 +98,10 @@ def _carried(data: dict, law_code: str) -> dict:
             out.setdefault(f"{p}country", "INDIA")
         else:
             out.setdefault(old, out.get(new, ""))
+        if out.get(f"{p}state"):
+            out[f"{p}state"] = law.same_number("STATE", law_code, out[f"{p}state"])
+    if out.get("government_state"):
+        out["government_state"] = law.same_number("STATE", law_code, out["government_state"])
     return {k: v for k, v in out.items() if v not in ("", None)}
 
 

@@ -16,15 +16,16 @@ from apps.gst.periods import QUARTER, Period, financial_year, month_start, start
 from apps.gst.rules import rupees
 
 from . import challans, fields, law, people, rates
-from .models import NEW_LAW, NON_RESIDENT, OLD_LAW, PAN_GIVEN, PAN_MISSING, SALARY, TCS, Deductee, TdsChallan, TdsDeduction, TdsReturn, locked_error
+from .models import NEW_LAW, NIL_RETURN, NON_RESIDENT, OLD_LAW, PAN_GIVEN, PAN_MISSING, SALARY, TCS, Deductee, TdsChallan, TdsDeduction, TdsReturn, locked_error
 
 ZERO = Decimal(0)
 OWN_REASON = "OT"  # a reason in words; it is no flag of the official format and is not written into the file
 WITH_SURCHARGE = {OLD_LAW: (SALARY, NON_RESIDENT), NEW_LAW: ()}
 EXTRA = {  # columns that only some forms have: key -> (label, length, forms)
     "remittance": ("Nature of remittance", 3, (NON_RESIDENT,)), "grossing_up": ("Grossing up", 1, (NON_RESIDENT,)), "rate_basis": ("Rate from the Act or the treaty", 1, (NON_RESIDENT,)),
-    "ack_15ca": ("15CA acknowledgement no.", 15, (NON_RESIDENT,)), "country": ("Country", 4, (NON_RESIDENT,)), "opting_out": ("Opting out of the new regime", 1, (NON_RESIDENT,)),
+    "ack_15ca": ("15CA acknowledgement no.", 15, (NON_RESIDENT,)), "country": ("Country", 4, (NON_RESIDENT,)), "opting_out": ("Opting out of the new regime", 1, (NON_RESIDENT, TCS)),
     "received": ("Amount received", 20, (TCS,)), "resident": ("Resident", 1, (TCS,)), "pe": ("Permanent establishment in India", 1, (TCS,)),
+    "liable_to_tds": ("The buyer has to deduct TDS", 1, (TCS,)), "paid_serial": ("Challan no. of that TDS", 5, (TCS,)), "paid_to_government": ("Date on which that TDS was deposited", 10, (TCS,)),
     "cash_excess": ("Cash withdrawn above the limit", 20, ()), "note": ("Note", 200, ()),
 }
 
@@ -36,6 +37,8 @@ def period_of(ret: TdsReturn) -> Period:
 def open_for_change(ret: TdsReturn):
     if ret.locked:
         raise locked_error()
+    if ret.kind == NIL_RETURN:
+        raise BusinessRuleError("This quarter is declared nil. Take the declaration back first, under Return file.", code="nil", status_code=409)
     if ret.status == "READY":
         raise BusinessRuleError("This return is ready to file. Take it back to draft first.", code="ready", status_code=409)
 
@@ -78,6 +81,8 @@ def _read(ret: TdsReturn, given: dict, row: TdsDeduction | None, people_: dict, 
                 continue
             label, most, _ = EXTRA[k]
             extra[k] = fields.text(v, most, label)
+            if k == "paid_to_government" and extra[k]:
+                extra[k] = fields.date(extra[k], label).isoformat()
         row.extra = {k: v for k, v in extra.items() if v}
     return row
 

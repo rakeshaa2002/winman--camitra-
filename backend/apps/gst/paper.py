@@ -71,6 +71,7 @@ class Paper:
     notes: list[str] = field(default_factory=list)
     flag: str = ""
     apart: bool = False  # in Excel each table on a sheet of its own
+    mark: str = ""       # one word that stands on every page: DRAFT
 
 
 # ---------------------------------------------------------------- a return, table by table
@@ -441,6 +442,6 @@ def plain(value) -> str:
 
 
 def as_json(paper: Paper, kind: str) -> dict:
-    return {"kind": kind, "title": paper.title, "sub": paper.sub, "notes": paper.notes, "flag": paper.flag, "made_at": timezone.now(),
+    return {"kind": kind, "title": paper.title, "sub": paper.sub, "notes": paper.notes, "flag": paper.flag, "mark": paper.mark, "made_at": timezone.now(),
             "tables": [{"title": t.title, "note": t.note, "columns": [{"label": n, "kind": k} for n, k in t.columns], "more": max(0, len(t.rows) - ON_SCREEN),
                         "rows": [{"cells": [plain(v) if k == NUMBER else v for v, (_, k) in zip(r, t.columns, strict=True)], "kind": "total" if i in t.strong else "heading" if i in t.heads else ""} for i, r in enumerate(t.rows) if i < ON_SCREEN or i == len(t.rows) - 1 and i in t.strong]} for t in paper.tables]}

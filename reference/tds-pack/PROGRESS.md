@@ -85,6 +85,46 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 - Found and corrected on the way: the year of an old-law challan was taken from the wrong day (`law.challan_day`); two sheets with nearly the same name ("Deduction", "Deductions") were both read as TDS rows, so the Chapter VI-A sheet is now called "Deductions from income"; the list did not refresh after a cell was corrected.
 - 7.4 (from the client's books) is **left out**: CA Mitra has no books module.
 
+## Stage 6T
+
+- **Payment sheet** (one TAN, one month; button on the TAN page and on every return): what is due, challan by challan, with a Copy button beside every value and "Open e-Pay Tax" in a new tab. Company payees (major head 0020) and others (0021) apart; one section per challan under the 1961 Act, up to 20 payment codes under the 2025 Act; interest up to today; late fee in the last month of a quarter. A challan is Due, Generated, Paid or Expired. When the receipt is entered, the challan is created and its deductions stand under it. CA Mitra pays nothing.
+- **Draft**: in the order of the official form, with DRAFT on every page (print, Word, Excel) until the return is filed. PANs are masked unless a person with the right asks for the full ones; that is logged.
+- **Client's approval**: how, to whom and when the draft was sent, and the answer with its email or signed page. A yes holds for that draft only: when the return changes, the screen says "Ask again".
+- **Return file**: written from the official formats, which are rows (`TdsLayout`), not code. The return remembers the version. Tab "Return file": the token question (filled from history), the CSI file, the totals, a clear "Continue" when more was deposited than deducted, two reports by tick, then all files of one go together: text file, .fvu, control totals, statistics, reports.
+- **Nil**: a quarter without deductions can be declared nil with a reason; it is then read-only until that is taken back.
+- **Form 138, Quarter 4**: the button says "Official layout not released yet". Protean's page, looked at again on 27-12-2026, still says "expected to be released soon". When it is out it goes in as rows.
+- Protean's versions on that day, the same as built: 138 (Q1 to Q3), 140, 143, 144 v1.2 with FVU 1.2; 24Q v6.3 and v7.5 (Q4), 26Q v7.8, 27Q v7.5, 27EQ v6.9 with FVU 9.5.
+
+### 8.4: does the official checking utility (FVU) run on the server?
+
+**Yes, it can.** The package has no licence text that forbids it. It runs as a separate process with a time limit and a folder of its own that is deleted afterwards, and takes 5 to 8 seconds. It is a program with windows, so a small helper answers its messages. Where it runs:
+
+| Where | What applies |
+|---|---|
+| A PC or server with Java, and `CAMITRA_FVU_DIR` and `CAMITRA_JAVA` set | The utility runs by itself after "Make the return file" |
+| The live site on Render (free plan) | Not installed: no Java, too little memory. The user takes the text file and the CSI file, runs FVU on their own computer and brings the results back on the same screen. A .fvu of another return is refused |
+
+"No internet" for the utility is not enforced by CA Mitra; nothing in its run needs the internet.
+
+### Tests of 8.8
+
+- The four samples of Protean (24Q, 26Q, 27Q, 27EQ) are read and written again, record by record the same.
+- FVU, zero errors: 140 with 2 challans and 4 payees, 138 Q2, 144, 143, 26Q of FY 2025-26, and also 24Q Q4 with salaries, 27Q and 27EQ. **All with book-entry challans of a made-up government office**: for bank challans the utility wants the bank's CSI file, and that cannot be made up.
+- **Not passed yet: the correction.** It comes with 7T, and FVU takes a correction only together with a genuine consolidated file (.tds) from TRACES: it checks a control number that only TRACES can give. That number is not made up here. **Also not passed: a return with bank challans** (needs one real CSI file).
+- In the browser: `o1` payment sheet, `o2` draft to checked file, `o3` what stands in the way. At 1366 x 768 and phone width.
+- All tests of the app, old and new: **1,521 passed** (27-12-2026).
+- Installed on this PC on 27-12-2026. The checking utility lies in `%LOCALAPPDATA%\CAMitra\fvu`; `backend/.env` names that folder and Java.
+
+### Where the utility differs from the published text (the utility was followed)
+
+- 138: the count of salaries is "0", not empty. 144: the foreign address only for remittance code 16 with reason C and no PAN. 27EQ: "non-resident" only for a buyer without PAN. 24Q Q4: the qualifying amount stays empty for sections that have none.
+- Rows without a PAN: FVU refuses 143 and 27EQ when fewer than 85% of the rows have a valid PAN (to the nearest whole row: 4 of 5 passes, 8 of 10 does not). It has texts with other limits for 138, 140, 24Q and 26Q too, but does not apply them: measured with 1 of 2 rows, all accepted. CA Mitra does the same.
+- Reason C (no PAN) needs a rate of at least 20%.
+
+### 8.2 is only partly done
+
+"Send to client for approval through the portal": CA Mitra has no client portal. The draft is sent from the firm's own email, and the sending and the answer are recorded.
+
 ### Not tried with real files
 
 | What | Why | What is needed |
@@ -106,10 +146,13 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 7. The yearly limit counts for one payer and one payee over all TANs and forms of the client.
 8. A typed rate needs a reason code. A typed tax is allowed; the check then shows the difference.
 9. A certificate that covers only a part of a payment: one row with the mixed rate, and a button "Split into two rows", because the return file wants one row for each rate.
-10. An over-used challan is a warning, not an error: the official format has no such rule.
+10. An over-used challan is a warning while typing. The official format does refuse it, so it becomes an error when the return file is made.
 11. When a PAN turns out to be invalid, the tax that was deducted stays as it is, and the check shows the shortfall. It is never changed by itself.
 12. A late fee is worked out for the regular return only.
 13. TDS from a superannuation fund is not counted in the shortfall on the screen, although the total in the official file includes it. CA to confirm.
 14. The rule that the old regime cannot be chosen after the due date binds a person's own return, not the employer's salary record.
 15. The limits of validation in the income tax module that matter only for filing an ITR do not stop an employee's record. They are not repeated in the TDS error list either.
 16. TAN and PAN are masked in reports and lists too. Showing one is logged.
+17. Whole rupees on the payment sheet, rounded up, so that a challan never falls short of its deductions.
+18. A challan that was made can be paid for 15 days (a row under Rates and dates). CA to confirm.
+19. Major heads 0020 and 0021 are kept for the 2025 Act too. CA to confirm.

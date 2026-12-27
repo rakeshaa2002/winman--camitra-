@@ -6,10 +6,11 @@ import { Demo, Masked, Status } from "../components/TdsBits";
 import type { Aim } from "../components/GstGrid";
 import TdsCheck from "../components/TdsCheck";
 import TdsDeductor from "../components/TdsDeductor";
+import TdsMake from "../components/TdsMake";
 import TdsFindings, { counted, useFindings } from "../components/TdsFindings";
 import TdsSalary from "../components/TdsSalary";
 import TdsTable from "../components/TdsTable";
-import { dmy, errorText } from "../format";
+import { dmy, errorText, today } from "../format";
 import { tds } from "../tdsApi";
 import type { Header, Screen, TableName } from "../tdsApi";
 
@@ -17,8 +18,10 @@ interface Tab { key: string; label: string; count?: number }
 const tabsOf = (h: Header): Tab[] => [
   { key: "deductor", label: h.words.deductor }, { key: "payees", label: h.purpose === "SALARY" ? "Employees" : h.purpose === "TCS" ? "Buyers" : `${h.words.deductee}s` },
   { key: "challans", label: "Challans", count: h.totals.challans }, { key: "deductions", label: h.purpose === "TCS" ? "Collections" : "Deductions", count: h.totals.rows },
-  ...(h.purpose === "SALARY" ? [{ key: "salary", label: "Salary" }] : []), { key: "check", label: "Check" },
+  ...(h.purpose === "SALARY" ? [{ key: "salary", label: "Salary" }] : []), { key: "check", label: "Check" }, { key: "file", label: h.nil ? "Declared nil" : "Return file" },
 ];
+/** The month of the quarter to begin with: this one, or the last of a quarter that is over. */
+const monthOf = (p: Header["period"]) => { const now = today(); return (now < p.start ? p.start : now > p.end ? p.end : now).slice(0, 7); };
 const LIST_OPEN = "tds-list"; // whether the list of what is to correct is open, for as long as the browser tab lives
 
 export default function TdsReturn() {
@@ -63,13 +66,14 @@ export default function TdsReturn() {
         <label className="field"><span>Form</span><select className="select" aria-label="Form" value={h.purpose} onChange={(e) => move({ purpose: e.target.value })}>{h.forms.map((f) => <option key={f.purpose} value={f.purpose} title={f.title}>{f.form}</option>)}</select></label>
         <label className="field"><span>Quarter</span><select className="select" aria-label="Quarter" value={h.quarter} onChange={(e) => move({ quarter: Number(e.target.value) })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
         <Link className="btn sm" to={`/tds/returns/${h.id}/import`} title="Excel, old return files and challans of the bank" onClick={(e) => { if (!leave()) e.preventDefault(); }}>Import and export</Link>
+        <Link className="btn sm" to={`/tds/${h.tan_id}/payments?month=${monthOf(h.period)}`} title="What has to be paid at the portal, month by month" onClick={(e) => { if (!leave()) e.preventDefault(); }}>Payment sheet</Link>
         <div className="stands"><Status code={h.status} label={h.status_label} />{h.due_date && <span className={`small${h.late ? " minus" : " muted"}`}>Due {dmy(h.due_date)}</span>}</div>
       </header>
       <div className="muted small">Form {h.form}: {h.title}. {h.period.label}. {h.act}.{h.chain.length > 1 && <> {h.chain.map((c) => (c.id === h.id ? <b key={c.id}> {c.label}</b> : <Link key={c.id} to={`/tds/returns/${c.id}`}> {c.label}</Link>))}</>}</div>
       {error && <div className="alert err" role="alert">{error}</div>}
       <div className="tabs" role="tablist">{tabsOf(h).map((t, i) => <button key={t.key} role="tab" aria-selected={t.key === tab} className={`tab${t.key === tab ? " on" : ""}`} title={`Alt+${i + 1}`} onClick={() => go(t.key)}>{t.label}{t.count ? <span className="count">{t.count}</span> : null}</button>)}
         {!h.locked && <button className={`btn sm list-btn${found.data?.count.errors ? " bad" : ""}`} aria-expanded={list} data-findings={found.data ? `${found.data.count.errors}/${found.data.count.warnings}` : ""} title="Everything that is to be corrected before the file is made" onClick={() => show(!list)}>{found.data ? counted(found.data.count) : "Looking…"}</button>}</div>
-      {tab === "deductor" ? <TdsDeductor key={h.id} head={h} aim={aim} onDirty={setDirty} /> : tab === "check" ? <TdsCheck key={h.id} head={h} part={at.get("part") ?? "deductions"} onPart={(part) => setAt({ tab, part }, { replace: true })} onGo={goTo} />
+      {tab === "deductor" ? <TdsDeductor key={h.id} head={h} aim={aim} onDirty={setDirty} /> : tab === "check" ? <TdsCheck key={h.id} head={h} part={at.get("part") ?? "deductions"} onPart={(part) => setAt({ tab, part }, { replace: true })} onGo={goTo} /> : tab === "file" ? <TdsMake key={h.id} head={h} onGo={goTo} onList={() => show(true)} />
         : tab === "salary" && h.purpose === "SALARY" ? <TdsSalary key={h.id} head={h} aim={aim} /> : <TdsTable key={`${h.id}${tab}`} head={h} aim={aim} what={(tab === "salary" ? "deductions" : tab) as TableName} />}
       {list && !h.locked && <TdsFindings key={`list${h.id}`} head={h} screens={screens} onGo={goTo} onClose={() => show(false)} />}
     </div>

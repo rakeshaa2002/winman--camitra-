@@ -11,7 +11,7 @@ from apps.core.models import Client
 from apps.gst.periods import QUARTER, Period, financial_year, month_start, start_of
 
 from . import challans, fields, law
-from .models import NEW_LAW, QUARTERLY, SALARY, TanRegistration, TdsDueDate, TdsReturn
+from .models import NEW_LAW, NIL_RETURN, QUARTERLY, REGULAR, SALARY, TanRegistration, TdsDueDate, TdsReturn, locked_error
 from .rights import masked, of
 
 ZERO = Decimal(0)
@@ -115,11 +115,37 @@ def of_year(tan: TanRegistration, fy: str) -> dict:
         cells = []
         for q in range(1, 5):
             r = rows.get((purpose, q))
-            begun = bool(r and (r.n or r.status != "DRAFT" or r.number))
-            cells.append({"quarter": q, "period": period_of(fy, q).label, "return": r.id if r else None, "status": r.status if begun else "", "status_label": r.get_status_display() if begun else "", "kind": r.kind if r else "", "number": r.number if r else 0,
+            nil = bool(r and r.kind == NIL_RETURN)
+            begun = bool(r and (r.n or r.status != "DRAFT" or r.number or nil))
+            cells.append({"quarter": q, "period": period_of(fy, q).label, "return": r.id if r else None, "status": r.status if begun else "", "status_label": ("Declared nil" if nil else r.get_status_display()) if begun else "", "kind": r.kind if r else "", "number": r.number if r else 0,
                           "rows": r.n if r else 0, "tax": (r.tax or ZERO) if r else ZERO, "due_date": due_date(tan, purpose, fy, q), "begun_yet": period_of(fy, q).start <= clock.today()})
         out.append({"purpose": purpose, "form": form.number, "title": form.title, "quarters": cells})
     return {"fy": fy, "forms": out}
+
+
+def declare_nil(ret: TdsReturn, reason: str, note: str = "") -> TdsReturn:
+    """Nothing was deducted in the quarter, so no return is filed. The department wants to hear of it in a declaration on TRACES; here it is on record why."""
+    if ret.locked:
+        raise locked_error()
+    if ret.number:
+        raise BusinessRuleError("A correction cannot be declared nil.")
+    if ret.deductions.exists() or (ret.purpose == SALARY and ret.quarter == 4 and ret.tan.salaries.filter(fy=ret.fy).exists()):
+        raise BusinessRuleError("There are deductions or salaries in this return. A quarter can be declared nil only when there are none.", code="not_nil", status_code=409)
+    name = law.code_name("NIL", ret.law, reason)
+    if not name:
+        raise BusinessRuleError("Pick a reason.")
+    ret.kind, ret.nil_reason = NIL_RETURN, f"{name}{'. ' + note if (note := fields.text(note, 180, 'Note')) else ''}"
+    ret.save()
+    return ret
+
+
+def not_nil(ret: TdsReturn) -> TdsReturn:
+    if ret.locked:
+        raise locked_error()
+    if ret.kind == NIL_RETURN:
+        ret.kind, ret.nil_reason = REGULAR, ""
+        ret.save()
+    return ret
 
 
 def header(ret: TdsReturn, user) -> dict:
@@ -134,7 +160,7 @@ def header(ret: TdsReturn, user) -> dict:
              for r in tan.returns.filter(purpose=ret.purpose, fy=ret.fy, quarter=ret.quarter).order_by("number")]
     return {"id": ret.id, "tan_id": tan.id, "tan": masked(tan.tan), "demo": tan.demo, "client": tan.client_id, "client_name": tan.client.name, "branch": tan.branch, "deductor_type": tan.deductor_type,
             "purpose": ret.purpose, "fy": ret.fy, "quarter": ret.quarter, "law": ret.law, "form": form.number, "title": form.title, "certificate": form.certificate, "words": words, "act": law.get(ret.law).name,
-            "period": {"start": period.start, "end": period.end, "label": period.label}, "number": ret.number, "kind": ret.kind, "status": ret.status, "status_label": ret.get_status_display(), "locked": ret.locked,
+            "period": {"start": period.start, "end": period.end, "label": period.label}, "number": ret.number, "kind": ret.kind, "nil": ret.kind == NIL_RETURN, "nil_reason": ret.nil_reason, "status": ret.status, "status_label": "Declared nil" if ret.kind == NIL_RETURN else ret.get_status_display(), "locked": ret.locked,
             "due_date": due, "late": bool(due and not ret.locked and due < clock.today()), "salary": ret.purpose == SALARY and ret.quarter == 4, "chain": chain,
             "totals": {"rows": sums["n"], "amount": sums["amount"] or ZERO, "tax": sums["tax"] or ZERO, "no_challan": sums["loose"], "challans": len(held), "deposited": deposited, "used": sum(spent.values(), ZERO),
                        "used_here": sum(used_here.values(), ZERO), "balance": deposited - sum(spent.values(), ZERO)},

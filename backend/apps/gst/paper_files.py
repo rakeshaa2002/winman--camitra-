@@ -54,6 +54,8 @@ def excel(paper: Paper) -> bytes:
             at = _table(first, t, at) + 2
     for sheet in book.worksheets:
         sheet.page_setup.orientation, sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight, sheet.sheet_properties.pageSetUpPr.fitToPage = "landscape", 1, 0, True
+        if paper.mark:
+            sheet.oddHeader.center.text = paper.mark
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()
@@ -124,6 +126,7 @@ def _clean(text) -> str:
     return escape(re.sub(r"[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD]", "", str(text)))
 
 
+HEADER = "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"
 RIGHT, SHADE = '<w:jc w:val="right"/>', '<w:shd w:val="clear" w:color="auto" w:fill="E8EEF4"/>'
 
 
@@ -155,23 +158,31 @@ def _word_table(t: Table) -> str:
             f'{_p(t.note, 16) if t.note else ""}{_p("", 16)}')
 
 
+OF_OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
 def word(paper: Paper) -> bytes:
     main = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     body = _p(paper.title, 30, bold=True) + "".join(_p(s, 20) for s in paper.sub) + "".join(_word_table(t) for t in paper.tables)
     body += "".join(_p(n, 17) for n in [*paper.notes, *([paper.flag] if paper.flag else [])])
     page = f'<w:sectPr><w:pgSz w:w="{PAGE}" w:h="11906" w:orient="landscape"/><w:pgMar w:top="{SIDE}" w:right="{SIDE}" w:bottom="{SIDE}" w:left="{SIDE}" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>'
+    if paper.mark:  # in the header, so that it is on every page
+        page = page.replace("<w:sectPr>", f'<w:sectPr><w:headerReference xmlns:r="{OF_OFFICE}" w:type="default" r:id="rId2"/>')
     head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     kinds, links = "http://schemas.openxmlformats.org/package/2006/content-types", "http://schemas.openxmlformats.org/package/2006/relationships"
-    of_office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     styles = f'{head}<w:styles xmlns:w="{main}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="20"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>'
     parts = {
         "[Content_Types].xml": f'{head}<Types xmlns="{kinds}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
                                f'<Override PartName="/word/document.xml" ContentType="{DOCUMENT}.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
-        "_rels/.rels": f'{head}<Relationships xmlns="{links}"><Relationship Id="rId1" Type="{of_office}/officeDocument" Target="word/document.xml"/></Relationships>',
-        "word/_rels/document.xml.rels": f'{head}<Relationships xmlns="{links}"><Relationship Id="rId1" Type="{of_office}/styles" Target="styles.xml"/></Relationships>',
+        "_rels/.rels": f'{head}<Relationships xmlns="{links}"><Relationship Id="rId1" Type="{OF_OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/_rels/document.xml.rels": f'{head}<Relationships xmlns="{links}"><Relationship Id="rId1" Type="{OF_OFFICE}/styles" Target="styles.xml"/></Relationships>',
         "word/styles.xml": styles,
         "word/document.xml": f'{head}<w:document xmlns:w="{main}"><w:body>{body}{page}</w:body></w:document>',
     }
+    if paper.mark:
+        parts["word/header1.xml"] = f'{head}<w:hdr xmlns:w="{main}"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="9AA3AF"/><w:spacing w:val="120"/><w:sz w:val="36"/></w:rPr><w:t>{_clean(paper.mark)}</w:t></w:r></w:p></w:hdr>'
+        parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace("</Types>", f'<Override PartName="/word/header1.xml" ContentType="{HEADER}"/></Types>')
+        parts["word/_rels/document.xml.rels"] = parts["word/_rels/document.xml.rels"].replace("</Relationships>", f'<Relationship Id="rId2" Type="{OF_OFFICE}/header" Target="header1.xml"/></Relationships>')
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name, text in parts.items():

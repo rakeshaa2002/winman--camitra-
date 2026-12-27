@@ -12,7 +12,7 @@ from apps.gst.periods import start_of
 from apps.gst.rules import rupees
 
 from . import challans, deductions, interest, law, people, salary
-from .models import EMPLOYEE_TYPES, KINDS, NEW_LAW, NON_RESIDENT, OLD_LAW, PAN_STATES, SALARY, TCS, TdsReturn
+from .models import NIL_RETURN, EMPLOYEE_TYPES, KINDS, NEW_LAW, NON_RESIDENT, OLD_LAW, PAN_STATES, SALARY, TCS, TdsReturn
 from .rights import masked
 
 ZERO = Decimal(0)
@@ -37,7 +37,7 @@ def _row(id_, values: dict, editable: list[str], *, remarks: list[dict] | None =
 
 
 def _open(ret: TdsReturn) -> bool:
-    return not ret.locked and ret.status != "READY"
+    return not ret.locked and ret.status != "READY" and ret.kind != NIL_RETURN
 
 
 # ---------------------------------------------------------------- payees
@@ -202,7 +202,11 @@ def the_deductions(ret: TdsReturn) -> dict:
                     _column("rate_basis", "Rate from", "choice", options=_choices([("", ""), ("A", "The Act"), ("B", "The treaty")])), _column("ack_15ca", "15CA acknowledgement no.", "digits"), _column("country", "Country", "choice", options=_codes("COUNTRY", ret)),
                     _column("tin", "TIN", read_only=True)]
     if tcs:
-        columns += [_column("received", "Amount received", "amount"), _column("resident", "Resident?", "choice", options=FLAG_YN), _column("pe", "Permanent establishment in India?", "choice", options=FLAG_YN)]
+        columns += [_column("received", "Amount received", "amount"), _column("resident", "Resident?", "choice", options=FLAG_YN), _column("pe", "Permanent establishment in India?", "choice", options=FLAG_YN),
+                    _column("liable_to_tds", "Buyer must deduct TDS?", "choice", options=FLAG_YN, hint="Only if no tax is collected because the buyer deducts TDS"), _column("paid_serial", "Challan no. of that TDS", "digits"),
+                    _column("paid_to_government", "Date of deposit of that TDS", "date")]
+    if ret.purpose in (NON_RESIDENT, TCS):
+        columns.append(_column("opting_out", "Opting out of the new regime?", "choice", options=FLAG_YN, hint="Blank is written as No"))
     columns += [_column("note", "Note"), _column("why", "How it was worked out", read_only=True, wide=True)]
     held = list(challans.of_return(ret))
     spent = challans.used([c.pk for c in held])

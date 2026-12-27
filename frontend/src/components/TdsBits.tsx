@@ -20,6 +20,25 @@ export function Masked({ number, what, id, can }: { number: string; what: Reveal
 
 export const Demo = () => <span className="badge warn" data-demo title="Made-up data, to look around with">Demo</span>;
 
+/** Puts a value on the clipboard, as the portal wants it typed. value: the text, or what fetches it. */
+export function Copy({ value, what }: { value: string | (() => Promise<string>); what: string }) {
+  const [said, setSaid] = useState("");
+  return <button type="button" className="copy-btn" aria-label={`Copy ${what}`} title={said && said !== "Copied" ? said : `Copy ${what}`} data-copied={said === "Copied" || undefined} onClick={async () => {
+    try { await toClipboard(typeof value === "string" ? value : await value()); setSaid("Copied"); } catch (x) { setSaid(errorText(x)); }
+    setTimeout(() => setSaid(""), 1800);
+  }}>{said ? (said === "Copied" ? "Copied" : "Failed") : "Copy"}</button>;
+}
+async function toClipboard(text: string) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  // Over plain http in an office network the browser has no clipboard: the old way still works there.
+  const box = document.createElement("textarea");
+  box.value = text; box.style.position = "fixed"; box.style.opacity = "0";
+  document.body.append(box); box.select();
+  const done = document.execCommand("copy");
+  box.remove();
+  if (!done) throw new Error("The browser did not allow it. Type the value.");
+}
+
 const TONE: Record<string, string> = { DRAFT: "", REVIEW: "warn", READY: "indigo", FILED: "teal", ACCEPTED: "ok", PROCESSED: "ok", REJECTED: "err", DEFAULTS: "err", CORRECTED: "" };
 export const Status = ({ code, label }: { code: string; label: string }) => <span className={`badge ${TONE[code] ?? ""}`} data-status={code}>{label}</span>;
 

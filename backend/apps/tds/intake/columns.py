@@ -72,7 +72,11 @@ def for_deductions(ret: TdsReturn) -> list[Col]:
                 Col("ack_15ca", "15CA acknowledgement no.", "digits", 18, 15), Col("country", "Country", "listed", 20, list="COUNTRY"), Col("tin", "TIN", "text", 18, 25), Col("address", "Address", "text", 34, 150), Col("email", "Email", "text", 24, 75),
                 Col("phone", "Phone", "text", 15, 20)]
     if tcs:
-        out += [Col("received", "Amount received", "amount"), Col("resident", "Resident", "choice", 11, options=YES_NO), Col("pe", "Permanent establishment in India", "choice", 14, options=YES_NO)]
+        out += [Col("received", "Amount received", "amount"), Col("resident", "Resident", "choice", 11, options=YES_NO), Col("pe", "Permanent establishment in India", "choice", 14, options=YES_NO),
+                Col("liable_to_tds", "Buyer must deduct TDS", "choice", 13, options=YES_NO, hint="Only if no tax is collected because the buyer deducts TDS"), Col("paid_serial", "Challan no. of that TDS", "digits", 12, 5),
+                Col("paid_to_government", "Date of deposit of that TDS", "date", 13)]
+    if ret.purpose in (NON_RESIDENT, TCS):
+        out.append(Col("opting_out", "Opting out of the new regime", "choice", 13, options=YES_NO))
     return [*out, Col("note", "Note", "text", 28, 200), Col(NO, "CA Mitra no.", "id", 13, 20, hint="Leave it as it is. Blank for a new row.")]
 
 

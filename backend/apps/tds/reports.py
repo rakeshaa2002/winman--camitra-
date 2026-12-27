@@ -15,7 +15,7 @@ from apps.gst import paper_files
 from apps.gst.entries import writable
 from apps.gst.paper import AMOUNT, COUNT, DATE, NUMBER, TEXT, Paper, Table
 
-from . import checks, interest, law, returns
+from . import checks, draft, interest, law, returns
 from .models import SALARY, TdsFile, TdsReturn
 from .rights import masked
 
@@ -77,13 +77,14 @@ def interest_report(ret: TdsReturn) -> Paper:
     return Paper(title, sub, [t, f], [n for n in notes if n])
 
 
-PAPERS: dict[str, Callable[[TdsReturn], Paper]] = {"check": before_filing, "interest": interest_report}
+PAPERS: dict[str, Callable[..., Paper]] = {"check": before_filing, "interest": interest_report, "draft": draft.paper}
+WITH_NUMBERS = ("draft",)  # these can be asked for with the whole PANs
 
 
-def make(ret: TdsReturn, kind: str) -> Paper:
+def make(ret: TdsReturn, kind: str, full: bool = False) -> Paper:
     if kind not in PAPERS:
         raise BusinessRuleError("There is no such report.", status_code=404)
-    return PAPERS[kind](ret)
+    return PAPERS[kind](ret, full=True) if full and kind in WITH_NUMBERS else PAPERS[kind](ret)
 
 
 def as_file(paper: Paper, ending: str) -> tuple[str, str, bytes]:
@@ -102,10 +103,10 @@ def keep_file(tan, kind: str, name: str, content: bytes, ret: TdsReturn | None =
     return TdsFile.objects.create(firm=tan.firm, tan=tan, ret=ret, kind=kind, name=name[:160], content=content, size=len(content), sha256=hashlib.sha256(content).hexdigest(), version=earlier + 1, made_here=made_here, note=note or group)
 
 
-def keep(ret: TdsReturn, kind: str) -> TdsFile:
-    paper = make(ret, kind)
-    name, _, content = as_file(paper, KEPT_AS)
-    return keep_file(ret.tan, "REPORT", name, content, ret, group=paper.title.split(":")[0])
+def keep(ret: TdsReturn, kind: str, full: bool = False) -> TdsFile:
+    paper = make(ret, kind, full)
+    name, _, content = as_file(paper, draft.KEPT_AS if kind == "draft" else KEPT_AS)
+    return keep_file(ret.tan, "DRAFT" if kind == "draft" else "REPORT", name, content, ret, group="" if kind == "draft" else paper.title.split(":")[0])
 
 
 def file_json(f: TdsFile) -> dict:

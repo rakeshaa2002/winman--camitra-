@@ -19,7 +19,7 @@ from .models import TdsFile
 from .views import _challan, _payee, _ret
 
 MOST_BYTES = 20 * 1024 * 1024
-WITH_PANS = ("INPUT", "FVU", "CONSO", "JUSTIFICATION", "PAN", "IMPORT", "ERRORS", "CERTIFICATE", "DRAFT", "OTHER")  # to take one of these away is to see full PANs
+WITH_PANS = ("INPUT", "FVU", "CONSO", "JUSTIFICATION", "PAN", "IMPORT", "ERRORS", "CERTIFICATE", "DRAFT", "CONTROL", "STATS", "OTHER")  # to take one of these away is to see full PANs
 
 
 @api_view(["GET"])
@@ -79,12 +79,16 @@ def _sent(name: str, kind: str, raw: bytes) -> HttpResponse:
 
 @api_view(["GET", "POST"])
 def one_paper(request, ret_id: int, kind: str):
-    """GET: to read; ?as=xlsx or docx: the file. POST: saves it as a version."""
+    """GET: to read; ?as=xlsx or docx: the file. POST: saves it as a version. full=1: with the whole PANs, for those who may see them."""
+    ret = _ret(request, ret_id, "PREPARE" if request.method == "POST" else "VIEW")
+    full = fields.yes(request.data.get("full") if request.method == "POST" else request.query_params.get("full")) and kind in reports.WITH_NUMBERS
+    if full:
+        rights.need(request, "PAN")
+        audit_event(ret, "revealed", "PANs of the whole return shown in full, on the draft")
     if request.method == "POST":
-        return reply(reports.file_json(reports.keep(_ret(request, ret_id, "PREPARE"), kind)), status=status.HTTP_201_CREATED)
-    ret = _ret(request, ret_id)
+        return reply(reports.file_json(reports.keep(ret, kind, full)), status=status.HTTP_201_CREATED)
     with reading():
-        made = reports.make(ret, kind)
+        made = reports.make(ret, kind, full)
     ending = request.query_params.get("as")
     if ending:
         return _sent(*reports.as_file(made, ending))

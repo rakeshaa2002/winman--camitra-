@@ -136,6 +136,11 @@ CAMITRA_GST_DIRECT_CLIENT = env("CAMITRA_GST_DIRECT_CLIENT", "")
 CAMITRA_PAN_CHECK_URL = env("CAMITRA_PAN_CHECK_URL", "")
 CAMITRA_PAN_CHECK_KEY = env("CAMITRA_PAN_CHECK_KEY", "")
 CAMITRA_PAN_CHECK_NAME = env("CAMITRA_PAN_CHECK_NAME", "")
+# TDS: the department's checking utility for return files (apps/tds/making/fvu.py). A folder with one folder for each version (v1.2, v9.5) as Protean
+# hands them out, and the java program. Without them a file is made here and checked by the user on their own computer
+CAMITRA_FVU_DIR = env("CAMITRA_FVU_DIR", "")
+CAMITRA_JAVA = env("CAMITRA_JAVA", "java")
+CAMITRA_FVU_SECONDS = int(env("CAMITRA_FVU_SECONDS", "150"))
 
 # Alerts by e-mail: nothing is sent until the sender and the mail server are set
 CAMITRA_ALERT_FROM = env("CAMITRA_ALERT_FROM", "")

@@ -32,6 +32,7 @@ import TdsMany from "./pages/TdsMany";
 import TdsRates from "./pages/TdsRates";
 import TdsEmployee from "./pages/TdsEmployee";
 import TdsReturn from "./pages/TdsReturn";
+import TdsPay from "./pages/TdsPay";
 import TdsTan from "./pages/TdsTan";
 import type { User } from "./types";
 
@@ -118,6 +119,7 @@ export default function App() {
       <Route path="/tds/returns/:id/import" element={<Private><TdsBring /></Private>} />
       <Route path="/tds/returns/:id" element={<Private><TdsReturn /></Private>} />
       <Route path="/tds/returns/:id/salary/:who" element={<Private><TdsEmployee /></Private>} />
+      <Route path="/tds/:id/payments" element={<Private><TdsPay /></Private>} />
       <Route path="/tds/:id" element={<Private><TdsTan /></Private>} />
       <Route path="/gst/annual" element={<Private><GstAnnualPipeline /></Private>} />
       <Route path="/gst/tasks" element={<Private><GstTasks /></Private>} />

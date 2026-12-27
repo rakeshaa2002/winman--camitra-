@@ -48,7 +48,7 @@ export function PaperPanel({ q, who, extra, onFile, onClose }: { q: { data?: Pap
           {t.more > 0 && <div className="muted small">{t.more} more lines are in the Excel and Word files.</div>}{t.note && <div className="muted small">{t.note}</div>}</section>)}
         {!d.tables.length && <div className="muted">There is nothing in it.</div>}
         {d.notes.map((n) => <div key={n} className="muted small">{n}</div>)}
-        {createPortal(<div className="print-sheet gst-paper"><h1>{d.title}</h1>{d.sub.map((s) => <p key={s}>{s}</p>)}{d.tables.map((t) => <section key={t.title}><h2>{t.title}</h2><Table t={t} />{t.note && <p>{t.note}</p>}</section>)}
+        {createPortal(<div className="print-sheet gst-paper">{d.mark && <div className="print-mark" aria-hidden="true">{d.mark}</div>}<h1>{d.title}</h1>{d.sub.map((s) => <p key={s}>{s}</p>)}{d.tables.map((t) => <section key={t.title}><h2>{t.title}</h2><Table t={t} />{t.note && <p>{t.note}</p>}</section>)}
           {[...d.notes, d.flag].filter(Boolean).map((n) => <p key={n}>{n}</p>)}<p>Made on {dmyTime(d.made_at)}</p></div>, document.body)}
       </>}
     </SidePanel>

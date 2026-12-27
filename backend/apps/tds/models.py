@@ -235,7 +235,7 @@ class TdsDueDate(LawRow):
 class TdsCode(BaseModel):
     """The code lists of the official file formats, word for word."""
     law = models.CharField(max_length=4)
-    kind = models.CharField(max_length=16)      # STATE, MINISTRY, DEDUCTOR, REASON, MINOR, STATUS, REMITTANCE, COUNTRY, SECTION
+    kind = models.CharField(max_length=16)      # STATE, MINISTRY, DEDUCTOR, REASON, MINOR, MAJOR, STATUS, REMITTANCE, COUNTRY, SECTION; NIL and LINK are our own
     purpose = models.CharField(max_length=12, blank=True, default="")
     code = models.CharField(max_length=10)
     name = models.TextField()
@@ -258,8 +258,9 @@ class TdsLayout(BaseModel):
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
     records = models.JSONField()  # record -> [[our name of the field, what the format calls it, type, length, M or O], ...]
+    facts = models.JSONField(default=dict)  # what the format says beyond that: letters it uses, and under which conditions a field is needed, stays empty or has a size (making/writer.py)
     source = models.CharField(max_length=200, blank=True, default="")
-    audit_exclude = ("records",)
+    audit_exclude = ("records", "facts")
 
     class Meta:
         ordering = ["law", "purpose", "part", "kind", "-valid_from"]
@@ -402,7 +403,10 @@ class Deductee(NumbersMasked, FirmScopedModel):
 
     @property
     def pan_in_file(self) -> str:
-        return self.pan if self.has_pan else PAN_IN_FILE.get(self.pan_state, PAN_IN_FILE[PAN_MISSING])
+        """What stands in the return file. An inoperative PAN is still a PAN: the official words are for one that is missing, applied for or wrong."""
+        if self.pan and self.pan_state == PAN_GIVEN:
+            return PAN_IN_FILE[PAN_INVALID] if self.check_state == "INVALID" else self.pan
+        return PAN_IN_FILE.get(self.pan_state, PAN_IN_FILE[PAN_MISSING])
 
     @property
     def has_pan(self) -> bool:
@@ -639,6 +643,75 @@ class TdsFile(FirmScopedModel):
         if not self._state.adding:
             raise PermissionError("A kept file is never changed.")
         super().save(*args, **kwargs)
+
+
+class TdsPayment(FirmScopedModel):
+    """A challan that is made at the portal for a month: what goes into it, until it is paid. CA Mitra moves no money: this is a sheet to copy from."""
+    GENERATED, PAID = "GENERATED", "PAID"
+    STATES = [(GENERATED, "Generated"), (PAID, "Paid")]  # Due is worked out, Expired is a generated one past its last day
+    tan = models.ForeignKey(TanRegistration, on_delete=models.PROTECT, related_name="payments")
+    fy = models.CharField(max_length=7)
+    month = models.DateField()  # its first day
+    purpose = models.CharField(max_length=12, choices=QUARTERLY)
+    major_head = models.CharField(max_length=4, blank=True, default="")
+    minor_head = models.CharField(max_length=3, blank=True, default="")
+    lines = models.JSONField(default=list)      # [{"code", "tax", "surcharge", "cess", "interest"}]
+    fee = money(default=0)
+    other = money(default=0)
+    total = money(default=0)
+    rows = models.JSONField(default=list)       # the deductions it is for
+    interest_for = models.JSONField(default=list)  # and those whose interest is in it
+    state = models.CharField(max_length=10, choices=STATES, default=GENERATED)
+    crn = models.CharField(max_length=20, blank=True, default="")
+    made_on = models.DateField()
+    valid_until = models.DateField()
+    challan = models.ForeignKey(TdsChallan, null=True, blank=True, on_delete=models.SET_NULL, related_name="payments")
+
+    class Meta:
+        ordering = ["-made_on", "-id"]
+
+
+class TdsMake(BaseModel):
+    """One go at making the return file: what was asked, what the checking utility said, and the files that came of it. A new go is a new record."""
+    RUNNING, BY_HAND, WRONG, GOOD, FAILED = "RUNNING", "BY_HAND", "WRONG", "GOOD", "FAILED"
+    STATES = [(RUNNING, "Being checked"), (BY_HAND, "Made, not checked yet"), (WRONG, "The utility found errors"), (GOOD, "Checked, no errors"), (FAILED, "The utility did not run")]
+    ret = models.ForeignKey(TdsReturn, on_delete=models.CASCADE, related_name="makes")
+    state = models.CharField(max_length=8, choices=STATES, default=RUNNING)
+    fingerprint = models.CharField(max_length=64)  # of what is in the file, without the day it was made: a return that changed has another one
+    layout_version = models.CharField(max_length=20)
+    checker = models.CharField(max_length=10)
+    answers = models.JSONField(default=dict)
+    totals = models.JSONField(default=dict)
+    places = models.JSONField(default=list)      # line of the file -> [screen, row, how a person finds it]
+    errors = models.JSONField(default=list)
+    said = models.CharField(max_length=500, blank=True, default="")
+    files = models.ManyToManyField(TdsFile, related_name="makes")
+    beat_at = models.DateTimeField(default=timezone.now)
+    audit_exclude = ("places", "errors", "beat_at")
+
+    class Meta:
+        ordering = ["-id"]
+
+
+class TdsApproval(BaseModel):
+    """The client's yes to a draft. It holds for that draft only: when the return changes, it has to be asked for again."""
+    WAYS = [("EMAIL", "Email"), ("MESSAGE", "Message"), ("PAPER", "On paper"), ("MEETING", "In a meeting"), ("PHONE", "By phone")]
+    YES, CHANGES = "APPROVED", "CHANGES"
+    ANSWERS = [("", "Waiting"), (YES, "Approved"), (CHANGES, "Wants changes")]
+    ret = models.ForeignKey(TdsReturn, on_delete=models.CASCADE, related_name="approvals")
+    draft = models.ForeignKey(TdsFile, on_delete=models.PROTECT, related_name="+")
+    fingerprint = models.CharField(max_length=64)
+    sent_on = models.DateField()
+    sent_to = models.CharField(max_length=200)
+    way = models.CharField(max_length=8, choices=WAYS)
+    answer = models.CharField(max_length=8, choices=ANSWERS, blank=True, default="")
+    answered_on = models.DateField(null=True, blank=True)
+    answered_by = models.CharField(max_length=120, blank=True, default="")
+    note = models.CharField(max_length=500, blank=True, default="")
+    evidence = models.ForeignKey(TdsFile, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        ordering = ["-id"]
 
 
 class TdsAccepted(BaseModel):

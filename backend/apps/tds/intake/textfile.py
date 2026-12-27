@@ -29,6 +29,7 @@ NO_PAN_NEEDED = "PANNOTREQD"
 OF_ADDRESS = ("door", "road", "area", "state", "pincode", "email", "std", "phone", "mobile_code", "mobile", "country")
 DEDUCTOR = ("name", "branch", "deductor_type", *OF_ADDRESS, "government_state", "pao", "ddo", "pao_reg", "ddo_reg", "ministry", "ministry_other", "ain", "gstin",
             "p_name", "p_designation", "p_pan", *(f"p_{k}" for k in OF_ADDRESS))
+BOOK_ENTRY = ("Y", "B")  # the older formats say Y, those of the new Act B
 PARTS = ("tax", "surcharge", "cess", "interest", "fee", "other")
 CASH = ("cash1", "cash2", "cash3", "cash4", "cash5", "cash6")
 
@@ -184,7 +185,7 @@ class _Maker:
         out, ref, there = [], {}, {}
         for n, r in rows:
             number, mine = r["number"], of.get(r["number"], [])
-            nil, book = r["nil"].upper() == "Y", r["mode"].upper() == "Y"
+            nil, book = r["nil"].upper() == "Y", r["mode"].upper() in BOOK_ENTRY
             serial = (r.get("ddo_serial") if book else "") or r.get("serial_no") or r.get("ddo_serial") or ""
             if nil or not r["date"]:
                 ref[number] = ""
@@ -268,12 +269,12 @@ class _Maker:
         if out.purpose == NON_RESIDENT:
             c |= {k: r.get(k, "") for k in ("remittance", "rate_basis", "ack_15ca", "country", "email", "phone", "address", "tin", "grossing_up")}
         if tcs:
-            c |= {"received": _amount(money(r["amount"])) if r.get("value") else "", "resident": {"Y": "N", "N": "Y"}.get(r.get("non_resident", "").upper(), ""), "pe": r.get("pe", "").upper()}
+            c |= {"received": _amount(money(r["amount"])) if r.get("value") else "", "resident": {"Y": "N", "N": "Y"}.get(r.get("non_resident", "").upper(), ""), "pe": r.get("pe", "").upper(), "liable_to_tds": r.get("liable_to_tds", "").upper(), "paid_serial": r.get("paid_serial", ""), "paid_to_government": r.get("paid_to_government", "")}
+        if out.purpose in (NON_RESIDENT, TCS):
+            c["opting_out"] = r.get("opting_out", "").upper()
         extra = {}
         if cash := sum((money(r.get(k, "")) for k in CASH), ZERO):
             extra["cash_excess"] = f"{cash:.2f}"
-        if out.purpose == NON_RESIDENT and r.get("opting_out"):
-            extra["opting_out"] = r["opting_out"]
         if extra:
             line.more["extra"] = extra
         if r.get("mode", "O").upper() == "D":

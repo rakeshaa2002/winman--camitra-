@@ -17,7 +17,8 @@ from apps.gst.periods import start_of
 from apps.gst.rules import rupees
 
 from . import challans, checks, deductions, deductor, grids, interest, law
-from .models import NEW_LAW, NON_RESIDENT, OLD_LAW, SALARY, UNCHECKED, TdsAccepted, TdsReturn
+from .making import writer
+from .models import NEW_LAW, NIL_RETURN, NON_RESIDENT, OLD_LAW, SALARY, UNCHECKED, TdsAccepted, TdsReturn
 
 ZERO = Decimal(0)
 ERROR, WARNING, NOTE = "error", "warning", "note"
@@ -39,8 +40,12 @@ class _List:
         self.rows.append({"level": level, "code": code, "screen": screen, "row": row, "field": field, "where": where, "text": text, "key": f"{screen}|{code}|{row or ''}|{field}|{mark}"[:120], "accepted": None, "column": column})
 
 
-def of(ret: TdsReturn) -> dict:
+def of(ret: TdsReturn, made: writer.Made | None = None) -> dict:
+    """made: the return file, if it was put together already."""
     out = _List()
+    if ret.kind == NIL_RETURN:
+        out.say(NOTE, "nil", "deductions", f"Declared nil: {ret.nil_reason}. No return is filed for this quarter.")
+        return {"findings": out.rows, "count": {"errors": 0, "warnings": 0, "accepted": 0, "notes": 1}, "ready": True}
     rows, held = deductions.of_return(ret), list(challans.of_return(ret))
     checked = checks.report(ret, rows)
     _deductor(ret, out)
@@ -50,6 +55,8 @@ def of(ret: TdsReturn) -> dict:
     if ret.purpose == SALARY and ret.quarter == 4:
         _salary(ret, checked["employees"], out)
     _late(ret, rows, out)
+    if rows or (ret.purpose == SALARY and ret.quarter == 4 and checked["employees"]):
+        _file(ret, rows, held, made, out)
     accepted = {a.key: a for a in ret.accepted.select_related("created_by")}
     for x in out.rows:
         a = accepted.get(x["key"]) if x["level"] == WARNING else None
@@ -135,7 +142,7 @@ def bank_says(field: str, value) -> str:
 
 def _deductions(ret: TdsReturn, rows, checked: dict, out: _List):
     if not rows and not (ret.purpose == SALARY and ret.quarter == 4 and checked["employees"]):
-        out.say(ERROR, "empty", "deductions", "There is nothing in this return. If no tax was deducted in the quarter, a declaration takes its place, not a return.")
+        out.say(ERROR, "empty", "deductions", "There is nothing in this return. If no tax was deducted in the quarter, a declaration takes its place, not a return: see Return file.")
     spent = challans.used({r.challan_id for r in rows if r.challan_id})
     codes = {c.pk: {c.section} - {""} if ret.law == OLD_LAW else {x.code for x in c.codes.all()} for c in challans.of_return(ret)}
     over = {x["id"] for x in checked["challans"] if x["short"] > 0}
@@ -181,6 +188,22 @@ def _late(ret: TdsReturn, rows, out: _List):
         out.say(WARNING, "late_fee", "check", f"The return is {fee['days']} day{'' if fee['days'] == 1 else 's'} late. The fee of {rupees(fee['fee'])} ({words['late_fee']}) has to be paid before it is filed; {rupees(fee['left'])} is still to pay.", field="interest")
     if ret.law == NEW_LAW and due["total"]["too_much"] > 0:
         out.say(NOTE, "interest_over", "check", f"{rupees(due['total']['too_much'])} more interest is allocated to this quarter than is due.", field="interest")
+
+
+def _file(ret: TdsReturn, rows, held, made: writer.Made | None, out: _List):
+    """What the official format would refuse, and what the checking utility said about this very file. What is said already is not said again."""
+    if made is None:
+        if writer.why_not(ret):
+            return
+        made = writer.write(ret, rows=rows, held=held)
+    said = {(x["screen"], x["row"], x["field"]) for x in out.rows if x["level"] == ERROR}
+    for p in made.problems:
+        if p["screen"] != "file" and (p["screen"], p["row"], p["field"]) not in said:  # "file": the questions of the window itself
+            out.say(ERROR, "format", p["screen"], p["text"], p["row"], p["field"], p["where"], p["column"])
+    last = ret.makes.first()
+    if last and last.errors and last.fingerprint == made.fingerprint:
+        for e in last.errors:
+            out.say(ERROR, "fvu", e["screen"], f"The official checking utility: {e['field'] + ': ' if e['field'] else ''}{e['text']}{' (' + e['code'] + ')' if e['code'] else ''}", e["row"], where=e["where"])
 
 
 @transaction.atomic

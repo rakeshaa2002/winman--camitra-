@@ -27,7 +27,8 @@ from apps.gst.periods import MONTH, Period, month_start, start_of
 from apps.taxrules.models import REGIMES, TaxYear, TaxYearParam
 
 from . import fields, law, people
-from .models import SALARY, Deductee, TdsConsent, TdsDeduction, TdsReturn, TdsSalary, TdsSalaryParty, locked_error
+from .deductions import open_for_change as still_open
+from .models import OLD_LAW, SALARY, Deductee, TdsConsent, TdsDeduction, TdsLayout, TdsReturn, TdsSalary, TdsSalaryParty, locked_error
 
 ZERO = Decimal(0)
 # what an employer looks at: no business, no capital gains, no prepaid taxes and no interest
@@ -84,10 +85,9 @@ def find(ret: TdsReturn, person: Deductee) -> TdsSalary | None:
 
 
 def open_for_change(ret: TdsReturn):
-    if ret.locked:
-        raise locked_error()
-    if ret.status == "READY":
+    if ret.status == "READY" and not ret.locked:
         raise BusinessRuleError("This return is ready to file. Take it back to draft to change it.", code="ready")
+    still_open(ret)
 
 
 @transaction.atomic
@@ -533,7 +533,7 @@ def _put_parties(s: TdsSalary, rows):
             continue
         p.kind, p.name = kind, name
         if "pan" in r and people.HIDDEN not in str(r["pan"]):
-            p.pan = fields.pan(r["pan"])
+            p.pan = _party_pan(r["pan"])
         p.save()
         kept.append(p)
     for p in there.values():
@@ -542,6 +542,13 @@ def _put_parties(s: TdsSalary, rows):
     for kind, words in TdsSalaryParty.KINDS:
         if sum(p.kind == kind for p in kept) > MOST_PARTIES:
             raise BusinessRuleError(f"The return has room for {MOST_PARTIES} {words.lower()}s of one employee.")
+
+
+def _party_pan(given) -> str:
+    """A PAN, or one of the words the official format has for a landlord or lender without one."""
+    text = str(given or "").strip().upper()
+    words = [w for x in TdsLayout.objects.filter(law=OLD_LAW, purpose=SALARY, part="Q4") for w in x.facts.get("no_pan_words", ())]
+    return text if text in words else fields.pan(given)
 
 
 def found_parties(s: TdsSalary) -> list[dict]:

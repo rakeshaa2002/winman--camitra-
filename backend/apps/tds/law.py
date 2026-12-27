@@ -119,6 +119,13 @@ def codes(kind: str, law: str, purpose: str = "") -> list[TdsCode]:
     return [c for c in held("tds codes", read).get((kind, law), []) if c.purpose in ("", purpose)]
 
 
+def same_number(kind: str, law_code: str, code: str, purpose: str = "") -> str:
+    """A code as the list of this Act writes it: 1 there is 01 in the other one. One the list does not have stays as it is."""
+    if not code or not code.isdigit():
+        return code
+    return next((c.code for c in codes(kind, law_code, purpose) if c.code.isdigit() and int(c.code) == int(code)), code)
+
+
 def code_name(kind: str, law: str, code: str, purpose: str = "") -> str:
     return next((c.name for c in codes(kind, law, purpose) if c.code == code), "")
 
