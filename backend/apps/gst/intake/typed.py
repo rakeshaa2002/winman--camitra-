@@ -7,17 +7,19 @@ A line is there as soon as something is typed in it, and gone when it is empty a
 """
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 from apps.core.exceptions import BusinessRuleError
 from apps.imports.models import StagedImport, StagedItem
 from apps.imports.staging import Reading, register
 
-from .. import rules
-from ..models import GstSupplier
+from .. import matching, rules
+from ..models import GstInwardDocument, GstSupplier
+from ..periods import year_start
 from .base import GstImporter
 from .board import LINE
-from .routing import BOOKS, Verdict, purchase_day
+from .routing import BOOKS, TAXES, Verdict, amount, purchase_day
 
 KIND, LABEL = "BOOKS_TYPED", "Typed in"
 B2B, B2B_RC, NOTES = "B2B", "B2BRC", "NOTES"
@@ -28,6 +30,7 @@ NEEDED = {"counterparty_gstin": "GSTIN", "doc_no": "Invoice No.", "doc_date": "I
 OF_NOTES = {"doc_kind": "Debit or credit note", "reverse_charge": "Reverse Charge"}
 TWIN = {"cgst": "sgst", "sgst": "cgst"}
 UNFINISHED = "Complete the line, or clear it."
+TO_RC = f"Enter it on the sheet '{SHEETS[B2B_RC]}'"
 
 
 def place(key: str) -> tuple[str, int]:
@@ -45,6 +48,17 @@ def new_item(imp: StagedImport, key: str) -> StagedItem:
 
 def suppliers(imp: StagedImport) -> dict:
     return dict(GstSupplier.objects.filter(client=imp.client_id).values_list("gstin", "name"))
+
+
+def number_of(gstin: str, no: str, day: dt.date) -> tuple:
+    """An invoice of a supplier, however its number is written. Numbers begin again each year."""
+    return gstin, matching.bare(str(no)), year_start(day)
+
+
+def by_reverse_charge(reg) -> set[tuple]:
+    """The invoices of which GSTR-2B says that the recipient pays the tax."""
+    of = GstInwardDocument.objects.filter(registration=reg, source=GstInwardDocument.S2B, reverse_charge=True, doc_kind="INV")
+    return {number_of(*x) for x in of.values_list("supplier_gstin", "doc_no", "doc_date")}
 
 
 def missing(item: StagedItem) -> list[str]:
@@ -91,7 +105,18 @@ class TypedPurchases(GstImporter):
         if open_:
             names = NEEDED | OF_NOTES
             return Verdict(BOOKS, f"To fill in: {', '.join(names[n] for n in open_)}.", "SHAPE_MISMATCH", UNFINISHED)
-        return purchase_day(item.data["cells"], period) or Verdict(BOOKS)
+        return purchase_day(item.data["cells"], period) or self._ordinary(item) or Verdict(BOOKS)
+
+    def _ordinary(self, item: StagedItem) -> Verdict | None:
+        """The sheet B2B is for invoices on which the supplier charged the tax. One under reverse charge is never taken in there."""
+        cells = item.data["cells"]
+        if item.data["sheet"] != B2B:
+            return None
+        if number_of(cells["counterparty_gstin"], cells["doc_no"], dt.date.fromisoformat(cells["doc_date"])) in item.by_reverse_charge:
+            return Verdict(BOOKS, "GSTR-2B has this invoice under reverse charge: the client pays the tax on it.", "SOURCE_AMBIGUOUS", f"{TO_RC}. If the supplier reported it wrongly, ask for an amendment.")
+        if amount(cells, "gst_rate") and not any(amount(cells, t) for t in TAXES):
+            return Verdict(BOOKS, f"{amount(cells, 'gst_rate').normalize():f}%, but no tax on it.", "SOURCE_AMBIGUOUS", f"Type the tax. If the client pays it by reverse charge: {TO_RC[0].lower()}{TO_RC[1:]}.")
+        return None
 
     def notice(self, imp: StagedImport) -> str:
         return ""

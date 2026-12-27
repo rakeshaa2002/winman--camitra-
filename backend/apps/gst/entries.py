@@ -17,7 +17,7 @@ from django.utils import timezone
 from apps.core.context import get_current_user
 from apps.core.exceptions import BusinessRuleError
 
-from . import amend, history, rules
+from . import amend, history, hsn_list, links, rules, series
 from . import gstin as gst_number
 from .models import (DELETING, EDITED, WITH_TAX, WITHOUT_TAX, Amending, GstCell, GstCellRule, GstCustomer, GstItem, GstReturn, GstState, GstSupplier, GstUnit, PortalRow, RateLine)
 from .reading import once
@@ -122,7 +122,7 @@ def _complete(ret: GstReturn, row: PortalRow):
     seller, model = ret.registration, type(row)
     has = {*model.KEY, *model.VALUES}
     number = getattr(row, "counterparty_gstin", "") if "counterparty_gstin" in has else ""
-    if number and not gst_number.problem(number):
+    if number and not gst_number.problem(number, customer=row.TABLE != "INW"):
         if not row.counterparty_name:
             kind = GstSupplier if row.TABLE == "INW" else GstCustomer
             row.counterparty_name = once(("party", kind, seller.client_id), lambda: dict(kind.objects.filter(client=seller.client_id).values_list("gstin", "name"))).get(number, "")
@@ -222,7 +222,7 @@ def _check(ret, row) -> list[str]:
     if row.TABLE in WHAT:
         warnings += _check_document(ret, row)
     if "counterparty_gstin" in has and (row.TABLE != "INW" or row.inward_kind in ("B2B", "B2BR")):
-        wrong = gst_number.problem(row.counterparty_gstin) if row.counterparty_gstin else f"{label(type(row), 'counterparty_gstin')} is missing."
+        wrong = gst_number.problem(row.counterparty_gstin, customer=row.TABLE != "INW") if row.counterparty_gstin else f"{label(type(row), 'counterparty_gstin')} is missing."
         if wrong:
             raise BusinessRuleError(wrong)
         if row.counterparty_gstin == ret.registration.gstin:
@@ -231,6 +231,8 @@ def _check(ret, row) -> list[str]:
         wrong = gst_number.problem(row.ecom_gstin, operator=True)
         if wrong:
             raise BusinessRuleError(f"E-com GSTIN: {wrong}")
+    if row.TABLE == "ECO":
+        _check_operator(ret, row)
     if "place_of_supply" in has:
         _state(row, "place_of_supply", period.end)
     if row.TABLE == "INW":
@@ -240,8 +242,20 @@ def _check(ret, row) -> list[str]:
         warnings.append("The supply is inter-state, so IGST applies without the declaration. It was set back to No.")
     if "supply_from" in has and not (period.start <= row.supply_from <= row.supply_to <= period.end):
         raise BusinessRuleError(f"Period: within {period.label}.")
-    special = {"B2CL": _check_large, "EXP": _check_export, "HSN": _check_hsn, "DOC": _check_series, "IST": _check_inter_state, "INW": _check_inward}.get(row.TABLE)
+    special = {"B2CL": _check_large, "EXP": _check_export, "HSN": _check_hsn, "DOC": _check_series, "IST": _check_inter_state, "INW": _check_inward, "CDNR": links.check, "CDNUR": links.check}.get(row.TABLE)
     return warnings + (special(ret, row) if special else [])
+
+
+def _check_operator(ret, row):
+    if not rules.applies("operator_table", ret.period_end):
+        raise BusinessRuleError(f"Supplies through E-commerce operator: the form for {ret.period.label} has no such table.")
+    wrong = gst_number.problem(row.operator_gstin, operator=True) if row.operator_gstin else "it is missing."
+    if wrong:
+        raise BusinessRuleError(f"{label(type(row), 'operator_gstin')}: {wrong}")
+    if row.operator_gstin == ret.registration.gstin:
+        raise BusinessRuleError(f"{label(type(row), 'operator_gstin')}: this is the client's own. This table is for sales through somebody else's platform.")
+    if row.cgst != row.sgst:
+        raise BusinessRuleError("Central Tax and State Tax are equal halves.")
 
 
 def _check_document(ret, row) -> list[str]:
@@ -289,11 +303,12 @@ def _check_hsn(ret, row) -> list[str]:
         raise BusinessRuleError("Supplies to: from this period on the summary is split. Choose registered customers or consumers.")
     if not apart:
         row.supplied_to = ""
+    row.is_service = row.hsn_code.startswith(hsn_list.SERVICES)  # the code says it: it is not asked for
     need = digits_needed(ret)
-    if len(row.hsn_code) < need.digits and row.supplied_to != "B2C":
+    if len(row.hsn_code) < need.digits:
         raise BusinessRuleError(f"HSN {row.hsn_code}: at least {need.digits} digits. {need.why}", code="hsn_digits")
     _unit_of(row)
-    return []
+    return _not_listed(row)
 
 
 def _check_hsn_of_year(ret, row) -> list[str]:
@@ -303,8 +318,13 @@ def _check_hsn_of_year(ret, row) -> list[str]:
     _unit_of(row)
     need = digits_needed(ret)
     if row.supplied_to:
-        return []
-    return [f"HSN {row.hsn_code}: {need.digits} digits are needed, except for sales to consumers. {need.why}"] if len(row.hsn_code) < need.digits else []
+        return _not_listed(row)
+    return [*([f"HSN {row.hsn_code}: {need.digits} digits are needed, except for sales to consumers. {need.why}"] if len(row.hsn_code) < need.digits else []), *_not_listed(row)]
+
+
+def _not_listed(row) -> list[str]:
+    said = hsn_list.warning(row.hsn_code)
+    return [said] if said else []
 
 
 def _unit_of(row):
@@ -321,10 +341,15 @@ def _check_series(ret, row) -> list[str]:
     for name in ("from_no", "to_no"):
         if not DOC_NO.match(getattr(row, name)):
             raise BusinessRuleError(f"{label(type(row), name)}: up to 16 letters, digits, / and -.")
+    count = series.span(row)
+    if count and row.total != count:
+        old = type(row).objects.filter(pk=row.pk).first() if row.pk else None
+        if not row.total or old and old.total == row.total == series.span(old) and (old.from_no, old.to_no) != (row.from_no, row.to_no):
+            row.total = count  # not typed, or worked out from the numbers before they were changed
     if row.total < 1:
-        raise BusinessRuleError("Total number: at least one document.")
+        raise BusinessRuleError("Total count: at least one document. It is worked out by itself when Sl. No. From and To are of one series.")
     if row.cancelled > row.total:
-        raise BusinessRuleError("Cancelled: not more than the total number.")
+        raise BusinessRuleError("Cancelled: not more than the total count.")
     return []
 
 
@@ -353,7 +378,8 @@ def _item(ret, value) -> GstItem | None:
 
 def _lines(ret, row, lines) -> tuple[list[dict], list[str]]:
     """Reads the lines and works out the tax of each. An amount that is given is kept: an invoice may round differently."""
-    on = getattr(row, "doc_date", None) or getattr(row, "supply_to", None) or ret.period_end
+    # the rate goes by the day of the document; an amendment keeps the rates of the day of its original
+    on = next((d for d in (getattr(row, name, None) for name in ("original_date", "original_to", "doc_date", "supply_to")) if d), ret.period_end)
     known, out, warnings = rules.options("gst_rate", on), [], []
     columns = {f.name: f for f in RateLine._meta.local_fields if hasattr(f, "decimal_places")}
     taxes, need = taxed_as(ret, row), None
@@ -372,6 +398,8 @@ def _lines(ret, row, lines) -> tuple[list[dict], list[str]]:
         line = {name: _number(given.get(name), label(type(row), name)) for name in RATES}
         if line["gst_rate"] not in known:
             warnings.append(f"{line['gst_rate'].normalize():f}% is not a rate of GST on {on:%d-%m-%Y}.")
+        elif few := rules.limited_warning(line["gst_rate"], on):
+            warnings.append(few)
         rate = Rate(line["gst_rate"], line["cess_rate"], line["state_cess_rate"], line["cess_per_unit"]) if taxes != NO_TAX else Rate()
         tax = rate.on(line["taxable_value"], line["quantity"], taxes == IGST)
         amounts = {name: _number(given[name], label(type(row), name)) if given.get(name) not in (None, "") else tax[name] for name in RateLine.AMOUNTS}
@@ -430,6 +458,8 @@ def put(ret: GstReturn, code: str, values: dict, row: PortalRow | None = None, l
     if not model.HAS_LINES:
         if row is None and model.TABLE == "NIL":
             row = model.objects.filter(ret=ret, supply_kind=values.get("supply_kind")).first()
+        if row is None and amend.wanted(model, values):  # a new amendment: what was filed comes in, with what was typed on top
+            values, _ = amend.restated(ret, model, values)
         row, warnings = save_row(ret, code, values, row)
         return row, 0, warnings
     head, given = {k: v for k, v in values.items() if k not in LINE}, {k: v for k, v in values.items() if k in LINE}

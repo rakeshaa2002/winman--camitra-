@@ -30,7 +30,8 @@ function useSending(call: () => Promise<unknown>) {
   return { busy, error, onSubmit: run };
 }
 
-export function SchedulePicker({ form, onSave, onClose }: { form: FormLine; onSave: (keys: string[]) => Promise<unknown>; onClose: () => void }) {
+/** Two questions, each from its own row of the return: which filed tables are amended, and which tables are shown. */
+export function SchedulePicker({ form, part, onSave, onClose }: { form: FormLine; part: "amend" | "items"; onSave: (keys: string[]) => Promise<unknown>; onClose: () => void }) {
   const all = form.choice ?? [];
   const [on, setOn] = useState(() => new Set(all.filter((c) => c.on).map((c) => c.key)));
   const sending = useSending(() => onSave(all.filter((c) => on.has(c.key)).map((c) => c.key)));
@@ -40,15 +41,15 @@ export function SchedulePicker({ form, onSave, onClose }: { form: FormLine; onSa
     <label key={c.key} className="group-switch"><input type="checkbox" name={c.key} checked={on.has(c.key)} disabled={c.has_data} onChange={() => flip(c.key)} /><span className="grow">{c.label}{c.has_data && <span className="muted small"> ({c.group ? "has amendments" : "has rows"}, so it stays)</span>}</span><span className="muted small">{c.ref}</span></label>
   );
   return (
-    <Dialog title={`Schedules of ${form.name}`} action="Show these" wide onClose={onClose} {...sending}>
-      {groups.map((g) => <fieldset key={g} className="amend-ticks stack" style={{ gap: 6 }}>
+    <Dialog title={part === "amend" ? `${form.name}, ${form.period}: amendments` : `Items of ${form.name}`} action={part === "amend" ? "Save" : "Show these"} wide onClose={onClose} {...sending}>
+      {part === "amend" && groups.map((g) => <fieldset key={g} className="amend-ticks stack" style={{ gap: 6 }}>
         <legend><b>{g}</b></legend>
         <div className="muted small">Ticking a table shows two more columns at the end of it, for what is amended. A row with them filled in is an amendment.</div>
         <div className="schedule-choice">{all.filter((c) => c.group === g).map(tick)}</div>
       </fieldset>)}
-      <div className="row"><button type="button" className="btn sm" autoFocus onClick={() => setOn((s) => new Set([...s, ...plain.map((c) => c.key)]))}>Select All</button><button type="button" className="btn sm" onClick={() => setOn((s) => new Set(all.filter((c) => c.has_data || (c.group && s.has(c.key))).map((c) => c.key)))}>Select None</button>
+      {part === "items" && <><div className="row"><button type="button" className="btn sm" autoFocus onClick={() => setOn((s) => new Set([...s, ...plain.map((c) => c.key)]))}>Select All</button><button type="button" className="btn sm" onClick={() => setOn((s) => new Set(all.filter((c) => c.has_data || (c.group && s.has(c.key))).map((c) => c.key)))}>Select None</button>
         <span className="muted small">The next return starts with the same ones.</span></div>
-      <div className="schedule-choice">{plain.map(tick)}</div>
+      <div className="schedule-choice">{plain.map(tick)}</div></>}
     </Dialog>
   );
 }

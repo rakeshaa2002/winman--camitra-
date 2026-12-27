@@ -86,7 +86,7 @@ def before_destroying(row: PortalRow):
 
 def _deleted(ret, lines, why, request, kind, title, notes=(), raw=None, raw_name="", raw_type="", seen=False) -> GstKeptFile:
     n = len({(x[0], x[1]) for x in lines})
-    return keep(ret.registration, kind, title or f"{n} row{'s' if n != 1 else ''} deleted from {ret}", ret, request, why, ("Deleted rows cannot be brought back. This is the record of what they were.", *notes), ROW_COLUMNS, lines, raw, raw_name, raw_type, seen=seen)
+    return keep(ret.registration, kind, title or f"{n} row{'s' if n != 1 else ''} deleted from {ret}", ret, request, why, ("This is the record of what they were. Only Undo brings a row back, in the table it was deleted from and within a day.", *notes), ROW_COLUMNS, lines, raw, raw_name, raw_type, seen=seen)
 
 
 def rows_record(ret: GstReturn, rows: list[PortalRow], kind: str, title: str, message: str, notes=(), request=None, raw=None, raw_name="", raw_type="") -> GstKeptFile:

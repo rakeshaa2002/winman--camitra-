@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorText } from "../format";
-import { gst } from "../gstApi";
+import { gst, ratesOn } from "../gstApi";
+import HsnPick from "./HsnPick";
 import type { Entry, MasterKind, Values } from "../gstApi";
 
 export const MASTER_NAMES: Record<MasterKind, { one: string; many: string }> = {
@@ -14,7 +15,7 @@ export default function MasterForm({ client, kind, entry, start, onSaved, onCanc
 }) {
   const lists = useQuery({ queryKey: ["gst-master", client, kind], queryFn: () => gst.master(client, kind) }).data?.lists;
   const [data, setData] = useState<Record<string, string | boolean>>(() => ({
-    ...(kind === "items" ? { description: "", is_service: false, hsn_code: "", uqc: "", gst_rate: "", cess_rate: "", cess_per_unit: "", state_cess_rate: "" } : { name: "", gstin: "", city: "" }),
+    ...(kind === "items" ? { description: "", is_service: false, hsn_code: "", uqc: "", gst_rate: "", cess_rate: "", cess_per_unit: "", state_cess_rate: "" } : { name: "", gstin: "", city: "", ...(kind === "customers" ? { kind: "" } : {}) }),
     ...Object.fromEntries(Object.entries({ ...start, ...entry }).filter(([k, v]) => k !== "id" && k !== "state_code" && k !== "warnings" && v !== undefined && v !== null).map(([k, v]) => [k, typeof v === "boolean" ? v : String(v)])),
   }));
   const [error, setError] = useState("");
@@ -48,10 +49,11 @@ export default function MasterForm({ client, kind, entry, start, onSaved, onCanc
           </div>
           {text("description", "Description", { autoFocus: true, required: true })}
           <div className="grid-2">
-            {text("hsn_code", service ? "HSN Code (SAC)" : "HSN Code", { inputMode: "numeric", maxLength: 8, required: true })}
+            <label className="field"><span>{service ? "HSN Code (SAC)" : "HSN Code"}</span>
+              <HsnPick className="input" label={service ? "HSN Code (SAC)" : "HSN Code"} service={service} text={String(data.hsn_code ?? "")} placeholder="Digits or words" onText={(t) => set("hsn_code", t)} onPick={(code) => set("hsn_code", code)} /></label>
             <label className="field"><span>Tax Rate (%)</span>
               <select className="select" name="gst_rate" required value={String(data.gst_rate)} onChange={(e) => set("gst_rate", e.target.value)}>
-                <option value="" />{lists?.rates?.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                <option value="" />{ratesOn(lists?.rates).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select></label>
             {!service && <label className="field"><span>Unit of measurement</span>
               <select className="select" name="uqc" required value={String(data.uqc)} onChange={(e) => set("uqc", e.target.value)}>
@@ -66,6 +68,11 @@ export default function MasterForm({ client, kind, entry, start, onSaved, onCanc
           {text("gstin", "GSTIN", { required: true, maxLength: 15, style: { textTransform: "uppercase" } })}
           <div className="grid-2">{text("city", "City")}
             <div className="field-shown"><span>State, from the GSTIN</span><b>{state || "-"}</b></div></div>
+          {kind === "customers" && <label className="field"><span>Registered as</span>
+            <select className="select" name="kind" value={String(data.kind ?? "")} onChange={(e) => set("kind", e.target.value)}>
+              <option value="">Regular taxpayer</option><option value="COMP">Composition taxpayer</option>{data.kind === "UIN" && <option value="UIN">UIN holder</option>}
+            </select>
+            <span className="muted small">GSTR-3B lists sales to composition taxpayers and UIN holders in other states apart. A UIN (embassies, UN bodies) is recognised by its number.</span></label>}
         </>}
         {error && <div className="alert err" role="alert">{error}</div>}
         <div className="row"><span className="grow" /><button type="button" className="btn" onClick={onCancel}>Cancel</button><button className="btn primary" disabled={busy}>Save</button></div>

@@ -17,7 +17,7 @@ from apps.core.models import audit_event
 from .models import GstReturn
 
 FORMS = ("GSTR1", "IFF")
-NOT_SALES = ("HSN", "DOC", "IST", "INW", "")
+NOT_SALES = ("HSN", "DOC", "ECO", "IST", "INW", "")
 
 
 def applies(ret: GstReturn) -> bool:

@@ -528,13 +528,14 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .period:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .period-note { display: flex; gap: 12px; align-items: center; }
 .period-note .btn { flex: none; }
+.period-note[data-season] { margin-bottom: 8px; }
 .gst-scroll { overflow: auto; flex: 1; }
 .gst-table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 760px; font-size: 13.5px; }
 .gst-table .form-title .btn.sm { padding: 4px 8px; font-size: 12.5px; }
 .gst-table .form-title { gap: 4px 6px; }
 .gst-table .btn.the-step { min-width: 84px; }
 .gst-table .form-title > span:has(> .the-step) { margin-left: auto; }
-.gst-table col.c-ref { width: 88px; } .gst-table col.c-count { width: 46px; } .gst-table col.c-amt { width: 96px; } .gst-table col.c-open { width: 40px; }
+.gst-table col.c-ref { width: 88px; } .gst-table col.c-count { width: 46px; } .gst-table col.c-amt { width: 96px; } .gst-table col.c-stage { width: 104px; } .gst-table col.c-open { width: 40px; }
 .gst-table thead th { position: sticky; top: 0; z-index: 2; background: var(--indigo); color: #fff; font-weight: 500; font-size: 12.5px; padding: 8px 6px 8px 8px; text-align: left; white-space: nowrap; }
 .gst-table thead th.num { text-align: right; }
 .gst-table td, .gst-table tbody th { padding: 6px 8px; border-bottom: 1px solid var(--line-2); text-align: left; font-weight: 400; }
@@ -549,6 +550,13 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .gst-table tr.line:focus td, .gst-table tr.line:focus th { background: var(--teal-soft); }
 .gst-table tr.line:focus th { box-shadow: inset 3px 0 0 var(--teal); }
 .gst-table tr.quarter.now th { font-weight: 500; }
+.gst-table td.stage { font-size: 12.5px; color: var(--muted); }
+.gst-table td.stage[data-stage=SENT], .gst-table td.stage[data-stage=FILED] { color: var(--ok); }
+.gst-table td.stage[data-stage=CHANGED], .gst-table td.stage[data-stage=PARTLY], .gst-table td.stage[data-stage=DELETING], .gst-table td.stage[data-stage=OPEN] { color: var(--warn); }
+.gst-table tr.pick th { color: var(--indigo); }
+.gst-table tr.remarks-line th { padding-left: 8px; } .gst-table tr.remarks-line b { font-weight: 600; color: var(--indigo); }
+.form-tick { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.quarterly-note { padding: 6px 16px; }
 .gst-table tr.total th, .gst-table tr.total td { font-weight: 600; color: var(--indigo); border-top: 1px solid var(--line); }
 .gst-table tr.total th { padding-left: 22px; }
 .status { font-size: 12.5px; color: var(--muted); } .status.late { color: var(--err); }
@@ -633,6 +641,9 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .figure input::placeholder { color: #c3c8d6; }
 .cell-tools { display: flex; gap: 4px; justify-content: flex-end; }
 .mini { border: 0; background: none; padding: 0; color: #0b6573; font-size: 12.5px; text-decoration: underline; }
+.fixed-form tr.row-change > td { background: var(--warn-soft); padding: 10px 12px; }
+.change-box { gap: 10px; } .change-box table { border-collapse: collapse; width: auto; } .fixed-form .change-box th, .fixed-form .change-box td { border: 0; padding: 3px 8px 3px 0; background: none; color: inherit; font-weight: 400; vertical-align: top; }
+.fixed-form .change-box thead th { font-size: 12.5px; color: var(--muted); } .change-box tbody th { min-width: 190px; padding-top: 9px !important; } .change-box td label { display: block; width: 128px; margin-left: auto; } .change-box input.num { width: 100%; text-align: right; } .change-box label span.small { display: block; text-align: right; }
 .form-note { margin-top: 5px; max-width: 120ch; }
 .pay-day { align-items: flex-end; }
 .methods { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -641,6 +652,34 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .methods th.on { background: var(--teal-soft); }
 .methods .num { text-align: right; }
 .methods tr.total th, .methods tr.total td { font-weight: 600; }
+
+/* ---------- GST: above every table: undo, Excel, delete, the tables beside it, help; and the filter */
+.gst-tools { position: relative; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); background: #fafbfe; }
+.gst-tools .grow { flex: 1; }
+.gst-tools .excel-menu [role=menu] { right: auto; left: 0; }
+.gst-help { flex-basis: 100%; max-height: 40vh; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+.gst-help dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 20px; margin: 0 0 8px; }
+.gst-help dl > div { display: flex; gap: 8px; } .gst-help dt { flex: 0 1 auto; min-width: 92px; max-width: 55%; font-weight: 500; } .gst-help dd { margin: 0; color: var(--muted); }
+.gst-help p { margin: 4px 0 0; }
+.gst-filter { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 6px; }
+.gst-filter .input { width: 270px; } .gst-filter .select { max-width: 330px; }
+.recon .gst-tools { border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+.hsn-check tr.bad td { background: var(--warn-soft); }
+.grid-table tr.text-row.given td { background: #f5f6fa; color: var(--muted); cursor: default; }
+.hsn-against { gap: 6px; margin-top: 6px; } .hsn-against .rest { gap: 8px; flex-wrap: wrap; } .hsn-against .rest select { max-width: 320px; }
+.series-hint { gap: 8px; } .series-hint .alert.stack { gap: 6px; }
+
+/* ---------- GST: footnotes and pending issues */
+.remarks { margin: 0; padding-left: 26px; } .remarks > li { padding: 7px 0; border-bottom: 1px solid var(--line-2); }
+.remark { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; } .remark .grow { flex: 1; min-width: 200px; } .remark .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.remarks .cleared .text { color: var(--muted); }
+
+/* ---------- GST: home page */
+.home-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 20px; align-items: start; }
+.home-fields .field-shown .btn { align-self: flex-start; }
+.home-quarterly { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; border-top: 1px solid var(--line-2); padding-top: 12px; }
+.home-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.home-lists h2 { margin-bottom: 8px; }
 
 /* ---------- GST: imports */
 .offers { border: 1px solid var(--line); border-radius: 9px; padding: 4px 8px 8px; margin: 0; }
@@ -719,9 +758,14 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .staging-table tbody tr.pair-end td { border-bottom: 1px solid #aeb6cf; }
 .staging-table tbody tr.text-row td.broke .cell-text { color: var(--err); font-weight: 600; }
 .staging-table td.state.whose { color: var(--muted); }
-/* the number of the invoice stays in sight when the amounts at the far end are typed */
-.staging-table.sides tr > :nth-child(2):not([colspan]) { position: sticky; left: 74px; z-index: 1; box-shadow: inset -1px 0 0 var(--line); } .staging-table.sides thead tr > :nth-child(2):not([colspan]), .staging-table.sides tfoot tr > :nth-child(2):not([colspan]) { z-index: 3; }
-.staging .grid-scroll:has(> .sides) { scroll-padding-left: 206px; }
+/* who it is from and the number of the invoice stay in sight when the amounts at the far end are typed */
+.staging-table .stuck { position: sticky; z-index: 1; } .staging-table .stuck.last { box-shadow: inset -1px 0 0 #aeb6cf; } .staging-table thead .stuck, .staging-table tfoot .stuck { z-index: 3; }
+.staging .grid-scroll:has(> .sides) { scroll-padding-left: calc(var(--stuck) + 6px); }
+@media (max-width: 900px) { .staging-table .stuck.more { left: auto !important; box-shadow: none; } .staging .grid-scroll:has(> .sides) { scroll-padding-left: 220px; } } /* no room for three */
+.ims .commit-bar { flex-wrap: wrap; gap: 8px 10px; } .ims-send .input { padding: 4px 7px; } .ims-send .grow { min-width: 320px; }
+@media (max-width: 760px), (max-height: 820px) { .gst-import.ims { height: auto; } .ims .import-body { flex: none; } .ims-send .grow { min-width: 0; } } /* two bars leave no room for the list */
+.ims-names { max-height: 30vh; overflow: auto; } .ims-reduce td { vertical-align: top; } .ims-parts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 7px; } .ims-parts .field { width: 118px; }
+.recon-notes { display: flex; gap: 12px; align-items: center; } .recon-notes h2 { font-size: 15px; } .recon-says .select { padding: 4px 8px; }
 .recon .recon-sources { display: flex; flex-wrap: wrap; gap: 6px 26px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; }
 .recon-sources > div, .ignored { display: flex; gap: 8px; align-items: center; } .ignored { margin-left: auto; } .ignored .input { width: 74px; padding: 3px 7px; margin-left: 4px; } .ignored .select { padding: 3px 6px; }
 .recon-steps { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
@@ -1016,6 +1060,26 @@ table.list tr.from-portal td, table.list tr.from-portal:hover td { background: #
 .csheet-page .shell { grid-template-columns: minmax(0, 1fr); } .csheet-page .topbar { overflow-x: auto; }
 @media (max-width: 1180px) { .csheet .cols { grid-template-columns: minmax(0, 1fr); } .csheet aside { position: static; max-height: none; order: -1; } }
 @media (max-width: 600px) { .csheet .top, .csheet .info, .csheet .above { padding-inline: 12px; } .csheet .cols { padding: 0 12px 24px; } .csheet .top label { margin: 0; } .csheet .info > * { flex: 1 1 140px; } .csheet .info label > * { width: 100%; } }
+/* ---------- the menu Forms, papers, tasks and the data of the year (GstForms.tsx, GstPaper.tsx, GstTasks.tsx, GstYearData.tsx) */
+.forms-menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px 18px; align-items: start; }
+.forms-menu section { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.forms-menu h3 { background: var(--indigo-soft); color: var(--indigo); padding: 8px 12px; font-size: 13.5px; } .forms-menu section > .muted { padding: 6px 12px; }
+.forms-menu button { display: flex; flex-direction: column; gap: 2px; border: 0; border-top: 1px solid var(--line-2); background: none; text-align: left; padding: 8px 12px; font: inherit; color: inherit; cursor: pointer; }
+.forms-menu button b { font-weight: 500; } .forms-menu button .row { gap: 8px; } .forms-menu button:not([aria-disabled=true]):hover { background: var(--teal-soft); }
+.forms-menu button[aria-disabled=true] { cursor: default; } .forms-menu button[aria-disabled=true] b { color: var(--muted); }
+.forms-menu button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.count-dot { margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #fff; color: var(--indigo); font-size: 11.5px; font-weight: 600; display: inline-block; text-align: center; } .count-dot.late { background: var(--warn); color: #fff; }
+.paper-table tr.total td { font-weight: 600; background: #f6f7fc; } .paper-table tr.heading td { font-weight: 600; color: var(--indigo); } .paper-head { flex-wrap: wrap; }
+.paper-table .num, .yearly-rows .num { white-space: nowrap; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; } .seg button { border: 0; background: #fff; padding: 6px 12px; font: inherit; cursor: pointer; } .seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--indigo); color: #fff; font-weight: 500; } .seg button:not(.on):hover { background: var(--indigo-soft); } .seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.go-line.link { color: var(--indigo); text-decoration: underline; text-underline-offset: 2px; }
+@media print {
+  @page wide { size: A4 landscape; margin: 11mm; }
+  .print-sheet.gst-paper { page: wide; font-size: 8.5pt; } .gst-paper h1 { font-size: 14pt; margin: 0 0 2pt; } .gst-paper h2 { font-size: 10.5pt; margin: 9pt 0 4pt; break-after: avoid; } .gst-paper p { margin: 2pt 0; }
+  .print-sheet.gst-paper table { margin-bottom: 6pt; } .print-sheet.gst-paper :is(th, td) { padding: 2.5pt 4pt; } .print-sheet.gst-paper thead { display: table-header-group; } .gst-paper tr { break-inside: avoid; }
+  .gst-paper tr.heading td, .print-sheet.gst-paper tr.total td { font-weight: 600; background: none; }
+}
 /* the computation on paper (ComputationPaper.tsx) */
 @media print {
   html:has(.paper), body:has(.paper) { background: #fff; }

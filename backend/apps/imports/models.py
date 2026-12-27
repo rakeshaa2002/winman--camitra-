@@ -18,7 +18,7 @@ from apps.core.models import BaseModel, FirmScopedModel
 
 KINDS = [("FORM16", "Form 16"), ("26AS", "Form 26AS"), ("AIS", "AIS"), ("TIS", "TIS"), ("ROLLOVER", "Last year's data")]
 GST_KINDS = [("TALLY_SALES", "Tally sales register"), ("TALLY_PURCHASES", "Tally purchase register"), ("GSTR1_JSON", "GSTR-1 JSON"), ("GSTR1_TALLY", "GSTR-1 JSON of Tally"), ("GST_EXCEL", "Excel workbook of this software"),
-             ("GSTR2A_JSON", "GSTR-2A JSON"), ("GSTR2B_JSON", "GSTR-2B JSON"), ("GSTR4A_EXCEL", "GSTR-4A Excel"), ("GSTR9_JSON", "GSTR-9 JSON"), ("GSTR9_HSN", "HSN summary of GSTR-9"), ("BOOKS_TYPED", "Purchases typed in")]
+             ("GSTR2A_JSON", "GSTR-2A JSON"), ("GSTR2B_JSON", "GSTR-2B JSON"), ("GSTR4A_EXCEL", "GSTR-4A Excel"), ("GSTR9_JSON", "GSTR-9 JSON"), ("GSTR9_HSN", "HSN summary of GSTR-9"), ("BOOKS_TYPED", "Purchases typed in"), ("IMS_JSON", "Invoice Management System (JSON)")]
 ORIGINS = [("FILE", "A file, or typed in"), ("PORTAL", "The portal")]
 IMPORT_STATUS = [
     ("waiting", "Waiting for the portal"), ("columns", "Columns to be assigned"),

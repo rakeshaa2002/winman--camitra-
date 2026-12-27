@@ -24,7 +24,7 @@ from decimal import Decimal
 from django.db.models import F, Sum
 
 from . import amend, entries, figures, matching, reconcile, rules
-from .models import (TWOB, Amending, GstConsumerSale, GstExemptSupply, GstExport, GstInvoice, GstInwardDocument, GstLargeSale, GstNote, GstNoteUnregistered, GstReconciliation, GstReconRow, GstRegistration, GstReturn, PortalRow)
+from .models import (TWOB, Amending, GstConsumerSale, PeriodAmendment, GstExemptSupply, GstExport, GstInvoice, GstInwardDocument, GstLargeSale, GstNote, GstNoteUnregistered, GstReconciliation, GstReconRow, GstRegistration, GstReturn, PortalRow)
 from .periods import Period, month_start
 from .reading import once
 from .sums import FORM_OF_SALES, HEADS, MINUS, VALUES, ZERO
@@ -106,7 +106,7 @@ def _amounts(x) -> dict:
 
 def _signed(row, times: int = 1) -> dict[tuple, dict]:
     """(row of the form it is about, rate) -> what the document adds to it. A credit note takes off."""
-    sign = -times if getattr(row, "note_type", "") in MINUS else times
+    sign = -times if getattr(row, "note_type", "") in MINUS or getattr(row, "advance_kind", "") in MINUS else times
     base, out = base_of(row.TABLE, _kind(row), bool(getattr(row, "reverse_charge", False))), defaultdict(nothing)
     for x in row.lines.all():
         for name, v in _amounts(x).items():
@@ -132,7 +132,7 @@ def _is_more(of: dict) -> bool:
 
 def _about(row) -> dt.date:
     """The day that says which year it belongs to."""
-    if isinstance(row, GstConsumerSale):
+    if isinstance(row, PeriodAmendment):
         return row.original_from or row.supply_from
     return (row.original_date if row.is_amendment else None) or row.doc_date
 
@@ -214,7 +214,8 @@ def _named(row, why: str = "") -> dict:
 
 def _amendments_in(reg, rets: list[GstReturn]) -> list:
     wanted = {r.pk: r for r in rets if r.pk in amend.amending(reg.pk)}
-    found = [row for r in wanted.values() for row in amend.amendments(r)] if wanted else []
+    # table 14 is not in the totals of the year: 5C1 of GSTR-9 comes from GSTR-3B
+    found = [row for r in wanted.values() for row in amend.amendments(r) if row.HAS_LINES] if wanted else []
     for row in found:
         row.ret = wanted.get(row.ret_id, row.ret)
     return found
@@ -330,7 +331,7 @@ def _summaries(reg, year: Period) -> dict:
             out["reverse"][v] += held[figures.INWARD_RC][v]
         out["operator"] += held["3.1.1(ii)"]["value"]
         given = figures.suggested_itc(r)
-        for key, _, _ in (*figures.ITC_AVAILABLE, *figures.ITC_REVERSED, *figures.ITC_OTHER):
+        for key, _, _ in figures.rows_of([*figures.ITC_AVAILABLE, *figures.ITC_REVERSED, *figures.ITC_OTHER], r):
             for h, v in sheet.heads(key, given.get(key)).items():
                 out["itc"][key][h] += v
         n = figures.set_off(sheet)
@@ -383,10 +384,14 @@ def statement_documents(reg, year: Period, source: str) -> list[GstInwardDocumen
     return [d for d in found if id(d) not in old]
 
 
+def in_8a(d: GstInwardDocument) -> bool:
+    return d.doc_kind in ("INV", "DN", "CN") and not d.reverse_charge and d.itc_available != "N"
+
+
 def _per_statement(reg, year, source) -> tuple[dict, int]:
     out, n = dict.fromkeys(HEADS, ZERO), 0
     for d in statement_documents(reg, year, source):
-        if d.doc_kind not in ("INV", "DN", "CN") or d.reverse_charge or d.itc_available == "N":
+        if not in_8a(d):
             continue
         n += 1
         for x in d.lines.all():

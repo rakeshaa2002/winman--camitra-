@@ -66,6 +66,9 @@ def _of_9(ret, n: annual.Gstr9) -> tuple[list, list]:
     off = {h: v for h, v in n.of("6J").items() if v}
     if off:
         warnings.append(_said("ITC", "", f"6J is not zero ({_heads(off)}): the credit split up in 6B to 6H is not the credit taken in GSTR-3B. Credit of the preceding year does not belong in items 6 and 7.", ""))
+    one_row = {h: v for h, v in n.of("7C").items() if v}
+    if one_row and not any(k.startswith(("7A2.", "7C.", "7D.", "7E.")) for k in n.sheet.typed):
+        warnings.append(_said("ITC", "", f"7C has the whole of row 4(B)(1) of GSTR-3B ({_heads(one_row)}), which is for rules 38, 42 and 43 and s.17(5) together. Here each of them has its own row: split it.", ""))
     over = {h: v for h, v in n.of("8D").items() if v < 0}
     if over:
         warnings.append(_said("ITC", "", f"8D is below zero ({_heads(over)}): more credit was taken than the suppliers declared. The department asks about it.", ""))

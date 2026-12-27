@@ -14,16 +14,19 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.core.exceptions import BusinessRuleError
+from apps.core.models import audit_event
 
-from . import entries, forms, history, reconcile, rules, setoff, sums
-from .models import WHITE, GstCellRule, GstChallan, GstFigure, GstInterState, GstInward, GstPayment, GstRegistration, GstReturn
+from . import carried, entries, forms, history, ims_issued, reconcile, rules, setoff, sums
+from .models import FORM_NAMES, WHITE, GstCellRule, GstChallan, GstFigure, GstInterState, GstInward, GstPayment, GstRegistration, GstReturn
 from .periods import MONTH, QUARTER, Period
+from .reading import once
 from .setoff import USES, rupee
 from .sums import HEADS, ZERO
 
-NAMES = {"value": "Taxable value", "igst": "IGST", "cgst": "Central Tax", "sgst": "State Tax", "cess": "Cess"}
+NAMES = {"value": "Taxable value", "igst": "IGST", "cgst": "Central Tax", "sgst": "State Tax", "cess": "Cess", "tax": "Total Tax"}
 TWIN = {"cgst": "sgst", "sgst": "cgst"}
 WHOLE = "Whole rupees only. Decimals are allowed for interest only."
+CHANGE = "This is worked out. To have another figure here use 'Change' and say why: the reason goes into the change log."
 
 
 class Sheet:
@@ -31,7 +34,9 @@ class Sheet:
         self.ret, self.payment = ret, payment
         owner = {"ret": ret} if ret else {"payment": payment}
         there = (ret or payment) is not None and (ret or payment).pk
-        self.typed = dict(GstFigure.objects.filter(**owner).values_list("key", "value")) if there else {}
+        held = list(GstFigure.objects.filter(**owner).select_related("updated_by")) if there else []
+        self.typed = {f.key: f.value for f in held}
+        self.changed = {f.key: f for f in held if f.reason}
         self.portal = {c.key: c for c in ret.cells.select_related("converted_by")} if ret else {}
         self.locked = bool(ret and ret.lock())
         self.inputs: dict[str, dict] = {}
@@ -50,6 +55,17 @@ class Sheet:
         over = suggested is not None and key in self.typed and self.typed[key] != suggested
         return {"key": key, "value": self.number(key, suggested) if key in self.typed or suggested is not None else None, "editable": not self.locked, "shade": WHITE, "worked_out": suggested is not None and not over, "typed_over": over,
                 "suggested": suggested, "from": from_ if suggested is not None else ""}
+
+    def worked(self, key: str, said: str, value: Decimal, group: str) -> dict:
+        """A figure that is worked out and is changed only on purpose, with a reason (change()). group: what is changed with it."""
+        self.inputs[key] = {"said": said, "whole": True, "low": 0, "twin": "", "change": group, "worked": value}
+        over = key in self.typed and self.typed[key] != value
+        return {"key": key, "value": self.number(key, value), "editable": False, "shade": WHITE, "worked_out": not over, "typed_over": over, "suggested": value, "from": "", "group": group}
+
+    def why(self, keys) -> str:
+        """Who changed one of these figures, when, and why."""
+        f = next((self.changed[k] for k in keys if k in self.changed), None)
+        return f"Changed{f' by {f.updated_by.username}' if f.updated_by_id else ''} on {timezone.localtime(f.updated_at):%d-%m-%Y}: {f.reason}" if f else ""
 
     def row(self, key: str, said: str, columns, suggested: dict | None = None, **more) -> dict:
         twins = more.pop("twins", False)
@@ -84,10 +100,16 @@ def _add(*of: dict) -> dict:
 
 NETTING = "Total Taxable Value = Invoices + Debit notes - Credit notes + Advances received (invoices not issued in the same month) - Advances adjusted earlier against invoices."
 ECO = "Supplies through E-commerce operator u/s 9(5)*"
+# The rows of the form: (number, name, columns), and a fourth where a later law brings one: see forms.in_force()
 OUT_ROWS = [("3.1(a)", "Outward taxable supplies (other than below)", sums.VALUES), ("3.1(b)", "Exports / SEZ supply (zero rated)", ("value", "igst", "cess")), ("3.1(c)", "Nil Rated / Exempted", ("value",)),
             ("3.1(e)", "Non-GST outward supplies", ("value",)), ("3.1.1(ii)", ECO, ("value",))]
-FROM_SALES = ("3.1(a)", "3.1(b)", "3.1(c)", "3.1(e)")
+FROM_SALES = ("3.1(a)", "3.1(b)", "3.1(c)", "3.1(e)", sums.BY_OPERATOR)  # the last only if GSTR-1 has such sales
 INWARD_RC = "3.1(d)"
+
+
+def rows_of(rows: list[tuple], ret: GstReturn) -> list[tuple]:
+    """Those of these rows the form has in the period of the return."""
+    return forms.in_force(rows, ret.period_end)
 
 
 def sales_of(ret: GstReturn) -> GstReturn | None:
@@ -95,15 +117,38 @@ def sales_of(ret: GstReturn) -> GstReturn | None:
     return ret.registration.returns.filter(form="GSTR1", period_start=ret.period_start, period_end=ret.period_end).first()
 
 
-def sales_sources(ret: GstReturn) -> list[GstReturn]:
-    """The GSTR-1 and, for a quarter, the invoices furnished in its first months that are not in it again."""
-    first = sales_of(ret)
-    before = ret.registration.returns.filter(form="IFF", period_start__gte=ret.period_start, period_end__lte=ret.period_end, filed_on__isnull=False)
-    return [*([first] if first else []), *before]
+def by_itself(ret: GstReturn) -> bool:
+    """Whether GSTR-3B of this period takes its sales from GSTR-1, GSTR-1A and IFF without being asked, as they are entered
+    here. Before that it was a question on the screen, and only a filed GSTR-1 could be taken."""
+    return rules.applies("sales_fill_summary", ret.period_start)
+
+
+def sales_sources(ret: GstReturn, everything: bool = False) -> list[GstReturn]:
+    """The GSTR-1 and, for a quarter, the invoices furnished in its first months that are not in it again. Where GSTR-3B takes
+    them by itself (or everything is asked for): GSTR-1A too, and what is entered and not filed yet."""
+    first, alone = sales_of(ret), everything or by_itself(ret)
+    before = ret.registration.returns.filter(form="IFF", period_start__gte=ret.period_start, period_end__lte=ret.period_end, **({} if alone else {"filed_on__isnull": False}))
+    corrected = correction_of(ret) if alone else None
+    return [*([first] if first else []), *before, *([corrected] if corrected else [])]
+
+
+def not_filed_yet(ret: GstReturn) -> list[GstReturn]:
+    """Sales that are in this GSTR-3B although the return they are in is not recorded as filed. Empty ones do not count."""
+    all_of_them = ret.autofill and by_itself(ret)
+    return [r for r in sales_sources(ret, True) if r.filed_on is None and entries.tables_of(r)] if all_of_them or states_fixed(ret) else []
+
+
+def filled_note(ret: GstReturn) -> str:
+    """What stands on the screen in place of the question."""
+    open_ = not_filed_yet(ret)
+    return ("The outward supplies come from GSTR-1, GSTR-1A and IFF by themselves. A figure can be typed over." +
+            (f" Not filed yet: {', '.join(str(r) for r in open_)}. What is entered there is counted here, and changes with it." if open_ else ""))
 
 
 def why_no_autofill(ret: GstReturn) -> str:
-    """Drafts never go from one return into another: only a GSTR-1 that was filed can fill GSTR-3B."""
+    """Where it is a question: drafts never go from one return into another, so only a GSTR-1 that was filed can fill GSTR-3B."""
+    if by_itself(ret):
+        return ""
     first = sales_of(ret)
     if first is None or first.filed_on is None:
         return f"GSTR-1 {ret.period.label} is not filed yet. Only a filed GSTR-1 fills this return."
@@ -116,12 +161,20 @@ def correction_of(ret: GstReturn) -> GstReturn | None:
 
 
 def autofill_note(ret: GstReturn) -> str:
-    return "(adjust GSTR-1A details manually)" if correction_of(ret) else ""
+    return "(adjust GSTR-1A details manually)" if correction_of(ret) and not by_itself(ret) else ""
+
+
+def autofill_row(ret: GstReturn) -> dict | None:
+    """The question on the screen. None: it is not asked, the sales come by themselves."""
+    if by_itself(ret) and (ret.autofill or ret.pk is None):
+        return None
+    why = why_no_autofill(ret)
+    return {"label": " ".join(x for x in ("Auto-fill values based on GSTR-1 data?", autofill_note(ret)) if x), "on": ret.autofill, "available": not why, "why": why}
 
 
 def correction_note(ret: GstReturn) -> str:
     """By how much GSTR-1A changes the sales of the period, row by row: what has to be adjusted by hand."""
-    one = correction_of(ret)
+    one = None if by_itself(ret) and ret.autofill else correction_of(ret)
     changes = sums.outward([one], clamp=False) if one else {}
     said = [f"{key}: {', '.join(f'{NAMES[c]} {chr(43) if v > 0 else chr(8722)} Rs {rules.rupees(abs(v))}' for c, v in changes[key].items() if v)}" for key in FROM_SALES if key in changes and any(changes[key].values())]
     if not said:
@@ -129,8 +182,56 @@ def correction_note(ret: GstReturn) -> str:
     return f"{one}{'' if one.filed_on else ' (not filed yet)'} changes the sales of this period by {'; '.join(said)}. The auto-fill here takes GSTR-1 only: adjust the rows above by it, so that they agree with the portal."
 
 
+def _with_rejected(ret) -> dict:
+    """The sales of the period, and the credit notes of earlier ones that customers rejected in IMS."""
+    return sums.outward(sales_sources(ret), extra=ims_issued.added_back(ret.registration, ret.period))
+
+
 def _from_sales(ret) -> dict | None:
-    return sums.outward(sales_sources(ret)) if ret.autofill else None
+    if not ret.autofill:
+        return None
+    kept_with_it = (ret.frozen or {}).get("sales")
+    return _numbers(kept_with_it) if kept_with_it is not None else _with_rejected(ret)
+
+
+def has_sales(ret: GstReturn) -> bool:
+    """Whether something comes over from GSTR-1. Then it is no nil return, although nothing is typed in it."""
+    held = _from_sales(ret) if ret.form == "GSTR3B" else None
+    return any(v for key, of in (held or {}).items() if key != "states" for v in of.values())
+
+
+def _numbers(held):
+    return {k: _numbers(v) for k, v in held.items()} if isinstance(held, dict) else Decimal(held)
+
+
+def _texts(held):
+    return {k: _texts(v) for k, v in held.items()} if isinstance(held, dict) else str(held)
+
+
+def _states(ret: GstReturn) -> dict:
+    """Table 3.2 where the portal lets nobody type it: from GSTR-1, GSTR-1A and IFF, whatever is chosen for table 3.1."""
+    held = ret.frozen or {}
+    kept_with_it = held["states"] if "states" in held else (held.get("sales") or {}).get("states")
+    return _numbers(kept_with_it) if kept_with_it is not None else sums.outward(sales_sources(ret, True))["states"]
+
+
+def keep_sales(ret: GstReturn, anew: bool = False):
+    """Keeps the sales with the GSTR-3B that is checked or filed with them. GSTR-1 may be open still: what is entered there
+    later does not change what went to the portal. A change in this return, or in the sales while this one is open, takes
+    it away again (GstReturn.hold_open)."""
+    if ret.form != "GSTR3B" or ret.frozen and not anew:
+        return
+    held = {}
+    if ret.autofill and by_itself(ret):
+        held["sales"] = _texts(_with_rejected(ret))
+    elif states_fixed(ret):
+        held["states"] = _texts(sums.outward(sales_sources(ret, True))["states"])
+    left = carried.left_after(ret)
+    if left:
+        held["ledgers"] = left
+    if held or ret.frozen:
+        ret.frozen = held or None
+        GstReturn.objects.filter(pk=ret.pk).update(frozen=ret.frozen)
 
 
 def _fixed_note(ret, cells: str) -> str:
@@ -139,10 +240,15 @@ def _fixed_note(ret, cells: str) -> str:
     return rule.reason if rule and (rule.valid_to is None or rule.valid_to >= ret.period_end) else ""
 
 
+def states_fixed(ret: GstReturn) -> bool:
+    """Whether the portal lets nobody type table 3.2 for this period: it has it from GSTR-1, GSTR-1A and IFF."""
+    return ret.form == "GSTR3B" and bool(once(("states_fixed", ret.period_end), lambda: _fixed_note(ret, "3.2")))
+
+
 def outward_values(sheet: Sheet, filled: dict | None) -> dict[str, dict]:
     out = {}
-    for key, _, columns in OUT_ROWS:
-        given = filled[key] if filled and key in FROM_SALES else None
+    for key, _, columns in rows_of(OUT_ROWS, sheet.ret):
+        given = filled.get(key) if filled else None
         out[key] = {c: sheet.number(f"{key}.{c}", None if given is None else given.get(c, ZERO)) if c in columns else ZERO for c in sums.VALUES}
     out[INWARD_RC] = {c: sheet.number(f"{INWARD_RC}.{c}") for c in sums.VALUES}
     return out
@@ -151,16 +257,20 @@ def outward_values(sheet: Sheet, filled: dict | None) -> dict[str, dict]:
 def outward(sheet: Sheet) -> list[dict]:
     ret = sheet.ret
     filled = _from_sales(ret)
-    rows = [{**sheet.row(key, said, columns, filled[key] if filled and key in FROM_SALES else None, from_="GSTR-1", twins=True), "ref": key} for key, said, columns in OUT_ROWS]
+    from_ = (" and ".join(dict.fromkeys(FORM_NAMES[r.form] for r in sales_sources(ret))) if by_itself(ret) else "") or "GSTR-1"
+    rows = [{**sheet.row(key, said, columns, filled.get(key) if filled else None, from_=from_, twins=True), "ref": key} for key, said, columns in rows_of(OUT_ROWS, ret)]
     held = outward_values(sheet, filled)
-    rows.append(shown("total", "Total", {c: sum((held[k][c] for k, _, _ in OUT_ROWS), ZERO) for c in sums.VALUES}, "total"))
+    rows.append(shown("total", "Total", {c: sum((held[k][c] for k, _, _ in rows_of(OUT_ROWS, ret)), ZERO) for c in sums.VALUES}, "total"))
     rows.append({**sheet.row(INWARD_RC, "Inward supplies with reverse charge", sums.VALUES, twins=True), "ref": INWARD_RC})
-    return [_block(rows, notes=("* where tax is paid by the E-commerce operator", NETTING, correction_note(ret), _fixed_note(ret, "3.1"),
-                                filled and "Sales with reverse charge come over with their value only: the customer pays that tax. The row u/s 9(5) is not in GSTR-1 here and is typed."))]
+    for r in rows:
+        if set(r["cells"]) & set(HEADS):  # the others are entered with their value only
+            r["cells"]["tax"] = {"value": sum((r["cells"][h]["value"] or ZERO for h in HEADS if h in r["cells"]), ZERO), "editable": False}
+    return [_block(rows, (*sums.VALUES, "tax"), notes=("* where tax is paid by the E-commerce operator", NETTING, correction_note(ret), ims_issued.note(ret), _fixed_note(ret, "3.1"),
+                                filled and "Sales with reverse charge come over with their value only: the customer pays that tax. " + ("" if sums.BY_OPERATOR in filled else "GSTR-1 has nothing under 'Operator pays the tax u/s 9(5)', so that row is typed.")))]
 
 
 ITC_AVAILABLE = [("4(A)(1)", "Import of Goods", ("igst", "cess")), ("4(A)(2)", "Import of Services", ("igst", "cess")), ("4(A)(3)", "Other inward supplies liable to reverse charge", HEADS), ("4(A)(4)", "ISD credits", HEADS), ("4(A)(5)", "Others", HEADS)]
-ITC_REVERSED = [("4(B)(1)a", "Partly used for taxable supplies (CGST Rules 42 & 43)", HEADS), ("4(B)(1)b", "ITC not available u/s 17(5) / CGST Rule 38", HEADS), ("4(B)(2)", "Others", HEADS)]
+ITC_REVERSED = [("4(B)(1)", "As per rules 38, 42, 43 and s.17(5)", HEADS), ("4(B)(2)", "Others", HEADS)]
 ITC_OTHER = [("4(D)(1)", "ITC reversed earlier - reclaimed now", HEADS), ("4(D)(2)", "Ineligible ITC u/s 16(4) & ITC restricted due to State mismatch", HEADS)]
 
 
@@ -175,7 +285,7 @@ def suggested_itc(ret: GstReturn) -> dict[str, dict]:
 
 def itc_values(sheet: Sheet) -> tuple[dict, dict]:
     given = suggested_itc(sheet.ret)
-    available, reversed_ = (_add(*(sheet.heads(k, given.get(k)) for k, _, _ in of)) for of in (ITC_AVAILABLE, ITC_REVERSED))
+    available, reversed_ = (_add(*(sheet.heads(k, given.get(k)) for k, _, _ in rows_of(of, sheet.ret))) for of in (ITC_AVAILABLE, ITC_REVERSED))
     return available, reversed_
 
 
@@ -187,15 +297,41 @@ def itc_net(sheet: Sheet) -> dict:
 def itc(sheet: Sheet) -> list[dict]:
     available, reversed_ = itc_values(sheet)
     given = suggested_itc(sheet.ret)
-    line = lambda of: [{**sheet.row(key, said, columns, given.get(key), from_="the reconciliation with GSTR-2B"), "ref": key.rstrip("ab")} for key, said, columns in of]  # noqa: E731
+    line = lambda of: [{**sheet.row(key, said, columns, given.get(key), from_="the reconciliation with GSTR-2B"), "ref": key} for key, said, columns in rows_of(of, sheet.ret)]  # noqa: E731
     return [_block([heading("ITC available"), *line(ITC_AVAILABLE), shown("4(A)", "Total", available, "sub"), heading("ITC Reversed"), *line(ITC_REVERSED), shown("4(B)", "Total", reversed_, "sub"),
                     {**shown("4(C)", "Net ITC Available", itc_net(sheet), "total"), "ref": "4(C)"}, heading("Other Details"), *line(ITC_OTHER),
-                    _reconciled(sheet.ret)], HEADS,
-                   notes=("ITC reclaimed now is also part of 'Others' under ITC available. The row under Other Details only tells the portal how much of it is.",))]
+                    _reconciled(sheet)], HEADS,
+                   notes=("ITC reclaimed now is also part of 'Others' under ITC available. The row under Other Details only tells the portal how much of it is.",)), *_ledgers(sheet)]
 
 
-def _reconciled(ret: GstReturn) -> dict:
-    """The result of the reconciliation. It says itself where it comes from."""
+def _ledgers(sheet: Sheet) -> list[dict]:
+    """The two statements of the portal that the credit is held against (carried.py). Only for periods that have them."""
+    held = carried.balances(sheet)
+    if not held:
+        return []
+    rows = []
+    for name, of in held.items():
+        _, plus, minus, said, where = carried.STATEMENTS[name]
+        rows += [heading(said),
+                 {**sheet.row(f"4.{name}", "Balance before this return", HEADS, of["proposed"], from_="the return before"), "note": f"As the portal shows it: {where}" if of["proposed"] is None else "What the return before left. Hold it against the portal"},
+                 shown(f"{name}.plus", f"Added now: {' + '.join(plus)}", of["plus"]), shown(f"{name}.minus", f"Used now: {' + '.join(minus)}", of["minus"]), shown(f"{name}.after", "Balance after this return", of["after"], "sub", carried.short(name, of))]
+    return [_block(rows, HEADS, title="Statements of the portal: they must not go below zero", notes=("Kept here for checking. These balances are not part of the return.",))]
+
+
+def off_reconciled(sheet: Sheet) -> dict:
+    """By how much Net ITC Available is not what the reconciliation gave, by head. Empty: it is the same, or there is none."""
+    result = reconcile.result_for(sheet.ret)
+    net = itc_net(sheet) if result else {}
+    return {h: v for h in net if (v := net[h] - result["total"][h])}
+
+
+def said_off(off: dict) -> str:
+    return ", ".join(f"{NAMES[h]} Rs {rules.rupees(abs(v))} {'more' if v > 0 else 'less'}" for h, v in off.items())
+
+
+def _reconciled(sheet: Sheet) -> dict:
+    """The result of the reconciliation. It says itself where it comes from, and whether the return has something else."""
+    ret = sheet.ret
     result, period = reconcile.result_for(ret), ret.period
     if result is None:
         begun = reconcile.find(ret.registration, period)
@@ -206,23 +342,46 @@ def _reconciled(ret: GstReturn) -> dict:
     note = f"ITC in Books rows and in 2B only rows. Completed on {timezone.localtime(recon.completed_at):%d-%m-%Y}{f' by {recon.completed_by.username}' if recon.completed_by_id else ''}; it changes when the reconciliation changes."
     if result["unanswered_books"]:
         note += f" Includes {result['unanswered_books']} row{'s' if result['unanswered_books'] != 1 else ''} of the books where 'ITC Availability' is not updated."
+    off = off_reconciled(sheet)
+    if off:
+        note += f" Net ITC Available above is different: {said_off(off)}."
     return {**shown("reconciled", f"{RECONCILED}: GSTR-2B vs Books, {period.label}, {made}", result["total"], "sub", note), "go": "reconcile"}
 
 
-EXEMPT_INWARD = [("5(1)", "From a supplier under composition scheme, Exempt and Nil rated supply"), ("5(2)", "Non GST supply")]
+EXEMPT_INWARD = [("5(1)", "Composition, Exempt and Nil rated supplies"), ("5(2)", "Non-GST supplies")]
+WHERE_FROM = {"inter": "Inter-State", "intra": "Within State"}
 
 
 def exempt_inward(sheet: Sheet) -> list[dict]:
-    rows = [{"key": key, "label": said, "cells": {c: sheet.cell(f"{key}.{c}", f"{said}, {name}", low=0) for c, name in (("inter", "Inter-State"), ("intra", "Within State"))}} for key, said in EXEMPT_INWARD]
-    return [{"title": "", "ref": "5", "columns": [{"name": "inter", "label": "Inter-State supplies"}, {"name": "intra", "label": "Within State supplies"}], "rows": rows, "notes": []}]
+    rows = [{"key": key, "label": said, "cells": {c: sheet.cell(f"{key}.{c}", f"{said}, {name}", low=0) for c, name in WHERE_FROM.items()}} for key, said in EXEMPT_INWARD]
+    held = {key: {c: sheet.number(f"{key}.{c}") for c in WHERE_FROM} for key, _ in EXEMPT_INWARD}
+    rows.append(shown("total", "Total", {c: sum((of[c] for of in held.values()), ZERO) for c in WHERE_FROM}, "total"))
+    for r in rows:
+        r["cells"]["total"] = {"value": sum((r["cells"][c]["value"] or ZERO for c in WHERE_FROM), ZERO), "editable": False}
+    return [{"title": "", "ref": "5", "columns": [*({"name": c, "label": f"{said} supplies"} for c, said in WHERE_FROM.items()), {"name": "total", "label": "Total"}], "rows": rows, "notes": []}]
+
+
+TO_CHANGE = "Once GSTR-1 is filed: to change, file GSTR-1A."
+
+
+def typed_inter_state(ret: GstReturn):
+    """Refuses to have rows of table 3.2 entered while they come from GSTR-1."""
+    if states_fixed(ret):
+        raise BusinessRuleError(f"These rows come from GSTR-1. Correct them there. {TO_CHANGE}", code="read_only")
+    if inter_state(ret) is not None:
+        raise BusinessRuleError("These rows come from GSTR-1. Correct them there." if by_itself(ret) else "These rows come from GSTR-1. Turn off 'Auto-fill values based on GSTR-1 data' to type them.")
+
+
+KINDS = [v for v, _ in GstInterState._meta.get_field("customer_kind").choices]
 
 
 def inter_state(ret: GstReturn) -> list[dict] | None:
-    """Rows of table 3.2 as the filed GSTR-1 gives them; None: they are typed."""
-    filled = _from_sales(ret)
-    if filled is None:
+    """Rows of table 3.2 as the sales give them; None: they are typed."""
+    held = _states(ret) if states_fixed(ret) else (_from_sales(ret) or {}).get("states")
+    if held is None:
         return None
-    return [{"place_of_supply": s, "taxable_value": of["value"], "igst": of["igst"]} for s, of in sorted(filled["states"].items())]
+    rows = [(kind or "URD", state, of) for key, of in held.items() for kind, _, state in [key.rpartition("|")]]
+    return [{"customer_kind": kind, "place_of_supply": state, "taxable_value": of["value"], "igst": of["igst"]} for kind, state, of in sorted(rows, key=lambda r: (KINDS.index(r[0]), r[1]))]
 
 
 def paid_before(ret: GstReturn) -> list[GstPayment]:
@@ -256,14 +415,27 @@ def _interest(cash: Decimal, days: int, on: dt.date) -> Decimal:
     return setoff.interest(cash, rules.value("interest_late_tax", on), days, rules.value("days_in_year", on, "INTEREST"))
 
 
+def gross_tax(sheet: Sheet) -> dict[str, dict]:
+    """{"out", "reverse"}: the tax of the sales and that of the purchases with reverse charge, in whole rupees. Below zero where
+    it comes out so."""
+    held = outward_values(sheet, _from_sales(sheet.ret))
+    return {"out": {h: rupee(sum((held[k][h] for k, _, _ in rows_of(OUT_ROWS, sheet.ret)), ZERO)) for h in HEADS}, "reverse": {h: rupee(held[INWARD_RC][h]) for h in HEADS}}
+
+
 def set_off(sheet: Sheet, with_months=True) -> dict:
-    """The whole calculation of the set-off, as numbers. with_months: with the interest of the monthly payments of a quarter."""
+    """The whole calculation of the set-off, as numbers. with_months: with the interest of the monthly payments of a quarter.
+    First what earlier returns left below zero is taken off the tax, then credit is used, and cash pays the rest. The cash
+    ledger holds tax, interest and late fee apart, and money under one of them does not pay another."""
     ret = sheet.ret
-    held = outward_values(sheet, _from_sales(ret))
-    tax = {h: rupee(max(ZERO, sum((held[k][h] for k, _, _ in OUT_ROWS), ZERO))) for h in HEADS}
-    reverse = {h: rupee(max(ZERO, held[INWARD_RC][h])) for h in HEADS}
-    opening, current = sheet.heads("6.open"), {h: rupee(v) for h, v in itc_net(sheet).items()}
-    credit = _add(opening, current)
+    gross, brought = gross_tax(sheet), carried.negative(ret)
+    outward_tax = {h: max(ZERO, v) for h, v in gross["out"].items()}
+    payable, negative, negative_rc = sheet.heads("6.tax", outward_tax), sheet.heads(carried.NEGATIVE["out"], brought["out"]), sheet.heads(carried.NEGATIVE["reverse"], brought["reverse"])
+    reverse = {h: max(ZERO, max(ZERO, gross["reverse"][h]) - negative_rc[h]) for h in HEADS}
+    of_period = {h: rupee(v) for h, v in itc_net(sheet).items()}
+    opening, current = sheet.heads("6.open"), sheet.heads("6.current", of_period)
+    beyond = {h: max(ZERO, -opening[h] - current[h]) for h in HEADS}  # more reversed than there is credit: it is owed like tax
+    credit = {h: max(ZERO, opening[h] + current[h]) for h in HEADS}
+    tax = {h: max(ZERO, payable[h] - negative[h]) + beyond[h] for h in HEADS}
     best = setoff.use_credit(tax, credit)
     used = {(c, t): sheet.number(f"6.use.{c}.{t}", best[c, t]) for c, t in best}
     after = {t: tax[t] - sum((n for (_, to), n in used.items() if to == t), ZERO) for t in HEADS}
@@ -275,22 +447,28 @@ def set_off(sheet: Sheet, with_months=True) -> dict:
     base = {h: max(ZERO, cash_tax[h] - before[h] - in_ledger[h]) for h in HEADS}
     of_months = _add(dict.fromkeys(HEADS, ZERO), *(month_values(ret.registration, p.period, p)["interest"] for p in payments if with_months))
     counted = {h: _interest(base[h], late, ret.period_end) + of_months[h] for h in HEADS}
-    charged, fee = sheet.heads("6.interest", counted), sheet.heads("6.fee")
-    by_challan = challans_paid(ret)
-    ledger = _add(sheet.heads("6.tds"), sheet.heads("6.tcs"), sheet.heads("6.cash"), before, by_challan)
-    needed = _add(cash_tax, charged, fee)
-    return {"tax": tax, "reverse": reverse, "opening": opening, "current": current, "credit": credit, "best": best, "used": used, "after": after, "cash_tax": cash_tax, "before": before, "base": base, "late": late,
-            "counted": counted, "of_months": sum(of_months.values()), "interest": charged, "fee": fee, "ledger": ledger, "by_challan": by_challan, "needed": needed, "from_ledger": {h: min(max(ZERO, ledger[h]), needed[h]) for h in HEADS}, "short": {h: max(ZERO, needed[h] - max(ZERO, ledger[h])) for h in HEADS},
+    of_portal = {h: sheet.typed.get(f"6.portalint.{h}") for h in HEADS}
+    charged, fee = sheet.heads("6.interest", {h: counted[h] if of_portal[h] is None else of_portal[h] for h in HEADS}), sheet.heads("6.fee")
+    challans = challans_paid(ret)
+    cash = {"tax": _add(sheet.heads("6.tds"), sheet.heads("6.tcs"), sheet.heads("6.cash"), before, challans["tax"]), "interest": _add(sheet.heads("6.cashint"), challans["interest"]), "fee": _add(sheet.heads("6.cashfee"), challans["fee"])}
+    due = {"tax": cash_tax, "interest": charged, "fee": fee}
+    lacking = {p: {h: max(ZERO, due[p][h] - max(ZERO, cash[p][h])) for h in HEADS} for p in due}
+    return {"payable": payable, "outward_tax": outward_tax, "negative": negative, "negative_rc": negative_rc, "brought": brought, "carried": {h: max(ZERO, negative[h] - gross["out"][h]) for h in HEADS}, "beyond": beyond,
+            "tax": tax, "reverse": reverse, "opening": opening, "current": current, "of_period": of_period, "credit": credit, "best": best, "used": used, "after": after, "cash_tax": cash_tax, "before": before, "base": base, "late": late,
+            "counted": counted, "of_portal": of_portal, "of_months": sum(of_months.values()), "interest": charged, "fee": fee, "cash": cash, "lacking": lacking, "ledger": _add(*cash.values()), "by_challan": _add(*challans.values()),
+            "needed": _add(*due.values()), "from_ledger": {h: sum((due[p][h] - lacking[p][h] for p in due), ZERO) for h in HEADS}, "short": _add(*lacking.values()),
             "left": {h: credit[h] - sum((n for (c, _), n in used.items() if c == h), ZERO) for h in HEADS}}
 
 
-def challans_paid(ret: GstReturn) -> dict:
-    """Cash deposited by challan for this return and entered here as paid (pay.py): it lies in the cash ledger."""
-    out = dict.fromkeys(HEADS, ZERO)
+def challans_paid(ret: GstReturn) -> dict[str, dict]:
+    """Cash deposited by challan for this return and entered here as paid (pay.py): it lies in the cash ledger, under tax,
+    interest or late fee as the challan has it."""
+    out = {p: dict.fromkeys(HEADS, ZERO) for p in ("tax", "interest", "fee")}
     if ret.pk:
         for c in GstChallan.objects.filter(ret=ret, paid_on__isnull=False):
-            for h in HEADS:
-                out[h] += c.of_head(h)
+            for p, of in out.items():
+                for h in HEADS:
+                    of[h] += c.amount(h, p)
     return out
 
 
@@ -298,29 +476,78 @@ CREDIT_OF = {"igst": "IGST", "cgst": "Central", "sgst": "State", "cess": "Cess"}
 PLANNING = "For planning only: how much cash will be needed. It is not sent to the portal, which works out its own set-off."
 
 
+def _uses(sheet: Sheet, best: dict) -> list[dict]:
+    return [{"key": f"6.use.{c}", "label": f"{CREDIT_OF[c]} ITC", "cells": {t: sheet.worked(f"6.use.{c}.{t}", f"{CREDIT_OF[c]} credit against {NAMES[t]}", best[c, t], "use") for t in taxes}} for c, taxes in USES.items()]
+
+
+def _worked_row(sheet: Sheet, key: str, field: str, said: str, values: dict, group: str, note: str = "", kind: str = "") -> dict:
+    """A row that is worked out and can be changed with a reason."""
+    row = {"key": key, "label": said, "kind": kind, "cells": {h: sheet.worked(f"{field}.{h}", f"{said}, {NAMES[h]}", values[h], group) for h in HEADS}, "change": "" if sheet.locked else group}
+    return {**row, "note": ". ".join(x for x in (note, sheet.why(c["key"] for c in row["cells"].values())) if x)}
+
+
 def setoff_form(sheet: Sheet) -> list[dict]:
+    """In three parts: the set-off as the form has it, what the cash balance is made of, and how the interest is worked out."""
     ret, n = sheet.ret, set_off(sheet)
     whole = {"whole": True, "low": 0}
     ontime = ret.due_date and rules.applies("no_interest_on_ledger_cash", ret.due_date)
     day, rate = pay_day(ret), rules.value("interest_late_tax", ret.period_end).normalize()
-    uses = [{"key": f"6.use.{c}", "label": f"{CREDIT_OF[c]} credit", "cells": {t: sheet.cell(f"6.use.{c}.{t}", f"{CREDIT_OF[c]} credit against {NAMES[t]}", n["best"][c, t], from_="the order of the law", **whole) for t in taxes}} for c, taxes in USES.items()]
     said = f"{n['late']} day{'' if n['late'] == 1 else 's'} after the due date {ret.due_date:%d-%m-%Y}, if paid on {day:%d-%m-%Y}" if n["late"] else "Not late" if day or not ret.due_date else f"Due on {ret.due_date:%d-%m-%Y}"
+    uses = _uses(sheet, n["best"])
+    split = sheet.why(c["key"] for r in uses for c in r["cells"].values())
+    wrong = wrong_split(n)
+    from_portal = any(v is not None for v in n["of_portal"].values())
     rows = [
-        heading("Credit"), sheet.row("6.open", "ITC Opening balance", HEADS, **whole), shown("current", "Current period ITC", n["current"], note="Net ITC Available, in whole rupees"),
-        heading("Tax"), shown("tax", "Outward Tax Payable", n["tax"], "sub"),
-        heading("ITC set off"), *uses,
-        shown("after", "Tax Payable", n["after"], "sub", "What the credit leaves, to be paid in cash"),
-        shown("reverse", "Reverse charge Tax set off", n["reverse"], note="Always in cash, never from credit"),
-        shown("cash_tax", "Tax Paid in cash", n["cash_tax"], "total"),
-        {**sheet.row("6.interest", "Interest", HEADS, n["counted"], low=0, from_=f"{rate:f}% a year on the tax paid in cash. {said}"), "note": f"{said}. On the part paid in cash only: what credit pays bears no interest" + (f". With Rs {rules.rupees(n['of_months'])} for the monthly payments" if n["of_months"] else "")},
-        sheet.row("6.fee", "Late Fee", ("cgst", "sgst"), **whole),
-        heading("Cash set off"), sheet.row("6.tds", "TDS Credit", ("igst", "cgst", "sgst"), **whole), sheet.row("6.tcs", "TCS Credit", ("igst", "cgst", "sgst"), **whole), sheet.row("6.cash", "Cash available Balance", HEADS, **whole),
-        *([shown("before", "Paid with PMT-06 for this quarter", n["before"], note=", ".join(f"{p.period.end:%B}" for p in paid_before(ret)))] if ret.period_type == QUARTER else []),
-        *([shown("by_challan", "Paid by challan for this return", n["by_challan"], note="From the challans entered as paid (e-Pay). Do not add it to the cash balance above as well")] if any(n["by_challan"].values()) else []),
-        *([{**sheet.row("6.ontime", "Of the cash, in the ledger since the due date", HEADS, **whole), "note": "Bears no interest: rule 88B(1), proviso"}] if ontime and n["late"] else []),
-        shown("from_ledger", "Cash set off", n["from_ledger"]), shown("short", "Shortfall (make payment)", n["short"], "total"), shown("left", "ITC Closing balance carried forward", n["left"], "sub"),
+        heading("Credit"), sheet.row("6.open", "ITC Opening balance", HEADS, **whole), _worked_row(sheet, "current", "6.current", "Current period ITC", n["of_period"], "current", "Net ITC Available, in whole rupees"),
+        heading("Cash available"), sheet.row("6.cash", "Tax", HEADS, **whole), sheet.row("6.cashint", "Interest", HEADS, low=0), sheet.row("6.cashfee", "Late Fee", ("cgst", "sgst"), **whole),
+        heading("Tax"), _worked_row(sheet, "tax", "6.tax", "Outward Tax Payable", n["outward_tax"], "tax"),
+        _worked_row(sheet, "negative", carried.NEGATIVE["out"], "Negative Liability of previous period", n["brought"]["out"], "negative", "Tax that came out below zero earlier. It is taken off before any credit is used"),
+        *([shown("beyond", "ITC reversed beyond the credit", n["beyond"], note="More is reversed than there is credit, so the rest is owed like tax")] if any(n["beyond"].values()) else []),
+        shown("net", "Net Tax Payable", n["tax"], "sub"),
+        {**heading("ITC set off"), "change": "" if sheet.locked else "use", "note": ". ".join(x for x in ("IGST credit goes first and fully: against IGST, then Central and State Tax in any split. The split that needs the least cash is proposed", split, wrong and f"This split is not allowed any more: {wrong}") if x)}, *uses,
+        shown("after", "Outward tax paid in cash", n["after"], "sub", "What the credit leaves"),
+        *([_worked_row(sheet, "negative_rc", carried.NEGATIVE["reverse"], "Negative reverse charge liability of previous period", n["brought"]["reverse"], "negative_rc")] if any(n["negative_rc"].values()) or any(n["brought"]["reverse"].values()) else []),
+        shown("reverse", "Reverse charge tax", n["reverse"], note="Always in cash, never from credit"), shown("cash_tax", "Tax Paid in cash", n["cash_tax"], "total"),
+        {**sheet.row("6.interest", "Interest payable", HEADS, {h: n["counted"][h] if n["of_portal"][h] is None else n["of_portal"][h] for h in HEADS}, low=0, from_="the portal" if from_portal else f"{rate:f}% a year on the tax paid in cash. {said}"),
+         "note": "As the portal shows it: see below" if from_portal else f"{said}. How it is worked out is below"},
+        sheet.row("6.fee", "Late Fee payable", ("cgst", "sgst"), **whole),
+        shown("from_ledger", "Cash set off", n["from_ledger"], note="Tax, interest and late fee each from its own balance"), shown("short", "Shortfall (make payment)", n["short"], "total", _short_of(n)), shown("left", "ITC Closing balance carried forward", n["left"], "sub"),
+        *([shown("carried", "Negative Liability carried forward", n["carried"], "sub")] if any(n["carried"].values()) else []),
     ]
-    return [_block(rows, HEADS, notes=(PLANNING, "Whole rupees only, except interest."))]
+    balance = [
+        shown("typed", "Cash available: Tax, as entered above", sheet.heads("6.cash")), sheet.row("6.tds", "TDS Credit", ("igst", "cgst", "sgst"), **whole), sheet.row("6.tcs", "TCS Credit", ("igst", "cgst", "sgst"), **whole),
+        *([shown("before", "Paid with PMT-06 for this quarter", n["before"], note=", ".join(f"{p.period.end:%B}" for p in paid_before(ret)))] if ret.period_type == QUARTER else []),
+        *([shown("by_challan", "Paid by challan for this return", n["by_challan"], note="From the challans entered as paid (e-Pay), each part under tax, interest or late fee. Do not add it to the cash above as well")] if any(n["by_challan"].values()) else []),
+        *(shown(f"all_{p}", f"Cash for {said_}", n["cash"][p], "sub") for p, said_ in (("tax", "tax"), ("interest", "interest"), ("fee", "late fee"))),
+    ]
+    difference = {h: None if v is None else v - n["counted"][h] for h, v in n["of_portal"].items()}
+    interest = [
+        shown("base", "Net tax paid in cash", {h: n["cash_tax"][h] - n["before"][h] for h in HEADS}, note="Without what was paid with PMT-06" if ret.period_type == QUARTER else ""),
+        *([{**sheet.row("6.ontime", "Lowest cash-ledger balance from the due date to the payment", HEADS, **whole), "note": "Bears no interest: rule 88B(1), proviso. The portal works it out this way from the January 2026 return on"}] if ontime and n["late"] else []),
+        shown("counted", "Interest worked out here", n["counted"], "sub", f"{rate:f}% a year, {said}. What credit pays bears no interest" + (f". With Rs {rules.rupees(n['of_months'])} for the monthly payments" if n["of_months"] else "") + ". CA to confirm"),
+        {**sheet.row("6.portalint", "Interest as the portal shows it", HEADS, low=0), "note": "The portal's figure is final. Entered here, it is taken above"},
+        shown("off", "Difference (portal less worked out here)", difference),
+    ]
+    return [_block(rows, HEADS, notes=(PLANNING, "Whole rupees only, except interest.")), _block(balance, HEADS, title="Cash balance: how it is made up"), _block(interest, HEADS, title="Interest: how it is worked out")]
+
+
+PARTS = {"tax": "Tax", "interest": "Interest", "fee": "Late fee"}
+
+
+def _short_of(n: dict) -> str:
+    """Under what the money is missing: it does not pay under another name."""
+    return ", ".join(f"{PARTS[p]} Rs {rules.rupees(sum(of.values()))}" for p, of in n["lacking"].items() if any(of.values()))
+
+
+def wrong_split(n: dict) -> str:
+    """Why the credit cannot be used as somebody chose, or blank."""
+    found = setoff.wrong_split(n["tax"], n["credit"], n["used"])
+    if found is None:
+        return ""
+    what, head, amount = found
+    return {"credit": f"{CREDIT_OF.get(head)} credit: only Rs {rules.rupees(amount)} is there.", "tax": f"{NAMES[head]}: only Rs {rules.rupees(amount)} is payable.", "never": f"{CREDIT_OF.get(head)} credit cannot pay this tax.",
+            "igst_tax_first": f"IGST credit pays IGST first: Rs {rules.rupees(amount)} of it goes there before any goes to Central or State Tax (rule 88A).",
+            "igst_credit_first": f"Rs {rules.rupees(amount)} of IGST credit is left over. All of it is used before Central or State credit (s.49A)."}[what]
 
 
 # ---------------------------------------------------------------- CMP-08 and GSTR-4
@@ -525,7 +752,7 @@ def form(ret: GstReturn, key: str) -> tuple[Sheet, list[dict]]:
     if ret.form in ("GSTR9", "GSTR9C"):
         from . import annual  # late: the annual forms are made with this module
         return annual.form(ret, key)
-    if key not in FORMS or key not in [k for k, _, _ in forms.FIXED.get(ret.form, [])]:
+    if key not in FORMS or key not in [k for k, _, _ in forms.fixed_of(ret.form, ret.period)]:
         raise BusinessRuleError(f"{ret} has no schedule '{key}'.", status_code=404)
     sheet = Sheet(ret)
     return sheet, FORMS[key](sheet)
@@ -542,17 +769,17 @@ def put(sheet: Sheet, key: str, value):
         raise BusinessRuleError(f"Nothing is typed at '{key}'.")
     if key in sheet.portal:
         return entries.enter(sheet.ret, key, value)
+    if spec.get("change"):
+        raise BusinessRuleError(f"{spec['said']}: {CHANGE}", code="worked_out")
     if spec.get("shut") and value not in (None, ""):
         raise BusinessRuleError(spec["shut"], code="shut")
     _put(owner, key, spec, value)
     twin = spec["twin"]
     if twin and twin in sheet.inputs and sheet.typed.get(twin) == sheet.typed.get(key):  # equal halves: the other follows
         _put(owner, twin, sheet.inputs[twin], value)
-    if sheet.ret:
-        check_uses(sheet.ret, key)
 
 
-def _put(owner: dict, key: str, spec: dict, value):
+def _put(owner: dict, key: str, spec: dict, value, reason: str = ""):
     row = GstFigure.objects.filter(**owner, key=key).first()
     if value in (None, ""):
         if row:
@@ -564,25 +791,52 @@ def _put(owner: dict, key: str, spec: dict, value):
     if spec["low"] is not None and n < spec["low"]:
         raise BusinessRuleError(f"{spec['said']}: not below {spec['low']}.")
     row = row or GstFigure(**owner, key=key)
-    row.value = n.quantize(Decimal("0.01"))
+    row.value, row.reason = n.quantize(Decimal("0.01")), reason
     row.save()
 
 
-def check_uses(ret: GstReturn, key: str):
-    """After a change of the credit used: not more than there is, and not more than the tax."""
-    if not key.startswith("6.use."):
-        return
-    n = set_off(Sheet(ret))
-    _, _, credit, tax = key.split(".")
-    if n["left"][credit] < 0:
-        raise BusinessRuleError(f"{CREDIT_OF[credit]} credit: only Rs {rules.rupees(max(ZERO, n['credit'][credit]))} is there.", code="too_much")
-    if n["after"][tax] < 0:
-        raise BusinessRuleError(f"{NAMES[tax]}: only Rs {rules.rupees(n['tax'][tax])} is payable.", code="too_much")
+@transaction.atomic
+def change(sheet: Sheet, values: dict, reason: str):
+    """Has another figure where one is worked out: {key: value}, all of one group, with the reason. All blank: back to what is
+    worked out. The split of the credit is changed as a whole, so that it can be looked at as a whole."""
+    ret = sheet.ret
+    if ret is None or not isinstance(values, dict) or not values:
+        raise BusinessRuleError("Nothing is changed here.")
+    ret.hold_open()
+    groups = {sheet.inputs.get(k, {}).get("change") for k in values}
+    if None in groups or len(groups) != 1:
+        raise BusinessRuleError("Only what is worked out is changed this way, one row or one split at a time.")
+    group = groups.pop()
+    of_group = {k: spec for k, spec in sheet.inputs.items() if spec.get("change") == group}
+    before = {k: sheet.typed.get(k) for k in of_group}
+    back = all(v in (None, "") for v in values.values())
+    reason = " ".join(entries.writable(reason).split())[:GstFigure._meta.get_field("reason").max_length]
+    if not back and not reason:
+        raise BusinessRuleError("Say why another figure is right here. The reason goes into the change log.", code="reason")
+    worked = {k: spec["worked"] for k, spec in of_group.items()}
+    wanted = dict.fromkeys(of_group) if back else {k: values[k] if k in values else before[k] for k in of_group}
+    if group == "use" and not back:  # every place of the split is kept: a proposal that moves later does not mix with it
+        wanted = {k: worked[k] if v in (None, "") else v for k, v in wanted.items()}
+        wanted = dict.fromkeys(of_group) if all(entries._number(v, of_group[k]["said"]) == worked[k] for k, v in wanted.items()) else wanted
+    for k, v in wanted.items():
+        if k in values or group == "use":
+            same = group != "use" and v not in (None, "") and entries._number(v, of_group[k]["said"]) == worked[k]
+            _put({"ret": ret}, k, of_group[k], None if same else v, reason)
+    now = Sheet(ret)
+    if group == "use":
+        said = wrong_split(set_off(now))
+        if said:
+            raise BusinessRuleError(said, code="split")
+    told = [f"{of_group[k]['said']}: {'worked out' if before[k] is None else f'Rs {rules.rupees(before[k])}'} -> {'worked out' if now.typed.get(k) is None else f'Rs {rules.rupees(now.typed[k])}'}" for k in of_group if before[k] != now.typed.get(k)]
+    if told:
+        audit_event(ret, "gst_changed", f"{reason or 'Back to what is worked out'}. {'; '.join(told)}", field=f"6.{group}")
 
 
 @transaction.atomic
 def set_autofill(ret: GstReturn, on: bool):
     ret.hold_open()
+    if not on and ret.autofill and by_itself(ret):
+        raise BusinessRuleError(f"{ret} takes its sales from GSTR-1, GSTR-1A and IFF by itself. Type over a figure to have another one.", code="by_itself")
     if on:
         why = why_no_autofill(ret)
         if why:

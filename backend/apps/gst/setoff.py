@@ -41,6 +41,29 @@ def use_credit(tax: dict, credit: dict) -> dict[tuple[str, str], Decimal]:
     return used
 
 
+def wrong_split(tax: dict, credit: dict, used: dict) -> tuple[str, str, Decimal] | None:
+    """What stands against a split that somebody chose: (what, the head it is about, the amount that is there). None: it is
+    allowed. The least cash is a matter of choice; the order of the law is not."""
+    have, due = {h: max(ZERO, credit[h]) for h in HEADS}, {h: max(ZERO, tax[h]) for h in HEADS}
+    of = {c: sum((n for (x, _), n in used.items() if x == c), ZERO) for c in USES}
+    to = {t: sum((n for (_, x), n in used.items() if x == t), ZERO) for t in HEADS}
+    for (c, t), n in used.items():
+        if t not in USES[c] and n:
+            return "never", c, ZERO
+    for c in USES:
+        if of[c] > have[c]:
+            return "credit", c, have[c]
+    for t in HEADS:
+        if to[t] > due[t]:
+            return "tax", t, due[t]
+    beside = used["igst", "cgst"] + used["igst", "sgst"]
+    if beside and used["igst", "igst"] < min(have["igst"], due["igst"]):
+        return "igst_tax_first", "igst", min(have["igst"], due["igst"])
+    if of["igst"] < have["igst"] and of["cgst"] + of["sgst"] > 0:
+        return "igst_credit_first", "igst", have["igst"] - of["igst"]
+    return None
+
+
 def interest(cash: Decimal, rate: Decimal, days: int, days_in_year: Decimal) -> Decimal:
     """s.50(1): on the part of the tax that is paid in cash. What credit paid bears none."""
     return paise(max(ZERO, cash) * rate / 100 * max(0, days) / days_in_year)

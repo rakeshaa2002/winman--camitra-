@@ -26,11 +26,11 @@ from .base import GstImporter, item
 
 TAX = {"iamt": "igst", "camt": "cgst", "samt": "sgst", "csamt": "cess"}
 STATEMENT_TAX = {"igst": "igst", "cgst": "cgst", "sgst": "sgst", "cess": "cess"}
-NO_AMENDMENTS = "Amendments cannot be entered here yet. Make them on the portal."
-PLATFORM = "Sales through an e-commerce operator, table 14 or 15, are not in this software yet. Enter them on the portal."
+NO_AMENDMENTS = "An amendment is not taken from a file. Enter it in its own table, where the whole original comes in with it."
+PLATFORM = "Table 15 is filled in by the e-commerce operator itself. It is not in this software yet: enter it on the portal."
 NOT_TAKEN = {"b2ba": "Amended B2B invoices", "b2cla": "Amended B2C (Large) invoices", "b2csa": "Amended B2C (others)", "expa": "Amended exports", "cdnra": "Amended notes, registered", "cdnura": "Amended notes, unregistered",
-             "ata": "Amended advances", "txpda": "Amended adjustment of advances", "supeco": "Table 14", "ecom": "Table 15", "supecoa": "Amended table 14", "ecoma": "Amended table 15"}
-KNOWN = {"b2b", "b2cl", "b2cs", "exp", "cdnr", "cdnur", "nil", "at", "txpd", "hsn", "doc_issue", *NOT_TAKEN}
+             "ata": "Amended advances", "txpda": "Amended adjustment of advances", "ecom": "Table 15", "supecoa": "Amended table 14", "ecoma": "Amended table 15"}
+KNOWN = {"b2b", "b2cl", "b2cs", "exp", "cdnr", "cdnur", "nil", "at", "txpd", "hsn", "doc_issue", "supeco", *NOT_TAKEN}
 
 
 def text(value) -> str:
@@ -188,6 +188,10 @@ def sales(t: Taking, part, doc: dict, own: str):
     for section, dest in (("at", "ADVR"), ("txpd", "ADVA")):
         for x in rows_of(doc.get(section)):
             t.document(section, dest, part, facts_of(x), {"place_of_supply": text(x.get("pos")) or own}, [(i, {"gst_rate": text(i.get("rt")), "taxable_value": text(i.get("ad_amt")) or "0", **taxes(i, TAX)}) for i in rows_of(x.get("itms"))])
+    platforms = doc.get("supeco") if isinstance(doc.get("supeco"), dict) else {}
+    for name, dest in (("clttx", "ECOT"), ("paytx", "ECOP")):
+        for x in rows_of(platforms.get(name)):
+            t.document(f"supeco {name}", dest, part, facts_of(x), {"operator_gstin": text(x.get("etin")).upper(), "taxable_value": text(x.get("suppval")) or "0", **{n: text(x.get(n)) or "0" for n in ("igst", "cgst", "sgst", "cess")}}, [({}, {})])
     _hsn(t, part, doc.get("hsn"))
     for kind in rows_of((doc.get("doc_issue") or {}).get("doc_det")):
         number = text(kind.get("doc_num"))
@@ -196,7 +200,7 @@ def sales(t: Taking, part, doc: dict, own: str):
                        {"nature": number, "from_no": text(x.get("from")), "to_no": text(x.get("to")), "total": text(x.get("totnum")), "cancelled": text(x.get("cancel")) or "0"}, [({}, {})])
     for section, value in doc.items():
         if isinstance(value, list | dict) and value and (section in NOT_TAKEN or section not in KNOWN):
-            t.left.append(left_out(f"{NOT_TAKEN.get(section, 'Not known')} ({section})", "SHAPE_MISMATCH", PLATFORM if section.startswith(("supeco", "ecom")) else NO_AMENDMENTS if section in NOT_TAKEN else "This software does not know this part of the file. Look at it on the portal.", f"{len(value)} entries" if isinstance(value, list) else ""))
+            t.left.append(left_out(f"{NOT_TAKEN.get(section, 'Not known')} ({section})", "SHAPE_MISMATCH", PLATFORM if section.startswith("ecom") else NO_AMENDMENTS if section in NOT_TAKEN else "This software does not know this part of the file. Look at it on the portal.", f"{len(value)} entries" if isinstance(value, list) else ""))
 
 
 def _head(x: dict, number: str, date: str) -> dict:

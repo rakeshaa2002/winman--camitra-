@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import amend, entries, forms, history
+from . import amend, entries, figures, forms, history, hsn
 from .models import DELETING, FORM_NAMES, GstReturn, PortalRow
 from .reading import reading
 
@@ -91,6 +91,8 @@ def findings(ret: GstReturn) -> tuple[list[dict], list[dict]]:
         opens = screens.correction_opens(ret) if ret.form == "GSTR1A" else None
         if opens and timezone.localdate() < opens:
             warnings.append(_said("", "", f"The portal opens GSTR-1A when GSTR-1 is filed and its due date has come: on {opens:%d-%m-%Y}. Upload it then.", ""))
+        for r in figures.not_filed_yet(ret) if ret.form == "GSTR3B" else []:
+            errors.append(_said("", "", f"{r} has sales in it and is not recorded as filed. The portal takes GSTR-3B only after it.", {"IFF": "Record it as filed, or move its sales into GSTR-1.", "GSTR1A": "File it first, or delete what is in it: after GSTR-3B it cannot be filed any more."}.get(r.form, "File it first, or record that it was filed."), "sales_open"))
         waits = amend.open_correction(ret)
         if waits:
             errors.append(_said("", "", waits, "Open GSTR-1A of the same period.", "open_correction"))
@@ -98,7 +100,14 @@ def findings(ret: GstReturn) -> tuple[list[dict], list[dict]]:
             key = _table_schedule(ret, e["table"])
             errors.append(_said(forms.label(ret.form, key, ret.period) if key else e["table"], e["row"], e["text"], e["do"], e["code"]))
         of_form = {"GSTR1": screens._of_sales, "IFF": screens._of_sales, "GSTR1A": screens._of_sales, "GSTR3B": screens._of_summary}.get(ret.form, lambda r: [])(ret)
+        known = {e["row"] for e in errors if e["code"] == "hsn_digits"}  # said already, with the row
+        for x in hsn.invalid(ret) if ret.form in ("GSTR1", "GSTR1A") else []:
+            name = entries.said_key(x["row"]) if x["row"] is not None else f"HSN {x['code']}, {x['gst_rate'].normalize():f}%"
+            if name not in known:
+                errors.append(_said(forms.label(ret.form, "HSN", ret.period), name, " ".join(x["wrong"]), "Correct the row in this schedule." if x["row"] is not None else "The line comes from the invoices: correct the goods or service in the master.", "hsn"))
         for i in of_form:
+            if i.get("hsn"):  # each line of it is above
+                continue
             where = forms.label(ret.form, i["schedule"], ret.period) if i.get("schedule") else ""
             if i["level"] == "error":
                 errors.append(_said(where, "", i["text"], "Correct the figures in this schedule.", "form"))

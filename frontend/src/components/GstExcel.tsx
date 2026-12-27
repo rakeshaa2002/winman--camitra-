@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { errorText } from "../format";
 import { gst } from "../gstApi";
 
-export default function GstExcel({ reg, form, on, table = "", what, locked, onImport, onError }: {
-  reg: number; form: string; on: string; table?: string; what: string; locked: boolean; onImport?: (file: File) => Promise<void>; onError: (text: string) => void;
+export default function GstExcel({ reg, form, on, table = "", what, locked, onExport, onImport, onError }: {
+  reg: number; form: string; on: string; table?: string; what: string; locked: boolean; /** a form with fixed rows goes out another way */ onExport?: (data: boolean) => Promise<unknown>; onImport?: (file: File) => Promise<void>; onError: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -15,6 +15,7 @@ export default function GstExcel({ reg, form, on, table = "", what, locked, onIm
     document.addEventListener("mousedown", away);
     return () => document.removeEventListener("mousedown", away);
   }, [open]);
+  const out = (data: boolean) => run(() => (onExport ? onExport(data) : gst.excel(reg, form, on, table, data)));
   const run = async (call: () => Promise<unknown>) => { setOpen(false); setBusy(true); onError(""); try { await call(); } catch (e) { onError(errorText(e)); } finally { setBusy(false); } };
   const onKey = (e: React.KeyboardEvent) => {
     if (!open) return;
@@ -25,8 +26,8 @@ export default function GstExcel({ reg, form, on, table = "", what, locked, onIm
     <div className="excel-menu" ref={box} onKeyDown={onKey}>
       <button type="button" className="btn sm" aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>{busy ? "Working…" : "Excel"} ▾</button>
       {open && <div role="menu" aria-label={`Excel: ${what}`}>
-        <button type="button" role="menuitem" autoFocus onClick={() => run(() => gst.excel(reg, form, on, table, false))}>Export format only<span className="muted small">an empty {table ? "table" : "workbook"} to fill in</span></button>
-        <button type="button" role="menuitem" onClick={() => run(() => gst.excel(reg, form, on, table, true))}>Export data only<span className="muted small">{table ? "the rows that are here now" : "every table as a sheet, with an index"}</span></button>
+        <button type="button" role="menuitem" autoFocus onClick={() => out(false)}>Export format only<span className="muted small">an empty {table ? "table" : "workbook"} to fill in</span></button>
+        <button type="button" role="menuitem" onClick={() => out(true)}>Export data only<span className="muted small">{table ? "the rows that are here now" : "every table as a sheet, with an index"}</span></button>
         {onImport && <button type="button" role="menuitem" disabled={locked} onClick={() => { setOpen(false); file.current?.click(); }}>Import from Excel…<span className="muted small">{locked ? "this return is locked" : "you see every line before it goes in"}</span></button>}
       </div>}
       {onImport && <input ref={file} type="file" hidden accept=".xlsx" aria-label={`Excel file for ${what}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) run(() => onImport(f)); }} />}

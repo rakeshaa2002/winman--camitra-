@@ -3,12 +3,15 @@
 // from the server.
 import { memo, useEffect, useRef, useState } from "react";
 import { dmy, inr, parseTyped } from "../format";
+import { ratesOn } from "../gstApi";
 import type { Block, Column, GridRow, Known, ListEntry, Value, Values } from "../gstApi";
 import Combo from "./Combo";
+import HsnPick from "./HsnPick";
+import InvoicePick from "./InvoicePick";
 import { LONG, nearRows, useNear } from "./useNear";
 
 const NUMBERS = new Set(["amount", "quantity", "number"]);
-const WIDTH: Record<string, number> = { text: 112, gstin: 152, date: 122, amount: 106, quantity: 84, number: 84, rate: 74, state: 160, yesno: 84, item: 176, customer: 184, supplier: 184, choice: 168, span: 118, unit: 150, period: 128 };
+const WIDTH: Record<string, number> = { text: 112, gstin: 152, date: 122, amount: 106, quantity: 84, number: 84, rate: 74, state: 160, yesno: 84, item: 176, customer: 184, supplier: 184, hsn: 112, choice: 168, span: 118, unit: 150, period: 128, invoice: 168, status: 108 };
 const widthOf = (c: Column) => (c.name === "igst_same_state" ? 196 : WIDTH[c.kind ?? "text"] ?? 110); // that one has a long name
 const LIST: Record<string, string> = { state: "states", unit: "units", rate: "rates", span: "spans", item: "items", customer: "customers", supplier: "suppliers", period: "periods" };
 const PICK = 28; // the column of the tick boxes
@@ -16,7 +19,7 @@ const PICK = 28; // the column of the tick boxes
 const pickable = (r: GridRow) => r.row_id !== null && r.can_delete && r.line_no <= 1;
 type Lists = Record<string, ListEntry[]>;
 /** The name of a row on the screen. Rows that are always there go by their place: they get a number only when first saved. */
-export const rowKey = (block: Block, r: GridRow) => (r.row_id === null || block.rows.some((x) => x.row_id === null) || r.values.supply_kind !== undefined && !block.can_add ? `n${block.rows.indexOf(r)}` : `${r.row_id}:${r.line_no}`);
+export const rowKey = (block: Block, r: GridRow) => (r.row_id === null || block.rows.some((x) => x.row_id === null && !x.given) || r.values.supply_kind !== undefined && !block.can_add ? `n${block.rows.indexOf(r)}` : `${r.row_id}:${r.line_no}`);
 type Draft = Record<string, string>;
 
 const isTax = (c: Column) => !!c.of_line && ["igst", "cgst", "sgst"].includes(c.name);
@@ -37,6 +40,11 @@ function shownText(c: Column, v: Value, lists: Lists): string {
   }
 }
 
+/** What is wrong with a row, under it: refused just now, by the portal, or not valid as it stands. */
+const wrongWith = (r: GridRow) => (r.error ? `The portal did not take it: ${r.error}` : r.invalid ? String(r.values.hsn_status ?? "") : "");
+/** "HSN status": the reason itself stands under the row. */
+const Status = ({ row }: { row: GridRow }) => <span className={`badge ${row.invalid ? "err" : "ok"}`}>{row.invalid ? "Not valid" : "Valid"}</span>;
+
 /** The value as the field holds it while it is typed. */
 function asDraft(c: Column, v: Value, lists: Lists): string {
   if (v === null || v === undefined) return "";
@@ -50,8 +58,9 @@ const forServer = (c: Column, t: string): Value => (NUMBERS.has(c.kind ?? "") ? 
 
 export interface AskMaster { kind: "customers" | "suppliers" | "items"; typed: string; done: (e: ListEntry) => void }
 
-export default function GstGrid({ block, lists, busy, onSave, onRemove, onRemoveMany, onKeep, onKnown, onMaster, onDirty, error }: {
-  block: Block; lists: Lists; busy: boolean; error: { row: string; text: string } | null;
+export default function GstGrid({ block, lists, busy, part, onAim, onSave, onRemove, onRemoveMany, onKeep, onKnown, onMaster, onDirty, error }: {
+  block: Block; lists: Lists; busy: boolean; error: { row: string; text: string } | null; /** only some of the rows are shown: the total is still of all */ part?: boolean;
+  /** the rows a button above the table is about: those that are ticked, or else the one that was last clicked */ onAim?: (rows: GridRow[]) => void;
   /** several rows, with one confirmation */ onRemoveMany: (rows: GridRow[]) => void;
   /** row null: a new one. Tells whether it was taken. */
   onSave: (row: GridRow | null, values: Values) => Promise<boolean>;
@@ -70,6 +79,8 @@ export default function GstGrid({ block, lists, busy, onSave, onRemove, onRemove
   const chosen = can.filter((r) => picked.has(r.row_id!));
   useEffect(() => { if (picked.size && chosen.length !== picked.size) setPicked(new Set(chosen.map((r) => r.row_id!))); }, [block.rows]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!menu) return; const away = () => setMenu(null); window.addEventListener("mousedown", away); window.addEventListener("keydown", away); return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", away); }; }, [menu]);
+  const target = chosen.length ? chosen : block.rows.filter((r) => open !== null && rowKey(block, r) === open.key && r.row_id !== null && r.can_delete);
+  useEffect(() => { if (target.length || !block.rows.length) onAim?.(target); }, [target.map((r) => `${r.row_id}:${r.line_no}`).join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const flip = (r: GridRow) => setPicked((s) => { const n = new Set(s); if (!n.delete(r.row_id!)) n.add(r.row_id!); return n; });
   const onMenu = (e: React.MouseEvent, r: GridRow) => { if (!r.can_delete || r.row_id === null) return; e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, row: r }); };
   const marks = block.rows.some((r) => r.action || r.amendment || r.amended_in), last = marks ? 104 : 40;
@@ -94,15 +105,15 @@ export default function GstGrid({ block, lists, busy, onSave, onRemove, onRemove
             const key = rowKey(block, r);
             return open?.key === key
               ? <OpenRow key={key} row={r} columns={block.columns} lists={lists} field={open.field} onSave={(v) => onSave(r, v)} onGo={(d, f) => go(i + d, f)} onLeave={() => setOpen((o) => (o?.key === key ? null : o))} onMaster={onMaster}
-                         onRemove={() => onRemove(r)} onKeep={() => onKeep(r)} error={error?.row === key ? error.text : r.error && `The portal did not take it: ${r.error}`} span={span} picked={picked.has(r.row_id ?? -1)} onPick={() => flip(r)} onMenu={(e) => onMenu(e, r)} />
-              : <TextRow key={key} row={r} columns={block.columns} lists={lists} onOpen={(field) => setOpen({ key, field })} onRemove={() => onRemove(r)} onKeep={() => onKeep(r)} error={error?.row === key ? error.text : r.error && `The portal did not take it: ${r.error}`}
+                         onRemove={() => onRemove(r)} onKeep={() => onKeep(r)} error={error?.row === key ? error.text : wrongWith(r)} span={span} picked={picked.has(r.row_id ?? -1)} onPick={() => flip(r)} onMenu={(e) => onMenu(e, r)} />
+              : <TextRow key={key} row={r} columns={block.columns} lists={lists} onOpen={(field) => setOpen({ key, field })} onRemove={() => onRemove(r)} onKeep={() => onKeep(r)} error={error?.row === key ? error.text : wrongWith(r)}
                          picked={picked.has(r.row_id ?? -1)} onPick={() => flip(r)} onMenu={(e) => onMenu(e, r)} />;
           })}
           {block.can_add && <NewRow key={`new${fresh}`} again={fresh > 0} block={block} lists={lists} busy={busy} error={error?.row === "new" ? error.text : ""} onKnown={onKnown} onMaster={onMaster} onDirty={onDirty}
                                     onUp={(f) => go(block.rows.length - 1, f)} onSave={async (v) => { if (await onSave(null, v)) setFresh((n) => n + 1); }} />}
           {!block.rows.length && !block.can_add && <tr><td colSpan={span} className="muted">Nothing entered.</td></tr>}
         </tbody>
-        {block.total && <tfoot><tr><td className="pick" />{block.columns.map((c, i) => <td key={c.name} className="num">{i === 0 ? <span className="txt-left">Total</span> : c.name in block.total! ? shownText({ ...c }, block.total![c.name], lists) || "0" : ""}</td>)}<td /></tr></tfoot>}
+        {block.total && <tfoot><tr><td className="pick" />{block.columns.map((c, i) => <td key={c.name} className="num">{i === 0 ? <span className="txt-left">{part ? "Total of all" : "Total"}</span> : c.name in block.total! ? shownText({ ...c }, block.total![c.name], lists) || "0" : ""}</td>)}<td /></tr></tfoot>}
       </table>
       {menu && <div className="ctx-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
         {chosen.length > 1 && picked.has(menu.row.row_id!)
@@ -134,11 +145,11 @@ const TextRow = memo(function TextRow({ row, columns, lists, onOpen, onRemove, o
 }) {
   const can = row.editable.length > 0;
   return <>
-    <tr className={`text-row ${shade(row)}${picked ? " picked" : ""}`} tabIndex={can ? 0 : -1} title={row.state_label} onContextMenu={onMenu} onFocus={(e) => { if (can && e.target === e.currentTarget) onOpen(); }}>
+    <tr className={`text-row ${shade(row)}${picked ? " picked" : ""}${row.given ? " given" : ""}`} tabIndex={can ? 0 : -1} title={row.given ? "From the invoices: it is changed there" : row.state_label} onContextMenu={onMenu} onFocus={(e) => { if (can && e.target === e.currentTarget) onOpen(); }}>
       <Pick row={row} picked={picked} onPick={onPick} />
       {columns.map((c) => {
         const repeated = row.line_no > 1 && !c.of_line;
-        return <td key={c.name} data-col={c.name} className={`${NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""}${repeated ? " repeated" : ""}`} onMouseDown={(e) => { if (can) { e.preventDefault(); onOpen(c.name); } }}><span className="cell-text">{shownText(c, row.values[c.name], lists)}</span></td>;
+        return <td key={c.name} data-col={c.name} className={`${NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""}${repeated ? " repeated" : ""}`} onMouseDown={(e) => { if (can) { e.preventDefault(); onOpen(c.name); } }}>{c.kind === "status" ? <Status row={row} /> : <span className="cell-text">{shownText(c, row.values[c.name], lists)}</span>}</td>;
       })}
       <td className="act"><Buttons row={row} onRemove={onRemove} onKeep={onKeep} /></td>
     </tr>
@@ -146,8 +157,11 @@ const TextRow = memo(function TextRow({ row, columns, lists, onOpen, onRemove, o
   </>;
 }, (a, b) => a.row === b.row && a.columns === b.columns && a.lists === b.lists && a.error === b.error && a.picked === b.picked);
 
-function Field({ column: c, text, lists, disabled, placeholder, onText, onPick, onLeave, onMaster, autoFocus }: {
-  column: Column; text: string; lists: Lists; disabled?: boolean; placeholder?: string; autoFocus?: boolean; onText: (t: string) => void; onPick: (values: Draft & { item_id?: string }) => void; onLeave: () => void; onMaster: (ask: AskMaster) => void;
+/** The day the rate of tax goes by: of the original for an amendment, or else of the document. */
+const rateDay = (of: (name: string) => string) => [of("original_date"), of("doc_date")].find((d) => /^\d{4}-\d\d-\d\d$/.test(d));
+
+function Field({ column: c, text, of, lists, day, disabled, placeholder, onText, onPick, onLeave, onMaster, autoFocus }: {
+  column: Column; text: string; lists: Lists; /** the other fields of the row */ of: (name: string) => string; /** for the rates */ day?: string; disabled?: boolean; placeholder?: string; autoFocus?: boolean; onText: (t: string) => void; onPick: (values: Draft & { item_id?: string }) => void; onLeave: () => void; onMaster: (ask: AskMaster) => void;
 }) {
   const kind = c.kind ?? "text";
   const common = { name: c.name, "aria-label": c.label, disabled, autoFocus, title: c.hint || undefined };
@@ -158,8 +172,11 @@ function Field({ column: c, text, lists, disabled, placeholder, onText, onPick, 
     return <Combo name={c.name} label={c.label} text={text} entries={lists[master] ?? []} autoFocus={autoFocus} placeholder={placeholder} onText={onText} onPick={pick} onLeave={onLeave}
                   onAdd={(typed) => onMaster({ kind: master, typed, done: pick })} addLabel={`+ Add ${kind === "item" ? "goods or a service" : `a ${kind}`} to the master…`} />;
   }
+  if (kind === "hsn") return <HsnPick name={c.name} label={c.label} text={text} placeholder={placeholder} autoFocus={autoFocus} onText={onText} onLeave={onLeave} onPick={(code, said, service) => onPick({ [c.name]: code, description: said.slice(0, 200), is_service: service ? "yes" : "no" })} />;
+  if (kind === "invoice") return <InvoicePick name={c.name} label={c.label} text={text} gstin={of("counterparty_gstin")} noteOn={of("note_on")} placeholder={placeholder} autoFocus={autoFocus} onText={onText} onLeave={onLeave}
+                                               onPick={(e) => onPick({ [c.name]: e.no, against_date: e.date, ...(of("counterparty_name") || of("counterparty_gstin") ? {} : { counterparty_name: e.name, ...(e.gstin ? { counterparty_gstin: e.gstin } : {}), ...(e.state ? { place_of_supply: e.state } : {}) }) })} />;
   if (kind === "date") return <input {...common} type="date" value={text} onChange={(e) => onText(e.target.value)} onBlur={onLeave} />;
-  const choices = kind === "yesno" ? [{ value: "no", label: "No" }, { value: "yes", label: "Yes" }] : kind === "choice" ? c.options : kind in LIST ? lists[LIST[kind]] : undefined;
+  const choices = kind === "yesno" ? [{ value: "no", label: "No" }, { value: "yes", label: "Yes" }] : kind === "choice" ? c.options : kind === "rate" ? ratesOn(lists.rates, day) : kind in LIST ? lists[LIST[kind]] : undefined;
   if (choices) return (
     <select {...common} value={text} onChange={(e) => onPick({ [c.name]: e.target.value })}>
       {!choices.some((o) => String(o.value) === text) && <option value={text}>{text}</option>}
@@ -231,7 +248,7 @@ function OpenRow({ row, columns, lists, field, span, error, onSave, onGo, onLeav
     <tr ref={tr} className={`open ${shade(row)}${picked ? " picked" : ""}`} title={row.state_label} onKeyDown={onKey} onContextMenu={onMenu} onFocus={(e) => { at.current = (e.target as HTMLElement).getAttribute("name") ?? ""; }} onBlur={(e) => { if (e.relatedTarget && !tr.current?.contains(e.relatedTarget as Node)) onLeave(); }}>
       <Pick row={row} picked={picked} onPick={onPick} />
       {columns.map((c) => <td key={c.name} data-col={c.name} className={NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""}>
-        {editable(c) ? <Field column={c} text={text(c)} lists={lists} onText={(t) => setDraft((d) => ({ ...d, [c.name]: t }))} onPick={pick} onLeave={() => leave(c)} onMaster={onMaster} /> : <span className="cell-text fixed">{shownText(c, row.values[c.name], lists)}</span>}
+        {c.kind === "status" ? <Status row={row} /> : editable(c) ? <Field column={c} text={text(c)} of={(n) => draft[n] ?? String(row.values[n] ?? "")} lists={lists} day={rateDay((n) => draft[n] ?? String(row.values[n] ?? ""))} onText={(t) => setDraft((d) => ({ ...d, [c.name]: t }))} onPick={pick} onLeave={() => leave(c)} onMaster={onMaster} /> : <span className="cell-text fixed">{shownText(c, row.values[c.name], lists)}</span>}
       </td>)}
       <td className="act"><Buttons row={row} onRemove={onRemove} onKeep={onKeep} /></td>
     </tr>
@@ -297,8 +314,8 @@ function NewRow({ block, lists, busy, again, error, onSave, onKnown, onMaster, o
         const fixed = !!known && !c.of_line && c.name !== "doc_no";
         return <td key={c.name} className={NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""}>
           {c.read_only || isTax(c) ? <span className="cell-text auto" title={c.hint || undefined}>{isTax(c) ? "auto" : ""}</span>
-            : <Field column={c} text={fixed ? shownDraft(c, draft[c.name] ?? "", lists) : draft[c.name] ?? (c.kind === "yesno" ? "no" : "")} lists={lists} disabled={fixed} autoFocus={again && c.name === first}
-                     placeholder={c.name === first ? "New" : c.name === "invoice_value" || (c.name === "cess" && c.of_line) ? "auto" : ""}
+            : <Field column={c} text={fixed ? shownDraft(c, draft[c.name] ?? "", lists) : draft[c.name] ?? (c.kind === "yesno" ? "no" : "")} of={(n) => draft[n] ?? ""} lists={lists} day={rateDay((n) => draft[n] ?? "")} disabled={fixed} autoFocus={again && c.name === first}
+                     placeholder={c.name === first ? "New" : c.name === "invoice_value" || c.name === "total" || (c.name === "cess" && c.of_line) ? "auto" : ""}
                      onText={(t) => { if (c.kind === "item") setItem(""); setDraft((d) => ({ ...d, [c.name]: t })); }} onPick={pick} onLeave={() => leave(c)} onMaster={onMaster} />}
         </td>;
       })}

@@ -154,7 +154,7 @@ def yearly_reconciliation(request, ret_id, key):
     if key not in annual_recon.SOURCES:
         raise BusinessRuleError("R2A or R2B.", status_code=404)
     annual.schedule(ret, key)  # GSTR-2B did not exist in every year
-    return reply({"registration": of_reg(ret.registration), "return": ret.id, "on": ret.period_end, "label": annual.label(ret.form, key, ret.period), **annual_recon.payload(ret.registration, ret.financial_year, key, str(request.query_params.get("view") or ""))})
+    return reply({"registration": of_reg(ret.registration), "return": ret.id, "on": ret.period_end, "label": annual.label(ret.form, key, ret.period), **annual_recon.payload(ret.registration, ret.financial_year, key, str(request.query_params.get("view") or ""), str(request.query_params.get("part") or ""))})
 
 
 @api_view(["GET"])

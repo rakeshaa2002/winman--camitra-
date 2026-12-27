@@ -31,3 +31,4 @@ class Migration(migrations.Migration):
             field=models.TextField(blank=True, default='', help_text='How to fill the row; shown with its rule'),
         ),
     ]
+ 

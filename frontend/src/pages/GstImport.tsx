@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api";
 import GstMapping from "../components/GstMapping";
-import { FOR_RECON, ImportLog, Records, Report } from "../components/GstImportParts";
+import { ImportLog, Records, Report, leadsTo } from "../components/GstImportParts";
 import StagingGrid from "../components/StagingGrid";
 import useLostKeys from "../components/useLostKeys";
 import { dmyTime, errorText, figure } from "../format";
@@ -50,7 +50,7 @@ export default function GstImport() {
 
   if (!imp) return <div className={q.error ? "alert err" : "muted"}>{q.error ? errorText(q.error) : "Loading…"}</div>;
   const change = (changes: CellChange[]) => { setSaid(""); changes.forEach((c) => keep.current.add(c.key)); return run(() => gst.editImport(id, changes, imp.tab ?? tab, [...keep.current])); };
-  const back = FOR_RECON.includes(imp.form) ? `/gst/${imp.registration}/reconcile?on=${imp.on}` : `/gst/${imp.registration}?${new URLSearchParams({ on: imp.on, ...(imp.type === "YEAR" ? { type: "YEAR" } : {}) })}`;
+  const { to: back, name: backName } = leadsTo(imp);
   const register = REGISTERS.test(imp.kind);
   const discard = () => { if (confirm(imp.typed ? "Throw away what is typed in here? Nothing of it goes into the books." : "Discard this import? Nothing of it goes into the return.")) run(async () => { await gst.discardImport(id); nav(back); }); };
   const usual = () => run(async () => { (imp.blocks ?? []).forEach((b) => b.rows.forEach((r) => keep.current.add(r.key))); const now = await gst.usual(id, imp.tab ?? tab, [...keep.current]); setSaid(now.filled ? `${now.filled} cells filled in. They are marked, and each can be changed.` : "Nothing was blank that has a usual value."); return now; });
@@ -62,7 +62,7 @@ export default function GstImport() {
         <span className="grow" /><span className={`saving${busy ? " on" : ""}`} role="status">{busy ? "Working…" : ""}</span>
         <button className="btn sm" onClick={() => setLog(true)}>What was changed</button>
         {imp.status !== "posted" && imp.status !== "discarded" && <button className="btn sm danger" onClick={discard}>Discard</button>}
-        <Link className="btn sm" to={back}>{FOR_RECON.includes(imp.form) ? "Back to the reconciliation" : "Back to the return"}</Link>
+        <Link className="btn sm" to={back}>{backName}</Link>
       </header>
       <div className="import-steps"><ol>{STEPS.filter(([k]) => k !== "columns" || register).map(([k, label], i) => <li key={k} className={imp.step === k ? "on" : ""} aria-current={imp.step === k ? "step" : undefined}><span>{i + 1}</span>{imp.typed && k === "rows" ? "Type them in" : label}</li>)}</ol>
         <span className="muted small">{imp.name} · {dmyTime(imp.created_at)}{imp.by && `, ${imp.by}`}</span>

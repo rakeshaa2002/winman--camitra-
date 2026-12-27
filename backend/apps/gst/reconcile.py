@@ -1,7 +1,8 @@
 """
 GSTR-2B against the purchases in the books, and what is decided about the credit of each.
 
-  work()      takes in both lists as they are now, brings pending rows over from the period before, matches (matching.py)
+  work()      takes in both lists as they are now, brings pending rows over from the period before the first time, matches (matching.py)
+  bring_again()  the pending rows that were left there since, when the preparer asks for them
   answer()    ITC Availability, or an amount for a part of the credit
   totals()    what counts, for each kind of tax, and what the difference to GSTR-2B is made of
   complete()  from then on the result is in GSTR-3B of the period (figures.py reads result_for)
@@ -13,8 +14,10 @@ WHAT COUNTS
 
 WHAT LASTS
   A decision belongs to a document (its key), not to a line of a list. Fetching GSTR-2B again, or importing the books again,
-  changes figures and leaves decisions. A pending row comes over into each following period until it is decided, and always
-  says in which period it was first left pending. Once GSTR-3B of a period is filed, its reconciliation stays as it is.
+  changes figures and leaves decisions and remarks. Pending rows come over once, when a period is opened for the first time,
+  and always say in which period they were first left pending. What is left pending later is announced, and comes when it is
+  asked for (bring_again). The other way round nothing waits: a row that is decided in the period it came from goes from the
+  later ones at once, or its credit could count twice. Once GSTR-3B of a period is filed, its reconciliation stays as it is.
 """
 from __future__ import annotations
 
@@ -38,13 +41,14 @@ from .sums import HEADS, ZERO
 
 KEY, FACTS, AMOUNTS = GstReconRow.KEY, GstReconRow.FACTS, GstReconRow.AMOUNTS
 CLAIMS = tuple(f"claim_{h}" for h in HEADS)
-STORED = ["document_id", *KEY, *FACTS, *AMOUNTS, "status", "mismatch_reason", "differs", "partner_id", "apart", "availability", *CLAIMS, "pending_from", "pending_from_type", "brought_from_id"]
+STORED = ["document_id", *KEY, *FACTS, *AMOUNTS, "status", "mismatch_reason", "differs", "partner_id", "apart", "availability", *CLAIMS, "remarks", "pending_from", "pending_from_type", "brought_from_id"]
 TWIN = {"cgst": "sgst", "sgst": "cgst"}
 BROUGHT = "'ITC Availability' with 'Pending' rows has been successfully imported from previous month. Please check!"
 # where in GSTR-3B the credit of a document belongs
 GOODS, REVERSE, ISD, OTHERS = "4(A)(1)", "4(A)(3)", "4(A)(4)", "4(A)(5)"
 LINES = (GOODS, REVERSE, ISD, OTHERS)
 CENT = Decimal("0.01")
+REMARK = GstReconRow._meta.get_field("remarks").max_length
 
 
 # ---------------------------------------------------------------- finding it
@@ -132,11 +136,28 @@ def _before(recon) -> GstReconciliation | None:
     return GstReconciliation.objects.filter(registration=recon.registration_id, period_end__lt=recon.period_start, worked_at__isnull=False).order_by("-period_end").first()
 
 
-def _bring(recon, rows: dict, own: set) -> int:
-    """Rows left pending in the reconciliation before this one, each with the row on its other side. Returns how many are new."""
+def _missing(rows: dict, source: GstReconRow) -> bool:
+    """A pending row of the reconciliation before that has not come over yet. rows: by origin and key."""
+    row = rows.get((source.origin, _key(source.document if source.document_id else source)))
+    return row is None or source.origin == BOOKS and row.pending_from is None and not row.availability
+
+
+def not_here(recon: GstReconciliation, rows=None) -> int:
+    """How many rows were left pending in the reconciliation before this one after this one was opened."""
+    before = _before(recon)
+    pending = list(before.rows.filter(availability=PENDING).select_related("document")) if before else []
+    there = {(r.origin, _key(r)): r for r in (recon.rows.all() if rows is None else rows)} if pending else {}
+    return sum(_missing(there, s) for s in pending)
+
+
+def _bring(recon, rows: dict, own: set, all_of_them: bool) -> int:
+    """Rows left pending in the reconciliation before this one, each with the row on its other side. all_of_them: also those that
+    are not here yet; otherwise only what came over already is kept in line. Returns how many are new."""
     before, new, wanted = _before(recon), 0, set()
     sources = list(before.rows.filter(availability=PENDING).select_related("partner", "partner__document", "document").prefetch_related("document__lines", "partner__document__lines")) if before else []
     for source in sources:
+        if not all_of_them and _missing(rows, source):
+            continue
         since = next(((r.pending_from, r.pending_from_type) for r in (source, source.partner) if r and r.pending_from), (before.period_end, before.period_type))
         for s in (source, source.partner):
             if s is None:
@@ -147,7 +168,7 @@ def _bring(recon, rows: dict, own: set) -> int:
             if key in own and s.origin == TWOB:
                 continue
             if row is None:
-                row = rows[key] = GstReconRow(recon=recon, origin=s.origin, availability=PENDING if s is source else "", apart=s.apart, upstream_action=s.upstream_action, upstream_action_on=s.upstream_action_on)
+                row = rows[key] = GstReconRow(recon=recon, origin=s.origin, availability=PENDING if s is source else "", apart=s.apart, remarks=s.remarks, upstream_action=s.upstream_action, upstream_action_on=s.upstream_action_on)
                 new += s is source
             elif key in own and row.pending_from is None and not row.availability and s is source:
                 row.availability = PENDING  # booked again in this period: not counted before somebody has looked
@@ -189,8 +210,9 @@ def _values(row) -> tuple:
 
 
 @transaction.atomic
-def work(recon: GstReconciliation, onwards: bool = True) -> list[str]:
-    """Takes in what is there now and matches it. Decisions stay. Returns what the preparer should know about it."""
+def work(recon: GstReconciliation, onwards: bool = True, bring: bool = False) -> list[str]:
+    """Takes in what is there now and matches it. Decisions stay. bring: with the pending rows of the period before, as the first
+    time. Returns what the preparer should know about it."""
     recon_ = GstReconciliation.objects.select_for_update().get(pk=recon.pk)
     recon_.registration = reg = recon.registration
     if recon_.worked_at and lock_of(reg, recon_.period):
@@ -211,7 +233,7 @@ def work(recon: GstReconciliation, onwards: bool = True) -> list[str]:
             row = rows[key] = GstReconRow(recon=recon, origin=origin)
         _take_facts(row, doc)
     lost = [rows.pop(k) for k in [k for k, r in rows.items() if k not in own and r.pending_from is None]]
-    if _bring(recon, rows, own):
+    if _bring(recon, rows, own, bring or recon.worked_at is None):
         told.append(BROUGHT)
     everything = list(rows.values())
     matching.match(everything, ignored)
@@ -229,14 +251,16 @@ def work(recon: GstReconciliation, onwards: bool = True) -> list[str]:
                 log.append((r.mate, "availability", "", r.availability, "Taken over from the row of GSTR-2B: the invoice is in the books now"))
             r.availability = ""
             _whole(r)
+        if r.origin == TWOB and r.mate is not None and r.remarks:  # the note goes with the answer
+            r.mate.remarks, r.remarks = "; ".join(x for x in (r.mate.remarks, r.remarks) if x)[:REMARK], ""
     for r in rows.values():
         for h, c in zip(HEADS, CLAIMS, strict=True):
             if getattr(r, c) is not None and getattr(r, c) > _limit(r, h):
                 setattr(r, c, _limit(r, h))
                 lowered[id(r)] = r
-    if lost := [r for r in lost if r.availability]:
+    if lost := [r for r in lost if r.availability or r.remarks]:
         told.append(f"No longer in {'GSTR-2B or the books' if len({r.origin for r in lost}) > 1 else 'GSTR-2B' if lost[0].origin == TWOB else 'the books'}, so what was decided about {'it' if len(lost) == 1 else 'them'} is gone: {_names(lost)}.")
-        log += [(r, "availability", r.availability, "", "The document is not there any more") for r in lost]
+        log += [(r, name, getattr(r, name), "", "The document is not there any more") for r in lost for name in ("availability", "remarks") if getattr(r, name)]
     if lowered:
         told.append(f"The credit was lowered to what the invoice has now: {_names(lowered.values())}.")
     GstReconRow.objects.filter(pk__in=[there[k].pk for k in before - set(rows)]).delete()
@@ -244,6 +268,8 @@ def work(recon: GstReconciliation, onwards: bool = True) -> list[str]:
     _log(recon, log)
     recon.tolerance, recon.worked_at = ignored, timezone.now()
     GstReconciliation.objects.filter(pk=recon.pk).update(tolerance=recon.tolerance, worked_at=recon.worked_at)
+    from . import ims  # late: it is built on this file
+    ims.tell_recon(recon)
     if onwards and (left_pending or any(r.availability == PENDING for r in rows.values())):
         carry_on(recon)
     return told
@@ -262,7 +288,8 @@ def _save(rows, was: dict):
 
 
 def carry_on(recon: GstReconciliation):
-    """What is pending here belongs into the reconciliations that were worked already for later periods."""
+    """What came over from here into the periods after it is kept in line with what is decided here. New pending rows are not
+    pushed into a period that was opened already: they are announced there (not_here), and come with bring_again."""
     for later in GstReconciliation.objects.filter(registration=recon.registration_id, period_start__gt=recon.period_end, worked_at__isnull=False).order_by("period_end"):
         later.registration = recon.registration
         work(later, onwards=False)
@@ -281,6 +308,21 @@ def start(reg: GstRegistration, period: Period) -> tuple[GstReconciliation, list
     told = work(recon)
     recon.refresh_from_db(fields=["tolerance", "worked_at"])
     return recon, told
+
+
+@transaction.atomic
+def bring_again(recon: GstReconciliation) -> list[str]:
+    """Import pending rows from previous month: they come by themselves once, and after a change there when somebody asks."""
+    recon = _hold(recon)
+    before = _before(recon)
+    if before is None:
+        raise BusinessRuleError("There is no reconciliation before this one, so nothing can be pending from there.", code="nothing_before")
+    n = not_here(recon)
+    told = work(recon, bring=True)
+    if not n:
+        return [*told, f"Nothing new: every pending row of {before.period.label} is here already."]
+    audit_event(recon, "gst_reconciled", f"Pending rows imported from {before.period.label}: {n}")
+    return told
 
 
 def documents_changed(reg: GstRegistration, source: str, period: Period) -> list[str]:
@@ -320,6 +362,11 @@ def _availability(value) -> str:
     return text
 
 
+def _decided(row) -> dict:
+    """What a person said about a row, by the names the log has for it."""
+    return {"availability": row.availability, **{h: getattr(row, c) for h, c in zip(HEADS, CLAIMS, strict=True)}, "remarks": row.remarks}
+
+
 def _held_later(row):
     """A pending row that was decided in a later period cannot be decided a second time here: its credit would count twice."""
     for copy in row.carried_to.select_related("recon", "partner"):
@@ -336,7 +383,7 @@ def _held_later(row):
 
 @transaction.atomic
 def answer(recon: GstReconciliation, changes: list[dict]) -> GstReconciliation:
-    """changes: [{row, column, value}]. column: availability, or one of the four taxes for a part of the credit."""
+    """changes: [{row, column, value}]. column: availability, one of the four taxes for a part of the credit, or remarks."""
     recon = _hold(recon)
     rows = {r.pk: r for r in recon.rows.select_related("partner")}
     for r in rows.values():
@@ -351,15 +398,19 @@ def answer(recon: GstReconciliation, changes: list[dict]) -> GstReconciliation:
         if decides(row) is not row and row.origin == TWOB:
             raise BusinessRuleError(f"{said(row)}: answer this on the row of the books below it.")
         column, value = str(ch.get("column") or ""), ch.get("value")
-        was = {"availability": row.availability, **{h: getattr(row, c) for h, c in zip(HEADS, CLAIMS, strict=True)}}
+        was = _decided(row)
         if column == "availability":
             row.availability = _availability(value)
             _whole(row) if row.availability != YES or was["availability"] in (NO, PENDING) else None
         elif column in HEADS:
             _amount(row, column, value, (row.pk, TWIN.get(column)) not in given)
+        elif column == "remarks":
+            row.remarks = " ".join(str(value if value is not None else "").split())
+            if len(row.remarks) > REMARK:
+                raise BusinessRuleError(f"Remarks: at most {REMARK} characters.")
         else:
             raise BusinessRuleError(f"'{column}' cannot be changed here.")
-        now = {"availability": row.availability, **{h: getattr(row, c) for h, c in zip(HEADS, CLAIMS, strict=True)}}
+        now = _decided(row)
         if now == was:
             continue
         if was["availability"] == PENDING and now["availability"] != PENDING:
@@ -367,7 +418,7 @@ def answer(recon: GstReconciliation, changes: list[dict]) -> GstReconciliation:
         pending = pending or PENDING in (was["availability"], now["availability"])
         log += [(row, name, was[name], now[name], str(ch.get("note") or "")) for name in now if now[name] != was[name]]
         touched[row.pk] = row
-    GstReconRow.objects.bulk_update(touched.values(), ["availability", *CLAIMS], batch_size=500)
+    GstReconRow.objects.bulk_update(touched.values(), ["availability", *CLAIMS, "remarks"], batch_size=500)
     _log(recon, log)
     if pending:
         carry_on(recon)
@@ -611,47 +662,70 @@ STEPS = [
     ("books", "Books only (Not in 2B)", "Matching GSTR-2B rows are not found. Please check and rectify, or fill 'ITC Availability' as applicable."),
     ("matched", "Matched", "Following books rows are matching with GSTR-2B. Verify and fill the 'ITC Availability' column."),
 ]
+PAIRS = ("partial", "matched", "all", "notes")  # both sides of an invoice are shown, one below the other
 STATUS_OF = {"partial": PARTLY, "twob": TWOB_ONLY, "books": BOOKS_ONLY, "matched": MATCHED}
 VIEWS = [
     ("available", "ITC Available", "The credit that is taken this month."),
     ("not_available", "ITC not Available", "Rows marked No: the credit is not taken, now or later."),
     ("others", "Others", "Rows marked Pending, which come again next month, and rows of GSTR-2B without an answer. Their credit is not taken this month."),
 ]
+# the list in Others. The first is what Others opens with
+OTHERS_LIST = [
+    ("others", "Credit not taken this month", VIEWS[-1][2]),
+    ("all", "All rows", "Every row of this reconciliation, those of GSTR-2B and those of the books."),
+    ("register", "Revised Purchase register", "The purchases of this period as they stand after the reconciliation: those of the books with the corrections made here, and those only in GSTR-2B that were set to Yes. The Excel export of it helps to bring the client's own books in line."),
+    ("pending", "Pending rows", "Rows marked Pending. They come again in the next month, until they are answered with Yes or No."),
+]
+NOTES = ("notes", "Credit / Debit notes received", "The notes of the suppliers, from GSTR-2B and from the books. A credit note makes the credit smaller, a debit note makes it larger.")
+KNOWN = (*STATUS_OF, *(v for v, _, _ in (*VIEWS, *OTHERS_LIST, NOTES)))
+
+
+def is_note(row) -> bool:
+    return row.doc_kind in matching.NOTES
 
 
 def _in_view(row, view: str) -> bool:
     if view in STATUS_OF:
         return row.status == STATUS_OF[view]
+    if view == "all":
+        return True
+    if view == "notes":
+        return is_note(row) or row.partner is not None and is_note(row.partner)
     if decides(row) is not row:
         return False
     if view == "available":
         return counts(row)
     if view == "not_available":
         return row.availability == NO
+    if view == "pending":
+        return row.availability == PENDING
+    if view == "register":
+        return not row.of_before if row.origin == BOOKS else counts(row)
     return not counts(row) and row.availability != NO
 
 
 def rows_of(recon: GstReconciliation, view: str, rows: list | None = None) -> list[GstReconRow]:
     """In pairs where there are two sides: the row of GSTR-2B, and that of the books right below it."""
-    if view not in STATUS_OF and view not in [v for v, _, _ in VIEWS]:
+    if view not in KNOWN:
         raise BusinessRuleError(f"There is no view '{view}'.")
     everything = _rows(recon) if rows is None else rows
     found = [r for r in everything if _in_view(r, view)]
-    if view not in ("partial", "matched"):
+    if view not in PAIRS:
         return found
-    out = []
-    for r in found:
-        if r.origin == BOOKS:
-            out += [r.partner, r] if r.partner else [r]
-    return out
+    return [x for r in found if r.origin == BOOKS or r.partner is None for x in ([r.partner, r] if r.partner else [r])]
 
 
 def _rows(recon) -> list[GstReconRow]:
+    """All of them, each with the one on its other side. of_before: a purchase in the books of an earlier period, here because its
+    credit was left pending there."""
     rows = list(recon.rows.all())
     by_pk = {r.pk: r for r in rows}
+    came = [r.document_id for r in rows if r.origin == BOOKS and r.pending_from and r.document_id]
+    own = set(GstInwardDocument.objects.filter(pk__in=came, period_start__gte=recon.period_start, period_end__lte=recon.period_end).values_list("pk", flat=True)) if came else set()
     for r in rows:
         r.partner = r.mate = by_pk.get(r.partner_id)
         r.recon = recon
+        r.of_before = r.pending_from is not None and r.document_id not in own
     return rows
 
 

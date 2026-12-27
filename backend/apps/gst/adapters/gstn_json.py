@@ -1,7 +1,7 @@
 """
 A return in the JSON of the GST network, and the portal's files read back: its error report, and what it holds of GSTR-1.
 
-Written from the published layouts of GSTR-1 (every table, with the amendment tables 9A, 9C and 10) and of GSTR-3B. NOT YET
+Written from the published layouts of GSTR-1 (every table, with the amendment tables 9A, 9C, 10, 11 and 14A) and of GSTR-3B. NOT YET
 TRIED AGAINST THE PORTAL'S OWN CHECK: until a file made here has been taken by the portal once, treat its answer as the test.
 
   build()      rows of GSTR-1 or IFF as one file. Only what is new, changed or to be deleted goes in: the portal keeps the
@@ -23,7 +23,9 @@ from . import Failure, Job, PortalError
 AMOUNTS = ("taxable_value", "igst", "cgst", "sgst", "cess")
 AMENDED = {"b2b": "b2ba", "b2cl": "b2cla", "b2cs": "b2csa", "exp": "expa", "cdnr": "cdnra", "cdnur": "cdnura"}
 TABLE_OF = {"b2b": "B2B", "b2ba": "B2B", "b2cl": "B2CL", "b2cla": "B2CL", "b2cs": "B2C", "b2csa": "B2C", "exp": "EXP", "expa": "EXP", "cdnr": "CDNR", "cdnra": "CDNR", "cdnur": "CDNUR", "cdnura": "CDNUR",
-            "nil": "NIL", "at": "ADV", "txpd": "ADV", "hsn": "HSN", "doc_issue": "DOC"}
+            "nil": "NIL", "at": "ADV", "txpd": "ADV", "ata": "ADV", "txpda": "ADV", "supeco": "ECO", "supecoa": "ECO", "hsn": "HSN", "doc_issue": "DOC"}
+OPERATORS = {"clttx": "TCS", "paytx": "PAYS"}  # table 14: the operator collects tax (section 52), or pays it (section 9(5))
+WHOLE = ("hsn", "doc_issue")  # sent, and refused, as one table
 MAX_REPORT = 32 * 1024 * 1024  # bytes of an unpacked error report: more than that is not one
 
 
@@ -118,9 +120,16 @@ def build(job: Job, rows: list[dict]) -> dict:
                 data.setdefault("b2cs", []).extend({**_gone(row), "sply_ty": _sply(x), "pos": row["place_of_supply"], **kind, **_taxes(x)} for x in _by_rate(row["lines"]))
         elif table == "ADV":
             name = "at" if row["advance_kind"] == "RECEIVED" else "txpd"
-            data.setdefault(name, []).append({**_gone(row), "pos": row["place_of_supply"], "sply_ty": _sply(None, row["lines"]), "itms": [_taxes(x, "ad_amt") for x in _by_rate(row["lines"])]})
+            data.setdefault(name + ("a" if amended else ""), []).append({**_gone(row), **({"omon": f"{row['original_from']:%m%Y}"} if amended else {}), "pos": row["place_of_supply"], "sply_ty": _sply(None, row["lines"]), "itms": [_taxes(x, "ad_amt") for x in _by_rate(row["lines"])]})
+        elif table == "ECO":
+            name = next(k for k, kind in OPERATORS.items() if kind == row["operator_kind"])
+            was = {"oetin": row["original_operator"], "omon": f"{row['original_from']:%m%Y}"} if amended else {}
+            entry = {**_gone(row), **was, "etin": row["operator_gstin"], "suppval": _figure(row["taxable_value"]), **{t: _figure(row[t]) for t in ("igst", "cgst", "sgst", "cess")}}
+            data.setdefault("supecoa" if amended else "supeco", {}).setdefault(name + ("a" if amended else ""), []).append(entry)
         elif table == "NIL":
             data.setdefault("nil", {"inv": []})["inv"].append({"sply_ty": row["supply_kind"], "nil_amt": _figure(row["nil_rated"]), "expt_amt": _figure(row["exempted"]), "ngsup_amt": _figure(row["non_gst"])})
+        elif row.get("emptied"):  # there was something in this table, and now there is nothing
+            data["hsn" if table == "HSN" else "doc_issue"] = {"flag": "D"}
         elif table == "HSN":
             part = {"B2B": "hsn_b2b", "B2C": "hsn_b2c"}.get(row.get("supplied_to") or "", "data")
             held = data.setdefault("hsn", {}).setdefault(part, [])
@@ -189,11 +198,36 @@ def _date(text) -> dt.date | None:
         return None
 
 
+def _of_whole(entries) -> list[tuple[str, str]]:
+    """(which codes or series, what is wrong) of tables 12 and 13. The network puts the message on the table or on its lines."""
+    out = []
+
+    def look(x, message=""):
+        if isinstance(x, list):
+            for one in x:
+                look(one, message)
+        elif isinstance(x, dict):
+            said = " ".join(str(v) for v in (x.get("error_msg"), f"({x['error_cd']})" if x.get("error_cd") else "") if v) or message
+            name = str(x.get("hsn_sc") or "") and f"HSN {x['hsn_sc']}" or (f"{x['from']} to {x.get('to')}" if x.get("from") else "")
+            inner = [v for v in x.values() if isinstance(v, (list, dict))]
+            if name or not inner:
+                out.append((name, said or "Not taken by the portal"))
+            for one in inner:
+                look(one, said)
+    look(entries)
+    return list(dict.fromkeys(out)) or [("", "Not taken by the portal")]
+
+
 def failures(report: dict, rows_of_pos=lambda pos: ()) -> list[Failure]:
     """Each complaint with the row it is about. One that names no row keeps its text only."""
     found = []
     for section, entries in (report or {}).items():
         table = TABLE_OF.get(section, "")
+        if section in WHOLE:  # it went as a whole and is refused as a whole
+            found += [Failure(f"{of}: {message}" if of else message, table) for of, message in _of_whole(entries)]
+            continue
+        if table == "ECO" and isinstance(entries, dict):  # its two blocks, one inside the other
+            entries = [{**x, "kind": OPERATORS.get(name.removesuffix("a"), "")} for name, of in entries.items() for x in (of if isinstance(of, list) else [of]) if isinstance(x, dict)]
         for e in entries if isinstance(entries, list) else [entries]:
             if not isinstance(e, dict):
                 continue
@@ -210,6 +244,8 @@ def failures(report: dict, rows_of_pos=lambda pos: ()) -> list[Failure]:
                 keys = [f"{e.get('nt_num')} / {_date(e.get('nt_dt'))}"]
             elif section in ("b2cs", "b2csa"):
                 keys = list(rows_of_pos(str(e.get("pos"))))
+            elif table == "ECO" and e.get("etin"):
+                keys = [f"{e.get('kind')} / {e['etin']}"]
             found += [Failure(message, table, key) for key in keys] or [Failure(message)]
     return found
 
@@ -223,6 +259,8 @@ def documents(data: dict) -> list[list]:
         return sum(float((i.get("itm_det") or i).get("txval") or 0) for i in doc.get("itms") or [])
 
     for section, entries in (data or {}).items():
+        if TABLE_OF.get(section) == "ECO" and isinstance(entries, dict):
+            out += [[f"{section} {name}", "", str(x.get("etin") or ""), "", "", float(x.get("suppval") or 0), ""] for name, of in entries.items() for x in of or [] if isinstance(x, dict)]
         if not isinstance(entries, list):
             continue
         for e in entries:

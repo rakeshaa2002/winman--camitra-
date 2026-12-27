@@ -2,9 +2,9 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
-import { dmy, errorText } from "../format";
+import { dmy, dmyTime, errorText } from "../format";
 import { gst } from "../gstApi";
-import type { Registration, Values } from "../gstApi";
+import type { PortalLoginState, Registration, Values } from "../gstApi";
 import type { Choice2, Client } from "../types";
 
 const useChoices = () => useQuery({ queryKey: ["gst-registrations"], queryFn: gst.registrations }).data;
@@ -64,6 +64,41 @@ export function AddGstin({ client, onSaved, onCancel }: { client?: Client; onSav
 const STATUSES: Record<string, string> = { ACTIVE: "Active", SUSPENDED: "Suspended", CANCELLED: "Cancelled" };
 
 /** The spans of type and scheme. A change starts on a day; what was before stays, so that old returns stay what they were. */
+function PortalLogin({ id }: { id: number }) {
+  const qc = useQueryClient();
+  const key = ["gst-portal-login", id];
+  const q = useQuery({ queryKey: key, queryFn: () => gst.portalLogin(id) });
+  const held = q.data;
+  const [name, setName] = useState("");
+  const [changing, setChanging] = useState(false);
+  const [error, setError] = useState("");
+  const run = async (fn: () => Promise<PortalLoginState>) => {
+    setError("");
+    try { qc.setQueryData(key, await fn()); setName(""); setChanging(false); } catch (e) { setError(errorText(e)); }
+  };
+  if (!held) return q.error ? <div className="alert err" role="alert">{errorText(q.error)}</div> : null;
+  return (
+    <section className="stack">
+      <h3>GST portal login <span className={`badge${held.saved ? " teal" : ""}`}>{held.saved ? "Saved" : "Not saved"}</span></h3>
+      {held.saved && !changing ? <div className="row change">
+        <span><b>{held.username}</b> <span className="muted small">saved {held.saved_by && `by ${held.saved_by} `}on {dmy(held.saved_at)}</span></span>
+        <button type="button" className="btn sm" onClick={() => { setName(held.username); setChanging(true); }}>Change</button>
+        <button type="button" className="btn sm danger" onClick={() => run(() => gst.removePortalLogin(id))}>Remove</button>
+      </div> : <form className="row change" onSubmit={(e) => { e.preventDefault(); run(() => gst.savePortalLogin(id, name)); }}>
+        <input className="input" aria-label="GST portal user name" name="gst_username" placeholder="User name on gst.gov.in" autoComplete="off" spellCheck={false} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn sm">Save</button>
+        {held.saved && <button type="button" className="btn sm" onClick={() => setChanging(false)}>Cancel</button>}
+      </form>}
+      <div className="muted small">Used to sign in through a GST Suvidha Provider. No password is needed here: a one-time password is asked for when signing in. The taxpayer must first allow API access on gst.gov.in (My Profile, Manage API Access).</div>
+      {held.uses.length > 0 && <details>
+        <summary>Where it was used</summary>
+        <table className="list spans"><tbody>{held.uses.map((u, n) => <tr key={n}><td>{dmyTime(u.at)}</td><td>{u.user}</td><td>{u.purpose}{u.period && `, ${u.period}`}</td><td>{u.outcome}</td></tr>)}</tbody></table>
+      </details>}
+      {error && <div className="alert err" role="alert">{error}</div>}
+    </section>
+  );
+}
+
 export function GstinDetails({ id, onClose }: { id: number; onClose: () => void }) {
   const qc = useQueryClient();
   const choices = useChoices();
@@ -131,6 +166,7 @@ export function GstinDetails({ id, onClose }: { id: number; onClose: () => void 
               <button className="btn sm">Save</button>
             </form>
           </section>
+          <PortalLogin id={id} />
         </>}
         {error && <div className="alert err" role="alert">{error}</div>}
       </div>

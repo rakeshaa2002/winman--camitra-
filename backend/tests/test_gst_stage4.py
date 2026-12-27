@@ -12,10 +12,10 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import AuditLog
-from apps.gst import amend, entries, figures, history, kept, lifecycle, pay, registrations, screens, services, settings as ways
+from apps.gst import amend, entries, figures, history, kept, lifecycle, pay, registrations, rules, screens, services, settings as ways
 from apps.gst.adapters import Answer, Failure, gstn_json
 from apps.gst.models import (BY_HAND, COMPLETED, DATA_ENTERED, DELETING, EDITED, FILED, IN_PROGRESS, NOT_SENT, NOTHING, PROCESSED, QUEUED, READY, REPORT_ASKED, REPORT_READY, SENT, SUMMARY, UPLOADED, VALIDATED,
-                             WITH_ERROR, GstChallan, GstConsumerSale, GstFilingRule, GstInvoice, GstKeptFile, GstPortalRequest, GstReturn)
+                             WITH_ERROR, GstChallan, GstConsumerSale, GstDocument, GstFilingRule, GstInvoice, GstKeptFile, GstPortalRequest, GstReturn)
 
 from pdf_maker import make_pdf
 from test_gst_stage0 import CUSTOMER, DAY, Api, api, api_of, key, make_reg, number_for, portal, signed_in  # noqa: F401
@@ -34,7 +34,18 @@ def chief(reviewer):
     return api_of(reviewer)
 
 
-def step(api, ret, name, expect=200, files=None, **data):
+def documents(api, ret):
+    """Documents issued: from May 2025 no GSTR-1 with sales goes without that table (6G, D11), so whoever prepares it fills it."""
+    now = GstReturn.objects.get(pk=ret.pk)
+    if now.form != "GSTR1" or not rules.applies("documents_needed", now.period_end) or now.lock() or GstDocument.objects.filter(ret=now).exists():
+        return
+    if any(model.objects.filter(ret=now).exists() for model in entries.tables_of(now)):
+        add(api, now, "DOC", nature="1", from_no="A1", to_no="A1", total=1)
+
+
+def step(api, ret, name, expect=200, files=None, papers=True, **data):
+    if papers and name in ("validate", "upload"):
+        documents(api, ret)
     url = f"/api/gst/returns/{ret.id}/filing/{name}"
     r = api.post(url, {**data, **(files or {})}, format="multipart") if files else api.post(url, data, format="json")
     assert r.status_code == expect, r.data
@@ -99,7 +110,7 @@ def test_a_gstr1_goes_through_all_nine_states_and_the_button_names_each_step(mak
     assert button(api, ret) == ("", "validate", "Validate")
     sale(api, ret)
     assert button(api, ret) == (DATA_ENTERED, "validate", "Validate")
-    assert step(api, ret, "validate")["filing"]["state"] == VALIDATED and button(api, ret) == (VALIDATED, "upload", "Upload")
+    assert step(api, ret, "validate")["filing"]["state"] == VALIDATED and button(api, ret) == (VALIDATED, "upload", "e-Return Upload")
     done = step(api, ret, "upload")
     assert done["filing"]["state"] == UPLOADED and done["filing"]["by_hand"] and button(api, ret) == (UPLOADED, "answer", "Enter the portal's answer")
     assert step(api, ret, "answer", reference="LAPN-77", status=IN_PROGRESS)["filing"]["state"] == IN_PROGRESS and button(api, ret)[1:] == ("answer", "Enter the portal's answer")
@@ -123,7 +134,7 @@ def test_a_gstr3b_has_save_epay_setoff_and_file(make_reg, api, chief):
     type_in(api, ret, "OUT", **{"3.1(a).value": 1000, "3.1(a).cgst": 90, "3.1(a).sgst": 90})
     assert button(api, ret) == (DATA_ENTERED, "validate", "Validate")
     step(api, ret, "validate")
-    assert button(api, ret) == (VALIDATED, "upload", "Save")
+    assert button(api, ret) == (VALIDATED, "upload", "e-Return Upload")  # the name of the action in the brief of 27-12-2026, 6G B3
     step(api, ret, "upload")
     step(api, ret, "answer", reference="R3B", status=PROCESSED)
     step(api, ret, "summary")
@@ -253,7 +264,7 @@ def test_d_processed_with_error_asks_for_the_report_and_opens_it(make_reg, api, 
     assert [k["id"] for k in held["unseen"]] == [record.id] and held["next"]["code"] == "report" and held["next"]["kept"] == record.id
     shown = api.get(f"/api/gst/kept/{record.id}").data
     assert shown["columns"] == ["Schedule", "Row", "Customer", "Error of the portal"] and len(shown["lines"]) == 1
-    assert "A2" in shown["lines"][0][1] and shown["lines"][0][3] == "GSTIN is cancelled (RET191)" and "1 other row" in shown["notes"][0]
+    assert "A2" in shown["lines"][0][1] and shown["lines"][0][3] == "GSTIN is cancelled (RET191)" and "2 other rows" in shown["notes"][0]  # an invoice, and the line of the documents issued
     original = api.get(f"/api/gst/kept/{record.id}/file")
     assert original.status_code == 200 and original.content[:2] == b"PK" and json.loads(zipfile.ZipFile(io.BytesIO(original.content)).read("error_report.json")) == report
     assert dict(GstInvoice.objects.values_list("doc_no", "portal_state")) == {"A1": SENT, "A2": NOT_SENT} and GstInvoice.objects.get(doc_no="A2").portal_error == "GSTIN is cancelled (RET191)"
@@ -293,7 +304,7 @@ def test_e_every_attempt_has_its_own_line_status_and_report(make_reg, api):
     to_processed(api, ret, "R2")
     first, second = reversed(where(api, ret)["history"])
     assert (first["reference"], first["status"], second["reference"], second["status"]) == ("R1", REPORT_READY, "R2", PROCESSED)
-    assert first["error_report"] and second["error_report"] is None and first["file"] != second["file"] and (first["rows"], second["rows"]) == (2, 1)
+    assert first["error_report"] and second["error_report"] is None and first["file"] != second["file"] and (first["rows"], second["rows"]) == (3, 1)  # two invoices and the line of the documents issued
     assert [a["status"] for a in first["attempts"]] == [QUEUED, WITH_ERROR, REPORT_READY] and [a["status"] for a in second["attempts"]][-1] == PROCESSED
     assert all(a["at"] and a["step"] for a in first["attempts"])  # date, time and what was done, for each
 
@@ -388,11 +399,11 @@ def test_g_a_reset_stores_what_the_portal_holds_before_anything_is_destroyed(mak
     done = step(api, ret, "reset", **wanted)
     cleared = GstKeptFile.objects.get(pk=done["done"]["kept"])
     assert not GstInvoice.objects.exists() and done["done"]["captured"] == captured and "1 e-invoice" in done["done"]["note"]
-    assert cleared.kind == GstKeptFile.RESET_CLEARED and {line[1].split(" / ")[0] for line in cleared.content["rows"]} == {"A1", "A2"} and bytes(cleared.raw)[:2] == b"PK"  # with the Excel file
+    assert cleared.kind == GstKeptFile.RESET_CLEARED and {line[1].split(" / ")[0] for line in cleared.content["rows"]} == {"A1", "A2", "Invoices for outward supply"} and bytes(cleared.raw)[:2] == b"PK"  # with the Excel file
     assert [k["id"] for k in done["filing"]["unseen"]] == [captured, cleared.id] and done["filing"]["state"] == DATA_ENTERED
     back = api.post(f"/api/gst/registrations/{ret.registration_id}/imports", {"form": "GSTR1", "on": "2025-10-31", "kind": "GST_EXCEL", "origin": "FILE", "files": [SimpleUploadedFile(cleared.raw_name, bytes(cleared.raw))]}, format="multipart")
     assert back.status_code == 201, back.data  # and that file goes back in through the same import
-    assert api.get(f"/api/gst/imports/{back.data['id']}").data["going"]["new"] == 2
+    assert api.get(f"/api/gst/imports/{back.data['id']}").data["going"]["new"] == 3  # two invoices and the line of the documents issued
 
 
 def test_g_after_a_reset_the_rows_can_stay_to_be_sent_again(make_reg, api):
@@ -448,13 +459,13 @@ def test_h_an_upload_says_what_it_does_to_what_the_portal_has(make_reg, api):
     ret = opened(make_reg(), day=OCT)
     sale(api, ret, "A1")
     step(api, ret, "validate")
-    assert where(api, ret)["goes"] == {**where(api, ret)["goes"], "new": 1, "changed": 0, "delete": 0, "on_portal": 0, "said": ""}
+    assert where(api, ret)["goes"] == {**where(api, ret)["goes"], "new": 2, "changed": 0, "delete": 0, "on_portal": 0, "said": "", "tables": ["Documents issued"]}  # the invoice and the line of the documents issued
     step(api, ret, "upload")
     step(api, ret, "answer", reference="R1", status=PROCESSED)
     sale(api, ret, "A2", gstin=OTHER)
     step(api, ret, "validate")
     goes = where(api, ret)["goes"]
-    assert (goes["new"], goes["on_portal"], goes["replaces"]) == (1, 1, False) and "The portal keeps every other row" in goes["said"]
+    assert (goes["new"], goes["on_portal"], goes["replaces"], goes["tables"]) == (1, 2, False, []) and "The portal keeps every other row" in goes["said"]
 
 
 # ---------------------------------------------------------------- (i) (j) (k) amendments of documents
@@ -497,13 +508,13 @@ def test_the_two_columns_come_with_the_tick_of_their_table(filed_october, api):
     ret = opened(reg, day=NOV)
     form = next(f for f in api.get(f"/api/gst/registrations/{reg.id}/screen?on=2025-11-30").data["forms"] if f["return"] == ret.id)
     ticks = [c for c in form["choice"] if c["group"] == "Make Amendments to return of earlier tax periods"]
-    assert [(c["key"], c["ref"]) for c in ticks] == [("AMEND_9A", "9A"), ("AMEND_9C", "9C"), ("AMEND_10", "10")] and not any(c["on"] for c in ticks)
+    assert [c["key"] for c in ticks] == ["AMEND_B2B", "AMEND_SEZ", "AMEND_B2CL", "AMEND_B2C", "AMEND_CDNR", "AMEND_CDNUR", "AMEND_EXP", "AMEND_ADV", "AMEND_ECO"] and not any(c["on"] for c in ticks)  # nine of them: 6G, D12
     names = lambda key: [c["name"] for c in api.get(f"/api/gst/returns/{ret.id}/schedules/{key}").data["blocks"][0]["columns"]]  # noqa: E731
     keys = [c["key"] for c in form["choice"] if c["on"]]
     assert "original_no" not in names("B2B") and "original_period" not in names("B2C")
-    api.post(f"/api/gst/returns/{ret.id}/options", {"schedules": [*keys, "AMEND_9A"]}, format="json")
+    api.post(f"/api/gst/returns/{ret.id}/options", {"schedules": [*keys, "AMEND_B2B"]}, format="json")
     assert names("B2B")[-2:] == ["original_no", "original_date"] and "original_no" not in names("CDNR") and "original_period" not in names("B2C")  # one grid, two columns more
-    api.post(f"/api/gst/returns/{ret.id}/options", {"schedules": [*keys, "AMEND_10"]}, format="json")
+    api.post(f"/api/gst/returns/{ret.id}/options", {"schedules": [*keys, "AMEND_B2C"]}, format="json")
     assert names("B2C")[-2:] == ["original_period", "original_state"] and "original_no" not in names("B2B")
 
 
@@ -640,7 +651,7 @@ def test_l_b2c_is_amended_by_state_and_period(make_reg, api, chief):
     step(api, ret, "validate")
     sent = json.loads(bytes(GstKeptFile.objects.get(pk=step(api, ret, "upload")["done"]["file"]["id"]).raw))
     assert "b2cs" not in sent and {(x["omon"], x["pos"]) for x in sent["b2csa"]} == {("102025", "27")} and sorted(i["rt"] for x in sent["b2csa"] for i in x["itms"]) == [5, 18]
-    assert amend.TICKS and amend.tick_of("B2C") == "AMEND_10" and amend.tick_of("B2B") == "AMEND_9A" and amend.tick_of("CDNR") == "AMEND_9C"
+    assert amend.tick_of(GstConsumerSale(ret=ret)) == "AMEND_B2C" and amend.tick_of(GstInvoice(ret=ret, supply_type="R")) == "AMEND_B2B" and amend.tick_of(GstInvoice(ret=ret, supply_type="SEWP")) == "AMEND_SEZ"
 
 
 def test_l_a_rate_of_the_state_left_out_blocks_too(make_reg, api, chief):
@@ -704,7 +715,7 @@ def test_gstr1a_opens_with_a_filed_gstr1_and_closes_with_gstr3b(make_reg, api, c
     assert one.lock() is None and step_of()["enabled"]
     # the ticks for amendments are on from the start, under a heading of their own
     ticks = [c for c in on_screen(api, reg)["choice"] if c["group"]]
-    assert {c["group"] for c in ticks} == {"Correct what GSTR-1 of this period has"} and len(ticks) == 3 and all(c["on"] for c in ticks)
+    assert {c["group"] for c in ticks} == {"Correct what GSTR-1 of this period has"} and len(ticks) == 9 and all(c["on"] for c in ticks)
     done = step(api, one, "validate")["done"]
     assert not done["ok"] and "There is no nil GSTR-1A" in done["errors"][0]["text"]
     sale(api, one, "N1", value=700)  # left out of GSTR-1: entered as new

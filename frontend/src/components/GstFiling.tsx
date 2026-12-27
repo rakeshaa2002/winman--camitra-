@@ -134,7 +134,7 @@ function Step({ d, last, busy, act, onKept, onRefresh }: { d: Filing; last?: Upl
     case "upload": return (
       <form className="stack" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); act("upload", { understood: agreed }); }}>
         {warning("upload")}
-        {d.form !== "GSTR3B" && !annual && <div className="row facts"><span className="fact"><b>{d.goes.new}</b> new</span><span className="fact"><b>{d.goes.changed}</b> changed</span><span className="fact"><b>{d.goes.delete}</b> to delete</span><span className="fact"><b>{d.goes.on_portal}</b> on the portal already</span>{d.goes.amendments > 0 && <span className="fact"><b>{d.goes.amendments}</b> amendment{d.goes.amendments === 1 ? "" : "s"}</span>}</div>}
+        {d.form !== "GSTR3B" && !annual && <div className="row facts"><span className="fact"><b>{d.goes.new}</b> new</span><span className="fact"><b>{d.goes.changed}</b> changed</span><span className="fact"><b>{d.goes.delete}</b> to delete</span><span className="fact"><b>{d.goes.on_portal}</b> on the portal already</span>{d.goes.amendments > 0 && <span className="fact"><b>{d.goes.amendments}</b> amendment{d.goes.amendments === 1 ? "" : "s"}</span>}{(d.goes.tables ?? []).map((t) => <span key={t} className="fact"><b>{t}</b> as a whole</span>)}</div>}
         {d.goes.said && <div className={`alert ${d.goes.replaces ? "warn" : "info"}`} role="status" data-replaces={d.goes.replaces}>{d.goes.said}</div>}
         {d.goes.nothing && <div className="muted small">Nothing has to go to the portal: it has every row as it is here, or the return is nil.</div>}
         <div className="row"><Button disabled={d.rule?.at === "ALWAYS" && !agreed} why={d.rule?.at === "ALWAYS" && !agreed ? "Read the warning and tick it first" : undefined} /></div>
@@ -282,7 +282,7 @@ function FragmentRows({ r, open, onToggle, onKept, onGiveUp }: { r: UploadLine; 
       <td>{dmy(r.at.slice(0, 10))}</td><td>{time(r.at)}</td><td>{r.reference || <span className="muted">not yet</span>}{r.by_hand && <span className="muted small"> by hand</span>}</td>
       <td><span className={`badge ${TONE[r.status] ?? ""}`}>{r.given_up ? "Given up" : r.status_label}</span>{r.given_up && <div className="muted small">{r.given_up}</div>}</td>
       <td>{file(r.error_report, "Open")}{!r.error_report && r.report_state && <span className="muted small">{r.report_state}</span>}</td>
-      <td>{file(r.file, "Open")}{r.rows > 0 && <span className="muted small"> {r.rows} row{r.rows === 1 ? "" : "s"}</span>}</td>
+      <td>{file(r.file, "Open")}{r.rows > 0 && <span className="muted small"> {r.rows} row{r.rows === 1 ? "" : "s"}</span>}{(r.tables ?? []).map((t) => <div key={t} className="muted small">{t}</div>)}</td>
       <td className="row"><button className="btn sm ghost" aria-expanded={open} onClick={onToggle}>{open ? "Hide" : `${r.attempts.length} step${r.attempts.length === 1 ? "" : "s"}`}</button>
         {r.outstanding && <button className="btn sm ghost" title="The file was never uploaded, or the portal lost it: the return is open again" onClick={() => { const note = prompt("Why is this upload not waited for any more? It is kept in the history."); if (note?.trim()) onGiveUp(r, note.trim()); }}>Give up</button>}</td>
     </tr>

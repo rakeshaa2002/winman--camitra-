@@ -21,7 +21,7 @@ from apps.imports import staging
 from apps.imports.models import StagedImport, StagedItem, StagedRecord
 from apps.imports.staging import Opened, left_out
 
-from .. import einvoice, entries, reconcile, registrations
+from .. import einvoice, entries, figures, reconcile, registrations
 from ..models import FORM_NAMES, GstReturn
 from ..reading import reading
 from . import board as staged_board
@@ -111,6 +111,8 @@ class GstImporter(staging.Importer):
             ret.registration = imp.registration
         ret = ret.hold_open()
         ret.registration = imp.registration
+        if ret.form == "GSTR3B":
+            figures.typed_inter_state(ret)
         imp.ret, board.ret, board.target.ret = ret, ret, ret
         if not by_portal:
             einvoice.fetched_first(ret, [getattr(u.row, "TABLE", "") for u in ready if u.state != SAME], anyway)

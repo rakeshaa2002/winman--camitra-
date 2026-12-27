@@ -26,9 +26,9 @@ from apps.core.models import AuditLog, audit_event
 from apps.imports import staging
 from apps.imports.models import StagedImport, StagedItem, StagedPart, StagedRecord
 
-from .. import einvoice, entries, forms, rules
+from .. import einvoice, entries, figures, forms, ims, reconcile, rules
 from .. import gstin as gst_number
-from ..models import COMPOSITION, FORM_NAMES, REGULAR, GstInwardDocument, GstRegistration
+from ..models import COMPOSITION, FORM_NAMES, REGULAR, GstImsDocument, GstInwardDocument, GstRegistration
 from ..periods import QUARTER, Period
 from . import board as boards
 from . import mapping, routing, sheets
@@ -37,12 +37,13 @@ from .board import FIX, OUT, SUM, Board, period_of, return_of
 from .mapping import NA
 from .routing import AMOUNTS, ASKED, BOOKS, amount
 from .targets import DIFFERS, GRIDS, NEW, YES, cells_of
-from . import gstr4a, portal_json, tally, typed, workbook  # noqa: F401  (they register themselves)
+from . import gstr4a, ims_json, portal_json, tally, typed, workbook  # noqa: F401  (they register themselves)
 
 FROM_FILE, FROM_PORTAL, BY_HAND = "Import from a file", "Fetch what the portal holds", "Type them in"
 SALES_KINDS = ("TALLY_SALES", "GSTR1_TALLY", "GSTR1_JSON", "GST_EXCEL")
 TYPED = ("TALLY_SALES", "TALLY_PURCHASES", "GSTR1_TALLY", "GST_EXCEL", typed.KIND)  # cells can be changed; also those of a GSTR-1 file
-STATEMENTS = {"GSTR2A": "GSTR2A_JSON", "GSTR2B": "GSTR2B_JSON"}
+STATEMENTS = {"GSTR2A": "GSTR2A_JSON", "GSTR2B": "GSTR2B_JSON", "IMS": "IMS_JSON"}
+PORTALS_WORD = ("GSTR2B_JSON", "IMS_JSON")  # made anew by the portal, it takes the place of the one before
 MOST_BYTES = 30 * 1024 * 1024
 EXCEL, JSON_FILES = ".xlsx,.csv,.txt", ".json,.zip"
 
@@ -62,6 +63,8 @@ def offers(reg: GstRegistration, form: str, period: Period) -> list[dict]:
         add("GSTR1_JSON", "FILE", "GSTR-1 (JSON) you have", "A return prepared in another program or kept by the firm. It says what that program had, not what was filed.", JSON_FILES)
         add("GST_EXCEL", "FILE", "Excel workbook with the tables of the return", "Made with the button Excel of this return, and filled in.", EXCEL)
         add("GSTR1_JSON", "PORTAL", "GSTR-1 as the portal has it", "Every row that was uploaded or filed there, and the e-invoices it entered by itself.", JSON_FILES)
+    elif form in ("GSTR1A", "GSTR3B"):  # with GSTR-3B: the one table of rows it has
+        add("GST_EXCEL", "FILE", "Excel workbook with the tables of the return", "Made with the button Excel of this return, and filled in.", EXCEL)
     elif form == "GSTR4":
         add("TALLY_PURCHASES", "FILE", "Tally: Purchase Register (Excel)", f"Export the register with '{mapping.SETTING}' set to Yes. Purchases are added up for each supplier, state and rate.", EXCEL)
         add("GST_EXCEL", "FILE", "Excel workbook with the tables of the return", "Made with the button Excel of this return, and filled in.", EXCEL)
@@ -71,6 +74,8 @@ def offers(reg: GstRegistration, form: str, period: Period) -> list[dict]:
         add(typed.KIND, "FILE", "Sheets for B2B, B2B-RC and Dr / Cr notes-B2B", "For a client without a register to export. Type, or paste from Excel. A sheet that is not finished waits for you.", "")
     elif form == "GSTR2B":
         add("GSTR2B_JSON", "PORTAL", "GSTR-2B (JSON)", "The statement of input credit the portal made for this period, out of what suppliers filed until then. If the portal has made it anew, fetch it again: decisions already made stay.", JSON_FILES)
+    elif form == "IMS":
+        add("IMS_JSON", "PORTAL", "Documents in the Invoice Management System (JSON)", "On the portal: Services > Returns > IMS Dashboard > Offline > Download Json. Answers already given here stay, unless the supplier changed the document.", JSON_FILES)
     elif form == "GSTR2A":
         add("GSTR2A_JSON", "PORTAL", "GSTR-2A of the year (JSON)", "What suppliers have filed until now, also those who filed late. One file for each month; choose all of them, or a zip.", JSON_FILES, several=True)
     elif form == "GSTR9":
@@ -96,6 +101,8 @@ def period_for(reg: GstRegistration, form: str, day: dt.date) -> Period:
     if found is None or form in (BOOKS, "GSTR2A") and kind != REGULAR:
         what = FORM_NAMES.get(form, "book of purchases for GSTR-2B")
         raise BusinessRuleError(f"There is no {what} of {reg.gstin} for {day:%B %Y}." + (" A composition taxpayer enters purchases in GSTR-4." if kind == COMPOSITION else ""), code="no_such_form")
+    if form == "IMS":
+        ims.refuse_unused(found)
     return found
 
 
@@ -107,16 +114,18 @@ def _new(reg, form, period, kind, origin, name, **more) -> StagedImport:
         lock = return_of(imp).lock() if return_of(imp).pk else None
         if lock and lock["code"] == "filed":
             raise BusinessRuleError(lock["reason"], code="locked", details={"lock": lock})
+    if imp.form == "IMS" and (lock := reconcile.lock_of(reg, period)):
+        raise BusinessRuleError(lock["reason"], code="locked", details={"lock": lock})
     return imp
 
 
-def _check(f):
+def check_size(f):
     if f.size > MOST_BYTES:
         raise BusinessRuleError(f"{f.name}: larger than {MOST_BYTES // 1024 // 1024} MB.")
 
 
 def _attach(part: StagedPart, f):
-    _check(f)
+    check_size(f)
     part.original_name, part.read_at, part.error = f.name[:255], timezone.now(), ""
     part.file.save(re.sub(r"[^A-Za-z0-9._-]", "_", f.name)[-120:], ContentFile(f.read()), save=False)
     part.save()
@@ -138,9 +147,11 @@ def start(reg: GstRegistration, form: str, day: dt.date, kind: str, origin: str,
         if kind != "GST_EXCEL" or table not in GRIDS:
             raise BusinessRuleError(f"'{table}' is not a table for Excel.")
         imp.layout = {"tables": [table]}
+    if form == "GSTR3B":
+        figures.typed_inter_state(return_of(imp))
     if kind in SALES_KINDS and origin == "FILE":
         ret = return_of(imp)
-        einvoice.fetched_first(ret, ["DOC" if table in ("DOC", "CHALLAN") else "HSN" if table == "HSN" else "B2B"], anyway)
+        einvoice.fetched_first(ret, ["DOC" if table in ("DOC", "CHALLAN") else table if table == "HSN" else "ECO" if table.startswith("ECO") else "B2B"], anyway)
         if anyway and einvoice.to_fetch(ret):
             imp.layout = {**imp.layout, "anyway": True}
     imp.save()
@@ -456,11 +467,15 @@ def usual(imp: StagedImport, columns_: list[str] | None = None) -> tuple[StagedI
     if imp.kind not in boards.REGISTERS:
         raise BusinessRuleError("This is for the registers only.")
     _open_for_work(imp)
-    changes = []
+    changes, sold = [], imp.kind == "TALLY_SALES"
+    turned = set() if sold else typed.by_reverse_charge(imp.registration)
     for i in imp.items.all():
         if i.kind == SUM or i.dropped or i.data.get("final"):
             continue
-        for column, value in routing.usual(cells_of(i), imp.registration.state_code, imp.kind == "TALLY_SALES").items():
+        cells = cells_of(i)
+        for column, value in routing.usual(cells, imp.registration.state_code, sold).items():
+            if column == "reverse_charge" and turned and cells.get("doc_date") and typed.number_of(cells["counterparty_gstin"], cells.get("doc_no", ""), dt.date.fromisoformat(cells["doc_date"])) in turned:
+                value = "yes"  # GSTR-2B says so
             if not columns_ or column in columns_:
                 changes.append({"key": i.key, "column": column, "value": value})
     if changes:
@@ -506,6 +521,11 @@ def columns_of(imp: StagedImport, dest: str) -> list[dict]:
         if imp.kind == "GSTR1_JSON" and g.table in ("B2B", "EXP", "CDNR", "CDNUR"):
             out.append(_column("irn", "IRN", read_only=True))
         return out
+    if imp.form == "IMS":
+        yes_no = [("yes", "Yes"), ("no", "No")]
+        return [_column("doc_kind", "Document", "choice", GstImsDocument.KINDS), _column("counterparty_gstin", "Supplier GSTIN", "gstin"), _column("doc_no", "No."), _column("doc_date", "Date", "date"), _column("invoice_value", "Value", "amount"), *(_column(n, NAMES[n], "amount") for n in AMOUNTS),
+                _column("place_of_supply", "State of supply", "state", _states(imp)), _column("source_form", "Source form"), _column("declared_in", "Period of it"), _column("filed", "Filed by the supplier", "yesno", yes_no), _column("there", "Action on the portal", "choice", GstImsDocument.ACTIONS),
+                _column("amended", "Amendment", "yesno", yes_no), _column("original_no", "Original No.")]
     if imp.form in STATEMENTS:
         return [_column("doc_kind", "Document", "choice", GstInwardDocument.KINDS), _column("counterparty_name", "Supplier"), _column("counterparty_gstin", "Supplier GSTIN", "gstin"), _column("doc_no", "No."), _column("doc_date", "Date", "date"), _column("invoice_value", "Value", "amount"),
                 _column("gst_rate", "Tax Rate (%)", "rate"), *(_column(n, NAMES[n], "amount") for n in AMOUNTS), _column("place_of_supply", "State of supply", "state", _states(imp)), _column("reverse_charge", "Reverse Charge", "yesno", [("yes", "Yes"), ("no", "No")]),
@@ -618,7 +638,7 @@ def _rows_payload(imp, tab: str, keep: set[str] = frozenset()) -> dict:
     left = staging.IMPORTERS[imp.kind].more_exceptions(imp, b)
     return {"tabs": tabs, "tab": chosen, "blocks": blocks, "asked": [{"name": k, "label": ASKED[k], "count": n} for k, n in open_.items()], "going": going, "will_report": left, "by_table": _by_table(b),
             # a statement that the portal made anew takes the place of the one before
-            "can_overwrite": bool(going["replaces"]), "defaults": {"overwrite": imp.kind == "GSTR2B_JSON", "clear": imp.kind == "GSTR2B_JSON"}, "return": b.ret.pk if b.ret is not None else None}
+            "can_overwrite": bool(going["replaces"]), "defaults": {"overwrite": imp.kind in PORTALS_WORD, "clear": imp.kind in PORTALS_WORD}, "return": b.ret.pk if b.ret is not None else None}
 
 
 def _total(items, columns_) -> dict:

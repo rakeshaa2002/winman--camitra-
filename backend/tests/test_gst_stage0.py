@@ -618,7 +618,7 @@ def test_h_no_login_can_be_read_back(gstr1, portal, api, client_meera, reviewer)
     for pattern in _addresses(get_resolver()):
         for pk in {reg.id, gstr1.id, req.id, session.id, client_meera.id}:
             for name in ("GST_PORTAL", "EINVOICE_PORTAL", "GSP"):
-                path = "/" + re.sub(r"<int:(reg|ret|request|session|imp|kept|challan)_id>", str(pk), pattern).replace("<str:step>", "validate").replace("<int:client_id>", str(client_meera.id)).replace("<str:portal>", name).replace("<str:table>", "B2B").replace("<int:row_id>", str(GstInvoice.objects.get().id))
+                path = "/" + re.sub(r"<int:(reg|ret|request|session|imp|kept|challan|remark|task|file)_id>", str(pk), pattern).replace("<str:step>", "validate").replace("<int:client_id>", str(client_meera.id)).replace("<str:portal>", name).replace("<str:table>", "B2B").replace("<int:row_id>", str(GstInvoice.objects.get().id))
                 path = path.replace("<str:key>", "B2B").replace("<str:kind>", "customers").replace("<int:line_no>", "1").replace("<int:entry_id>", "1")
                 if path.startswith("/admin") or "/gst" not in path:
                     continue
@@ -667,8 +667,9 @@ def test_i_no_figure_is_typed_into_the_code():
     figures = {250000, 100000, 0.18, 0.35, 5, 12, 18, 28, 35, 40, 0.25, 0.28, 0.05, 0.12, 500000, 50000000, 20000000, 10000000, 1.5, 7.5, 11, 13, 20, 22, 24, 25}
     allowed = {("periods.py", "12"): "months in a year", ("views.py", "20"): "length of the name of a dataset",
                ("gsp.py", "5"): "hours after which a session is not used any more", ("gsp.py", "45"): "the same, minutes",
-               **{("forms.py", n): "number of a table in the form" for n in ("5", "12", "13", "18")}, ("figures.py", "5"): "number of a table in the form",
-               **{("models.py", n): "number the portal gives a kind of document" for n in ("5", "11", "12")}, ("screens.py", "20"): "length of an acknowledgement number", ("rules.py", "5"): "a lakh is ten to the fifth"}
+               **{("forms.py", n): "number of a table in the form" for n in ("5", "11", "12", "13", "18")}, ("figures.py", "5"): "number of a table in the form",
+               **{("models.py", n): "number the portal gives a kind of document" for n in ("5", "11", "12")}, ("screens.py", "20"): "length of an acknowledgement number", **{("paper_files.py", n): "width of a column, or size of the letters, in a file to print" for n in ("11", "12", "18", "20", "22")},
+               ("rules.py", "5"): "a lakh is ten to the fifth"}
     names = {"max_length", "max_digits", "decimal_places"}  # sizes of columns
     found = []
     for path in root.rglob("*.py"):

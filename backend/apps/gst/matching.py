@@ -22,6 +22,7 @@ from .periods import year_start
 
 AMOUNTS = GstReconRow.AMOUNTS
 CREDIT_NOTE = "CN"
+NOTES = (CREDIT_NOTE, "DN")
 INVOICES = ("INV", "DN")  # both make the credit larger; one is often entered as the other
 KEY_FIELDS = ("doc_kind", "supplier_gstin", "doc_no", "doc_date")
 NAMES = {"doc_kind": "Document", "supplier_gstin": "Supplier GSTIN", "doc_no": "Invoice No.", "doc_date": "Invoice Date", "taxable_value": "Taxable value", "igst": "IGST", "cgst": "Central Tax", "sgst": "State Tax", "cess": "Cess",

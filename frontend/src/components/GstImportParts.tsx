@@ -41,7 +41,14 @@ export function Records({ imp, marked, onPick }: { imp: GstImport; marked: numbe
 }
 
 /** What GSTR-2B and the purchases are taken in for. */
-export const FOR_RECON = ["GSTR2B", "BOOKS"];
+const FOR_RECON = ["GSTR2B", "BOOKS"];
+
+/** Where an import leads: back to the return, or to the page that works with what came in. */
+export function leadsTo(imp: { form: string; registration: number; on: string; type?: string }): { to: string; name: string; go: string } {
+  if (FOR_RECON.includes(imp.form)) return { to: `/gst/${imp.registration}/reconcile?on=${imp.on}`, name: "Back to the reconciliation", go: "Go on to the reconciliation" };
+  if (imp.form === "IMS") return { to: `/gst/${imp.registration}/ims?on=${imp.on}`, name: "Back to the documents", go: "Go on to the documents" };
+  return { to: `/gst/${imp.registration}?${new URLSearchParams({ on: imp.on, ...(imp.type === "YEAR" ? { type: "YEAR" } : {}) })}`, name: "Back to the return", go: "Open the return" };
+}
 
 /** What went in, and what did not: why, and what the preparer does about it. */
 export function Report({ imp, back }: { imp: GstImport; back: string }) {
@@ -51,7 +58,7 @@ export function Report({ imp, back }: { imp: GstImport; back: string }) {
   return (
     <div className="stack" style={{ gap: 16 }}>
       <section className="stack">
-        <div className="row"><h2 className="grow">What went in</h2><Link className="btn primary" to={back}>{FOR_RECON.includes(imp.form) ? "Go on to the reconciliation" : "Open the return"}</Link></div>
+        <div className="row"><h2 className="grow">What went in</h2><Link className="btn primary" to={back}>{leadsTo(imp).go}</Link></div>
         {imp.outcome.reconciled?.map((x) => <div key={x} className="alert info">{x}</div>)}
         {tables.length ? <table className="list"><thead><tr><th>Table</th><th className="num">New</th><th className="num">The same already</th><th className="num">Replaced</th><th className="num">Left as they were</th></tr></thead>
           <tbody>{tables.map((t) => <tr key={t.dest}><td>{t.label}</td><td className="num">{t.new || ""}</td><td className="num">{t.same || ""}</td><td className="num">{t.replaced || ""}</td><td className="num">{t.kept || ""}</td></tr>)}</tbody></table> : <div className="muted">Nothing went in.</div>}

@@ -314,6 +314,9 @@ def test_a_change_of_mind_goes_through_to_the_later_months(make_reg, api):
         go(api, reg, m)
     april = rows(reconcile.find(reg, month(4)))[TWOB, "N-1"]
     say(api, reg, 4, april.pk, "Pending")
+    for m in (5, 6):  # opened already, so it comes when it is asked for (Stage 6G, E4)
+        assert (TWOB, "N-1") not in rows(reconcile.find(reg, month(m))) and ok(api.get(url(reg, m)))["waiting"] == 1
+        ok(api.post(url(reg, m, "/pending"), {}, format="json"))
     assert rows(reconcile.find(reg, month(6)))[TWOB, "N-1"].pending_from == DAY(2025, 4, 30)
     june = rows(reconcile.find(reg, month(6)))[TWOB, "N-1"]
     say(api, reg, 6, june.pk, "Yes")

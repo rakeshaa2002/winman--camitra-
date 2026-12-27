@@ -70,6 +70,12 @@ def lines(form: str, on) -> list[GstFormLine]:
     return once(("form lines", form, on), lambda: _held(GstFormLine, form, on))
 
 
+def source_of_8a(on) -> str:
+    """The statement table 8A of that year is made of: the form names it."""
+    row = next((x for x in lines("GSTR9", on) if x.key == "8A"), None)
+    return GstInwardDocument.S2B if row and "GSTR-2B" in row.label else GstInwardDocument.S2A
+
+
 def schedule(ret: GstReturn, key: str) -> GstFormSchedule:
     found = next((s for s in schedules(ret.form, ret.period_start) if s.key == key), None)
     if found is None:
@@ -304,7 +310,7 @@ class Gstr9(Annual):
         if s["returns"]:
             self._credit(s, across)
         self._next_year()
-        source = GstInwardDocument.S2B if "8A" in self.lines and "GSTR-2B" in self.lines["8A"].label else GstInwardDocument.S2A
+        source = source_of_8a(self.on)
         credit, n = yearend.per_statement(reg, fy, source)
         if n:
             self.give("8A", credit, f"{n} document{'s' if n != 1 else ''} of the year in {'GSTR-2B' if source == GstInwardDocument.S2B else 'GSTR-2A'}")
@@ -316,14 +322,14 @@ class Gstr9(Annual):
     def _credit(self, s: dict, across: dict):
         itc, before = s["itc"], across["earlier"]
         self.give("4G", s["reverse"], FROM_SUMMARY), self.give("5C1", {"value": s["operator"]}, FROM_SUMMARY)
-        self.give("6A", _plus(*(itc[f"4(A)({n})"] for n in range(1, len(figures.ITC_AVAILABLE) + 1))), FROM_SUMMARY)
+        self.give("6A", _plus(*(itc[key] for key, *_ in figures.ITC_AVAILABLE)), FROM_SUMMARY)
         self.give("6A1", before, "the reconciliations with GSTR-2B: documents dated before the year")
         own = _less(_less(itc["4(A)(5)"], itc["4(D)(1)"]), before)
         self.give("6B_ip", {h: max(ZERO, own.get(h, ZERO)) for h in HEADS}, FROM_SUMMARY)
         self.notes["6B_ip"] = "Row 4(A)(5) of GSTR-3B, without what was reclaimed and without credit of the year before. GSTR-3B does not say what is capital goods or services: split it here."
-        for key, of in (("6D_ip", "4(A)(3)"), ("6E_ip", "4(A)(1)"), ("6F", "4(A)(2)"), ("6G", "4(A)(4)"), ("6H", "4(D)(1)"), ("7C", "4(B)(1)a"), ("7E", "4(B)(1)b"), ("7H", "4(B)(2)")):
+        for key, of in (("6D_ip", "4(A)(3)"), ("6E_ip", "4(A)(1)"), ("6F", "4(A)(2)"), ("6G", "4(A)(4)"), ("6H", "4(D)(1)"), ("7C", "4(B)(1)"), ("7H", "4(B)(2)")):
             self.give(key, itc[of], FROM_SUMMARY)
-        self.notes["7C"] = "Rules 42 and 43 are one row in GSTR-3B: split them here."
+        self.notes["7C"] = "GSTR-3B has rules 38, 42, 43 and s.17(5) in one row, 4(B)(1), and all of it is here. Split it: rules 38 and 43 and s.17(5) have rows of their own."
 
     def counts(self, x: yearend.Later) -> bool:
         """Whether a document found in the next year goes into tables 10 and 11. Until somebody says so: if it surely belongs here."""

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from decimal import Decimal
+from functools import cached_property
 
 from apps.core.exceptions import BusinessRuleError
 from apps.imports import staging
@@ -23,7 +24,7 @@ from ..periods import Period
 from ..reading import reading
 from . import formulas, routing
 from .routing import AMOUNTS, BOOKS, COLUMN_OF, amount
-from .targets import DIFFERS, NEW, SAME, Cells, Documents, ReturnRows, Unit, cells_of
+from .targets import DIFFERS, NEW, SAME, Cells, Documents, ImsDocuments, ReturnRows, Unit, cells_of
 
 LINE, SUM = "line", "sum"
 SUMMED = {"B2C", "B2CE", "NIL", "INW_B2B", "INW_B2BR"}  # where a register goes added up
@@ -53,14 +54,19 @@ class Board:
         self.register, self.typed = imp.kind in REGISTERS, imp.kind == "BOOKS_TYPED"
         self.items = list(imp.items.all()) if items is None else items
         self.records = None
-        self.ret = return_of(imp) if imp.form not in (BOOKS, "GSTR2A", "GSTR2B") else None
-        self.target = Documents(self.reg, imp.form, self.period) if self.ret is None else Cells(self.ret) if imp.kind == "GSTR9_JSON" else ReturnRows(self.ret)
+        self.ret = return_of(imp) if imp.form not in (BOOKS, "GSTR2A", "GSTR2B", "IMS") else None
+        self.target = ImsDocuments(self.reg, imp.form, self.period) if imp.form == "IMS" else Documents(self.reg, imp.form, self.period) if self.ret is None else Cells(self.ret) if imp.kind == "GSTR9_JSON" else ReturnRows(self.ret)
         if self.typed:  # which lines make one document follows from what was typed in them
             for i in self.items:
                 c = {**i.data["cells"], **i.data["fixed"]}
                 i.data = {**i.data, "cells": c, "doc": "|".join((i.data["sheet"], c.get("counterparty_gstin", ""), str(c.get("doc_no", "")).upper(), c.get("doc_date", ""))) if c.get("doc_no") else ""}
         self.units: list[Unit] = []
         self.of: dict[int, Unit] = {}  # item -> its unit
+
+    @cached_property
+    def by_reverse_charge(self) -> set[tuple]:
+        from .typed import by_reverse_charge  # which imports this file
+        return by_reverse_charge(self.reg)
 
     # ------------------------------------------------------------ working it out
     def judge(self) -> Board:
@@ -162,6 +168,7 @@ class Board:
         if item.kind == SUM:
             return routing.Verdict(d["dest"])
         if self.typed:
+            item.by_reverse_charge = self.by_reverse_charge
             return staging.IMPORTERS[self.imp.kind].verdict(item, self.period)
         if d.get("problem"):  # found while reading
             return routing.Verdict("", d["problem"], d.get("reason", "SHAPE_MISMATCH"), d.get("todo", ""), bool(d.get("final")))
@@ -293,5 +300,6 @@ def due_periods(reg, form: str) -> list[Period]:
         found = Period.each(YEAR, reg.valid_from, last)
     else:
         end = Period.containing(YEAR, last).end
+        form = "GSTR2B" if form == "IMS" else form  # what is answered there goes into the GSTR-2B of the same period
         found = [d.period for d in registrations.dues(reg, reg.valid_from, end) if d.form == form and d.period.start <= last]
     return sorted(set(found), key=lambda p: p.end, reverse=True)

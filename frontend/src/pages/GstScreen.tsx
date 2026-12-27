@@ -4,27 +4,33 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { FiledDialog, NotFiledDialog, SchedulePicker } from "../components/GstDialogs";
-import GstAnnual, { NextForms } from "../components/GstAnnual";
+import GstAnnual, { NextForms, Yearly } from "../components/GstAnnual";
 import { ChallanBook } from "../components/GstChallans";
 import type { VoluntaryStart } from "../components/GstChallans";
 import GstDrift from "../components/GstDrift";
 import GstExcel from "../components/GstExcel";
 import GstFiling from "../components/GstFiling";
+import GstForms, { GstGuide } from "../components/GstForms";
 import GstForm, { YesNo } from "../components/GstForm";
-import GstImportDialog from "../components/GstImportDialog";
+import GstImportDialog, { SignInDialog } from "../components/GstImportDialog";
 import GstInward, { ImportList } from "../components/GstInward";
 import GstKept from "../components/GstKept";
 import { GstinDetails } from "../components/GstinDialogs";
+import GstPaper from "../components/GstPaper";
 import GstPayment from "../components/GstPayment";
+import GstRemarks from "../components/GstRemarks";
 import GstSchedule from "../components/GstSchedule";
 import GstSettings from "../components/GstSettings";
+import GstTasks from "../components/GstTasks";
+import GstYearData from "../components/GstYearData";
 import useLostKeys from "../components/useLostKeys";
 import { dmy, dmyTime, errorText, inr, today } from "../format";
 import { gst } from "../gstApi";
-import type { Action, ChainStep, FormLine, GstScreen as Screen, Offer, ScheduleLine } from "../gstApi";
+import type { Action, ChainStep, FormLine, Go, GstScreen as Screen, Offer, ScheduleLine, SignIn, YearlyLines } from "../gstApi";
 
-type Open = { kind: "grid" | "form"; ret: number; key: string; form: string; on: string; month?: string; back: string } | { kind: "import"; title: string; offers: Offer[]; notConnected: string; first?: "PORTAL" } | { kind: "drift"; ret: number; form: FormLine } | { kind: "inward"; source: string; on: string } | { kind: "imports" } | { kind: "payment"; back: string } | { kind: "choice" | "filed" | "unfiled" | "settings"; form: FormLine } | { kind: "details" }
-  | { kind: "filing"; ret: number; auto?: string } | { kind: "challans"; start?: VoluntaryStart } | { kind: "view"; ret: number; key: string; back: string };
+type Open = { kind: "grid" | "form"; ret: number; key: string; form: string; on: string; month?: string; back: string } | { kind: "import"; title: string; offers: Offer[]; notConnected: string; first?: "PORTAL" } | { kind: "drift"; ret: number; form: FormLine } | { kind: "inward"; source: string; on: string } | { kind: "imports" } | { kind: "payment"; back: string } | { kind: "filed" | "unfiled" | "settings"; form: FormLine } | { kind: "choice"; form: FormLine; part: "amend" | "items"; back: string } | { kind: "remarks"; back: string } | { kind: "details" }
+  | { kind: "filing"; ret: number; auto?: string } | { kind: "challans"; start?: VoluntaryStart } | { kind: "view"; ret: number; key: string; back: string }
+  | { kind: "menu" | "guide" } | { kind: "paper"; paper: string; on: string; type: string } | { kind: "tasks"; form: string } | { kind: "year"; back?: string } | { kind: "yearly"; key: string; part: string; back: string } | { kind: "signIn"; ask: SignIn };
 const lineKey = (f: FormLine, s?: ScheduleLine) => `${f.form}|${f.on}|${s?.key ?? ""}`;
 
 export default function GstScreen() {
@@ -62,12 +68,19 @@ export default function GstScreen() {
   /** The month that is looked at, when the return is that of the whole quarter. */
   const month = s?.payment?.on;
   const openLine = (f: FormLine, line: ScheduleLine) => {
+    if (line.kind === "purchases") return nav(`/gst/${id}/reconcile?${new URLSearchParams({ on: f.on, only: line.key })}`);
     run(async () => {
       const ret = await made(f);
       if (!f.return) refresh();
       if (line.kind === "view") return setOpen({ kind: "view", ret, key: line.key, back: lineKey(f, line) });
       setOpen({ kind: line.kind as "grid" | "form", ret, key: line.key, form: f.form, on: f.on, month: f.on !== s?.on ? month : undefined, back: lineKey(f, line) });
     });
+  };
+  /** The tables beside the open one, as this screen shows them. */
+  const around = (at: { form: string; on: string; key: string }) => {
+    const f = s?.forms.find((x) => x.form === at.form && x.on === at.on), all = (f?.schedules ?? []).filter((l) => l.shown && (l.kind === "grid" || l.kind === "form")), i = all.findIndex((l) => l.key === at.key);
+    if (!f || i < 0) return undefined;
+    return { prev: all[i - 1], next: all[i + 1], go: (key: string) => { refresh(); openLine(f, all.find((l) => l.key === key)!); } };
   };
   /** The steps of a return on its way to the portal. `auto`: the step the button asked for. */
   const steps = (f: FormLine, auto?: string) => run(async () => { const ret = await made(f); if (!f.return) refresh(); setOpen({ kind: "filing", ret, auto }); });
@@ -87,6 +100,29 @@ export default function GstScreen() {
     else run(async () => { if (!step.return) await gst.open(id, step.code, f.on); setOpen(null); refresh(); setTimeout(() => table.current?.querySelector<HTMLElement>(`[data-form="${step.code}"]`)?.scrollIntoView({ block: "center" }), 400); });
   };
   const takeIn = (f: FormLine, first?: "PORTAL") => setOpen({ kind: "import", title: `Import into ${f.name}, ${f.period}`, offers: f.imports, notConnected: f.not_connected, first });
+  /** An item of the menu Forms. */
+  const fromMenu = (go: Go) => {
+    const f = s?.forms.find((x) => x.form === go.form && (!go.on || x.on === go.on));
+    setOpen(null);
+    switch (go.to) {
+      case "steps": return f && steps(f);
+      case "import": return f && takeIn(f, "PORTAL");
+      case "line": { const line = f?.schedules.find((l) => l.key === go.line); return f && line && openLine(f, line); }
+      case "form": return setTimeout(() => table.current?.querySelector<HTMLElement>(`[data-form="${go.form}"]`)?.scrollIntoView({ block: "center" }), 100);
+      case "paper": return setOpen({ kind: "paper", paper: go.kind!, on: go.on!, type: go.type ?? s?.type ?? "" });
+      case "page": return nav(go.path!);
+      case "period": return goTo(go.on!, go.type);
+      case "year": return setOpen({ kind: "year" });
+      case "tasks": return setOpen({ kind: "tasks", form: go.kind! });
+      case "challans": return setOpen({ kind: "challans" });
+      case "remarks": return setOpen({ kind: "remarks", back: "remarks" });
+      case "guide": return setOpen({ kind: "guide" });
+      case "fetch": return f && run(async () => {
+        const got = await gst.askSaved(await made(f));
+        if (got.waiting) setOpen({ kind: "signIn", ask: got.waiting }); else { setSaid([`${f.name}, ${f.period}: fetched. What the portal has saved is shown beside the figures here.`]); refresh(); }
+      });
+    }
+  };
   // sent here to fetch what the portal holds, before sales are entered or imported
   const wanted = at.get("fetch");
   useEffect(() => {
@@ -142,7 +178,8 @@ export default function GstScreen() {
           {r.others.length ? <select className="select" aria-label="GSTIN" value={r.id} onChange={(e) => nav(`/gst/${e.target.value}${at.size ? `?${at}` : ""}`)}><option value={r.id}>{r.gstin}</option>{r.others.map((o) => <option key={o.id} value={o.id}>{o.gstin}</option>)}</select> : <b>{r.gstin}</b>}
           <span className="muted">{r.state}</span>{s.kind && <span className="badge indigo">{s.kind}</span>}{s.scheme && <span className="badge teal">{s.scheme}</span>}{r.status !== "Active" && <span className="badge warn">{r.status}</span>}
           <span className="grow" />
-          <button className="btn sm" onClick={() => setOpen({ kind: "challans" })}>Challans</button><button className="btn sm" onClick={() => setOpen({ kind: "imports" })}>Imports</button><Link className="btn sm" to={`/gst/masters/${r.client}`}>Masters</Link><button className="btn sm" onClick={() => setOpen({ kind: "details" })}>GSTIN details</button>
+          {s.surface !== "NONE" && <button className="btn sm primary" data-forms onClick={() => setOpen({ kind: "menu" })}>Forms{s.tasks.open > 0 && <span className={`count-dot${s.tasks.late ? " late" : ""}`} title={`${s.tasks.open} to be filled in on the portal${s.tasks.late ? `, ${s.tasks.late} late` : ""}`}>{s.tasks.open}</span>}</button>}
+          <Link className="btn sm" to={`/gst/${id}/home?fy=${s.fy}`}>Home page</Link><button className="btn sm" onClick={() => setOpen({ kind: "challans" })}>Challans</button><button className="btn sm" onClick={() => setOpen({ kind: "imports" })}>Imports</button><Link className="btn sm" to={`/gst/masters/${r.client}`}>Masters</Link><button className="btn sm" onClick={() => setOpen({ kind: "details" })}>GSTIN details</button>
         </header>
         <nav className="periods" aria-label="Period">
           <select className="select" aria-label="Financial year" value={s.fy} onChange={(e) => { const end = `${Number(e.target.value.slice(0, 4)) + 1}-03-31`; goTo(end > today() ? today() : end); }}>{!s.years.includes(s.fy) && <option>{s.fy}</option>}{s.years.map((y) => <option key={y}>{y}</option>)}</select>
@@ -154,18 +191,26 @@ export default function GstScreen() {
           <span className="grow"><b>{f.name}, {f.period}:</b> uploaded{f.filing!.since && ` on ${dmyTime(f.filing!.since)}`}, and the portal's answer is not here yet. Nothing in it can be changed until it is.</span>
           <button className="btn sm primary" onClick={() => steps(f, f.filing!.next.code)}>{f.filing!.by_hand ? f.filing!.next.label : "Check now"}</button></div>)}
         {s.message && <div className="alert info period-note">{s.message}{s.return_on && <button className="btn sm" onClick={() => goTo(s.return_on!)}>Go to the return of the quarter</button>}</div>}
+        {s.season && <div className="alert info period-note" data-season>{s.season}</div>}
+        {s.quarterly_note && <div className="muted small quarterly-note">Note: {s.quarterly_note} (<Link to={`/gst/${id}/home?fy=${s.fy}`}>home page</Link>).</div>}
         {s.surface !== "NONE" && (
           <div className="gst-scroll" onKeyDown={onKey}>
             <table className="gst-table" ref={table}>
-              <colgroup><col /><col className="c-ref" /><col className="c-count" />{cols.map((c) => <col key={c.name} className="c-amt" />)}<col className="c-open" /></colgroup>
-              <thead><tr><th>Particulars</th><th>Table</th><th className="num">Rows</th>{cols.map((c) => <th key={c.name} className="num">{c.label}</th>)}<th /></tr></thead>
+              <colgroup><col /><col className="c-ref" /><col className="c-count" />{cols.map((c) => <col key={c.name} className="c-amt" />)}<col className="c-stage" /><col className="c-open" /></colgroup>
+              <thead><tr><th>Particulars</th><th>Table</th><th className="num">Rows</th>{cols.map((c) => <th key={c.name} className="num">{c.label}</th>)}<th>Filing stage</th><th /></tr></thead>
+              {s.yearly && <tbody data-form="YEARDATA"><tr className="line pick" data-line="yeardata" tabIndex={0} onDoubleClick={() => setOpen({ kind: "year", back: "yeardata" })}><th scope="row" colSpan={4 + cols.length}><b>Download GSTR-1 &amp; 3B Annual data</b> <span className="muted small">which returns and statements of the year are here</span></th>
+                <td><Dots label="GSTR-1 & 3B annual data" onClick={() => setOpen({ kind: "year", back: "yeardata" })} /></td></tr></tbody>}
               {s.surface === "COMPOSITION" ? <Composition {...shared} /> : s.forms.map((f) => <FormRows key={lineKey(f)} f={f} {...shared} />)}
+              {s.yearly?.map((y) => <YearlyRows key={y.key} y={y} cols={cols} setOpen={setOpen} />)}
               {s.payment && <tbody>
-                <tr className="form"><th colSpan={3 + cols.length} scope="rowgroup"><div className="form-title"><b>{s.payment.label}</b>
+                <tr className="form"><th colSpan={4 + cols.length} scope="rowgroup"><div className="form-title"><b>{s.payment.label}</b>
                   <span className={`status${s.payment.due_date && !s.payment.paid_on && s.payment.due_date < today() ? " late" : ""}`}>{s.payment.paid_on ? `Paid on ${dmy(s.payment.paid_on)}: Rs ${inr(s.payment.amount)}, ${s.payment.method}` : s.payment.due_date ? `Due on ${dmy(s.payment.due_date)}` : ""}</span>
                   <span className="grow" /><button className="btn sm primary" onClick={() => setOpen({ kind: "payment", back: "payment" })}>e-Payment (PMT-06)</button></div></th><td /></tr>
-                <tr data-line="payment" className="line" tabIndex={0} onDoubleClick={() => setOpen({ kind: "payment", back: "payment" })}><th scope="row">Tax for the month: Fixed Sum Method or Self-assessment</th><td /><td />{cols.map((c) => <td key={c.name} />)}<td><Dots label={s.payment.label} onClick={() => setOpen({ kind: "payment", back: "payment" })} /></td></tr>
+                <tr data-line="payment" className="line" tabIndex={0} onDoubleClick={() => setOpen({ kind: "payment", back: "payment" })}><th scope="row">Tax for the month: Fixed Sum Method or Self-assessment</th><td /><td />{cols.map((c) => <td key={c.name} />)}<td className="stage">{s.payment.paid_on ? "Paid" : "Not paid"}</td><td><Dots label={s.payment.label} onClick={() => setOpen({ kind: "payment", back: "payment" })} /></td></tr>
               </tbody>}
+              {s.remarks && <tbody data-form="REMARKS"><tr data-line="remarks" className="line remarks-line" tabIndex={0} onDoubleClick={() => setOpen({ kind: "remarks", back: "remarks" })}>
+                <th scope="row"><b>Footnotes / Pending issues</b> <span className="muted small">{[s.remarks.footnotes && `${s.remarks.footnotes} footnote${s.remarks.footnotes === 1 ? "" : "s"}`, s.remarks.pending && `${s.remarks.pending} pending issue${s.remarks.pending === 1 ? "" : "s"}${s.remarks.pending - s.remarks.open ? `, ${s.remarks.pending - s.remarks.open} cleared` : ""}`].filter(Boolean).join(" · ") || "none written yet"}</span></th>
+                <td /><td className="num">{s.remarks.footnotes + s.remarks.pending || ""}</td>{cols.map((c) => <td key={c.name} />)}<td className="stage" data-stage={s.remarks.open ? "OPEN" : ""}>{s.remarks.open ? `${s.remarks.open} open` : s.remarks.pending ? "All cleared" : ""}</td><td><Dots label="Footnotes / Pending issues" onClick={() => setOpen({ kind: "remarks", back: "remarks" })} /></td></tr></tbody>}
             </table>
           </div>
         )}
@@ -201,20 +246,28 @@ export default function GstScreen() {
         </div>
         {s.footnotes && <div className="card stack" style={{ padding: "10px 12px" }}><h3>Footnotes</h3>{s.footnotes.map((n) => <div key={n} className="muted small">{n}</div>)}</div>}
       </aside>
-      {open?.kind === "grid" && <GstSchedule key={`${open.ret}${open.key}`} reg={id} form={open.form} on={open.on} ret={open.ret} scheduleKey={open.key} month={open.month} onClose={close} onChanged={() => {}} onImported={(i) => nav(`/gst/imports/${i}`)}
+      {open?.kind === "grid" && <GstSchedule key={`${open.ret}${open.key}`} reg={id} form={open.form} on={open.on} ret={open.ret} scheduleKey={open.key} month={open.month} around={around(open)} onClose={close} onChanged={() => {}} onImported={(i) => nav(`/gst/imports/${i}`)}
         onFetch={() => { const f = s.forms.find((x) => x.form === open.form); if (f) takeIn(f, "PORTAL"); }} onKept={(k) => { shown.current.add(k); setKept(k); }}
         onFiling={s.forms.some((x) => x.return === open.ret && x.filing) ? () => { refresh(); setOpen({ kind: "filing", ret: open.ret }); } : undefined} />}
       {open?.kind === "filing" && <GstFiling key={open.ret} ret={open.ret} auto={open.auto} onNext={(step) => { const f = s.forms.find((x) => x.return === open.ret); if (f) follow(f, step); }} onClose={() => { setOpen(null); refresh(); }} />}
       {open?.kind === "view" && <GstAnnual ret={open.ret} view={open.key} onClose={close} />}
+      {open?.kind === "menu" && <GstForms reg={id} on={s.on ?? on} type={s.type ?? type} onGo={fromMenu} onClose={() => setOpen(null)} />}
+      {open?.kind === "guide" && <GstGuide reg={id} on={s.on ?? on} type={s.type ?? type} onClose={() => setOpen(null)} />}
+      {open?.kind === "paper" && <GstPaper reg={id} kind={open.paper} on={open.on} type={open.type} onClose={() => setOpen(null)} />}
+      {open?.kind === "tasks" && <GstTasks reg={id} on={s.on ?? on} type={s.type ?? type} first={open.form} onClose={() => { setOpen(null); refresh(); }} />}
+      {open?.kind === "year" && <GstYearData reg={id} on={s.on ?? on} onGoTo={(day, of) => { setOpen(null); goTo(day, of); }} onClose={close} />}
+      {open?.kind === "yearly" && <Yearly key={open.key + open.part} reg={id} which={open.key} on={s.on ?? on} part={open.part} onClose={close} />}
+      {open?.kind === "signIn" && <SignInDialog ask={open.ask} onLater={() => { setOpen(null); refresh(); }} onDone={() => { setOpen(null); setSaid(["Fetched. What the portal has saved is shown beside the figures here."]); refresh(); }} />}
       {open?.kind === "challans" && <ChallanBook reg={id} start={open.start} onClose={() => { setOpen(null); refresh(); }} />}
       {kept !== null && <GstKept key={kept} id={kept} more={unseen.filter((k) => k.id !== kept).length} onClose={() => { setKept(null); refresh(); }} />}
       {open?.kind === "import" && <GstImportDialog reg={id} title={open.title} offers={open.offers} notConnected={open.notConnected} first={open.first} onClose={() => setOpen(null)} onDone={(i) => nav(`/gst/imports/${i.id}`)} />}
       {open?.kind === "drift" && <GstDrift ret={open.ret} onClose={() => setOpen(null)} onOpen={(key) => { const line = open.form.schedules.find((x) => x.key === key); if (line) openLine(open.form, line); }} />}
       {open?.kind === "inward" && <GstInward reg={id} source={open.source} on={open.on} onClose={() => setOpen(null)} />}
       {open?.kind === "imports" && <ImportList reg={id} onClose={() => setOpen(null)} onGo={(i) => nav(`/gst/imports/${i}`)} />}
-      {open?.kind === "form" && <GstForm key={`${open.ret}${open.key}`} ret={open.ret} formKey={open.key} onClose={close} onChanged={() => {}} onGo={(to) => { if (to === "reconcile") nav(`/gst/${id}/reconcile?on=${open.on}`); }} />}
+      {open?.kind === "form" && <GstForm key={`${open.ret}${open.key}`} ret={open.ret} formKey={open.key} around={around(open)} onClose={close} onChanged={() => {}} onGo={(to) => { if (to === "reconcile") nav(`/gst/${id}/reconcile?on=${open.on}`); }} />}
       {open?.kind === "payment" && s.payment && <GstPayment reg={id} on={s.payment.on} title={s.payment.label} onClose={close} onChanged={() => {}} />}
-      {open?.kind === "choice" && <SchedulePicker form={open.form} onClose={() => setOpen(null)} onSave={async (schedules) => { const now = await gst.options(await made(open.form), { schedules }); setSaid(now.notes); setOpen(null); refresh(); }} />}
+      {open?.kind === "choice" && <SchedulePicker form={open.form} part={open.part} onClose={close} onSave={async (schedules) => { const now = await gst.options(await made(open.form), { schedules, part: open.part }); setSaid(now.notes); close(); }} />}
+      {open?.kind === "remarks" && <GstRemarks reg={id} on={s.on ?? on} type={s.type ?? type} found={s.issues.map((i) => i.text)} onClose={close} />}
       {open?.kind === "filed" && <FiledDialog form={open.form} onClose={() => { setOpen(null); refresh(); }} onSave={async (day, arn) => { await gst.filed(open.form.return!, day, arn); setOpen(null); refresh(); }} />}
       {open?.kind === "unfiled" && <NotFiledDialog form={open.form} onClose={() => setOpen(null)} onSave={async (reason) => { await gst.notFiled(open.form.return!, reason); setOpen(null); refresh(); }} />}
       {open?.kind === "details" && <GstinDetails id={id} onClose={() => setOpen(null)} />}
@@ -277,6 +330,12 @@ function Standing({ f }: { f: FormLine }) {
   return <div className="muted small">{[r.fetched_said || "Not fetched yet", `${r.books || "no"} purchase${r.books === 1 ? "" : "s"} in the books`, ...some.map((c) => `${c.label} ${c.count}`), r.waiting ? `${r.waiting} pending from before` : "", r.completed_at ? `completed: net ITC is in GSTR-3B` : r.begun ? `not completed${r.open ? `, ${r.open} without an answer` : ""}` : ""].filter(Boolean).join(" · ")}</div>;
 }
 
+/** How far the Invoice Management System is for this period. A GSTR-2B that is older than the last answer is no longer the right one. */
+function Answers({ n }: { n: NonNullable<FormLine["ims"]> }) {
+  const some = [[n.open, "without an answer"], [n.accept, "accepted"], [n.reject, "rejected"], [n.pending, "pending"], [n.unsent, "not on the portal yet"], [n.waiting, "pending from before"]].filter(([c]) => c);
+  return <>{(n.count > 0 || n.waiting > 0) && <div className="muted small">Invoice Management System: {n.count} document{n.count === 1 ? "" : "s"}{some.map(([c, l]) => `, ${c} ${l}`)}</div>}{n.out_of_date && <div className="alert warn small" data-outdated>{n.out_of_date}</div>}</>;
+}
+
 /** What can be brought into a form without typing, and how it gets out to Excel. */
 function Transfer({ f, s, onImport, setOpen, onError }: { f: FormLine } & Pick<Shared, "s" | "onImport" | "setOpen" | "onError">) {
   return <>
@@ -294,39 +353,58 @@ function Line({ f, line, cols, onOpen }: { f: FormLine; line: ScheduleLine } & P
   return (
     <tr className="line" data-line={lineKey(f, line)} tabIndex={0} onDoubleClick={() => onOpen(f, line)}>
       <th scope="row">{line.label}{line.note && <span className="muted small"> {line.note}</span>}</th><td className="ref">{line.ref}</td><td className="num">{line.count || ""}</td><Amounts of={line as unknown as Record<string, unknown>} cols={cols} />
-      <td><Dots label={line.label} onClick={() => onOpen(f, line)} /></td>
+      <td className="stage" data-stage={line.stage?.code ?? ""}>{line.stage?.label}</td><td><Dots label={line.label} onClick={() => onOpen(f, line)} /></td>
     </tr>
   );
 }
 
 function FormRows({ f, ...x }: { f: FormLine } & Shared) {
   const { cols, run, made, refresh, setOpen } = x;
-  const left = f.schedules.filter((l) => !l.shown).length;
+  const left = f.schedules.filter((l) => !l.shown).length, asked = f.form === "GSTR1A"; // a tick-box: the form is there when it is needed only
+  const ticks = f.choice?.filter((c) => c.group) ?? [], choice = f.choice && f.choice.length > 0 && !f.lock;
+  const steps = f.filing || f.actions.some((a) => a.code === "step"), whole = f.reconcile ? () => x.nav(`/gst/${x.s.registration.id}/reconcile?on=${f.on}`) : steps ? () => x.onSteps(f) : undefined;
+  const pick = (part: "amend" | "items", label: React.ReactNode, note: string, count: number) => { const back = `${lineKey(f)}*${part}`, go = () => setOpen({ kind: "choice", form: f, part, back }); return (
+    <tr className="line pick" data-line={back} data-pick={part} tabIndex={0} onDoubleClick={go}><th scope="row" colSpan={4 + cols.length}>{label} <span className="muted small">{note}{count > 0 && ` · ${count} amended here`}</span></th><td><Dots label={part === "amend" ? ticks[0].group! : "the list of items"} onClick={go} /></td></tr>); };
   const { start } = f; // GSTR-1A is there when it is needed only: it has to be started
   return (
     <tbody data-form={f.form}>
-      <tr className="form"><th colSpan={3 + cols.length} scope="rowgroup"><div className="form-title">
-        <b>{f.label}</b><Status f={f} /><Stands f={f} {...x} /><span className="grow" />
-        {f.choice && f.choice.length > 0 && <button className="btn sm" disabled={!!f.lock} onClick={() => setOpen({ kind: "choice", form: f })}>Choose schedules{left > 0 && ` (${left} not shown)`}</button>}
+      <tr className="form"><th colSpan={4 + cols.length} scope="rowgroup"><div className="form-title">
+        {asked ? <label className="form-tick" title={start ? start.why || undefined : f.removable ? undefined : "There is something in it, so it stays"}><input type="checkbox" name="GSTR1A" checked={!start} disabled={start ? !start.can : !f.removable} onChange={() => run(async () => { if (start) await made(f); else await gst.close(f.return!); refresh(); })} /><b>{f.label}</b></label> : <b>{f.label}</b>}
+        <Status f={f} /><Stands f={f} {...x} /><span className="grow" />
         {f.return && f.schedules.length > 0 && <button className="btn sm" onClick={() => setOpen({ kind: "settings", form: f })}>Columns</button>}
-        {start && <button className="btn sm" disabled={!start.can} title={start.why} onClick={() => run(async () => { await made(f); refresh(); })}>Start {f.name}</button>}
-        {f.removable && f.return && <button className="btn sm danger" onClick={() => run(async () => { await gst.close(f.return!); refresh(); })}>Take {f.name} away</button>}
+        {start && !asked && <button className="btn sm" disabled={!start.can} title={start.why} onClick={() => run(async () => { await made(f); refresh(); })}>Start {f.name}</button>}
+        {f.removable && f.return && !asked && <button className="btn sm danger" onClick={() => run(async () => { await gst.close(f.return!); refresh(); })}>Take {f.name} away</button>}
         <Transfer f={f} {...x} />
         {f.reconcile && <Reconcile f={f} {...x} />}
+        {f.ims && <button className="btn sm" data-ims title="Accept, reject or keep pending what the suppliers declared, before GSTR-2B is made of it" onClick={() => x.nav(`/gst/${x.s.registration.id}/ims?on=${f.on}`)}>Invoice Management System</button>}
         {f.form === "GSTR3B" && <button className="btn sm" title="What the department compares by itself, before anything is filed" onClick={() => x.nav(`/gst/${x.s.registration.id}/comparison?on=${f.on}`)}>GSTR-1, 2B &amp; 3B comparison</button>}
         <Actions f={f} {...x} />
-      </div>{f.reconcile && <Standing f={f} />}{[...new Set([f.note, ...f.notes, start?.why])].filter(Boolean).map((n) => <div key={n} className="muted small">{n}</div>)}
-        {f.next_forms && f.next_forms.length > 0 && <NextForms steps={f.next_forms} onGo={(step) => x.onFollow(f, step)} />}</th><td /></tr>
-      {f.autofill && <tr className="ask"><td colSpan={3 + cols.length}><YesNo label={f.autofill.label} on={f.autofill.on} disabled={!!f.lock || (!f.autofill.available && !f.autofill.on)} why={f.autofill.why}
+      </div>{f.reconcile && <Standing f={f} />}{f.ims && <Answers n={f.ims} />}{[...new Set([f.note, ...f.notes, start?.why])].filter(Boolean).map((n) => <div key={n} className="muted small">{n}</div>)}
+        {f.next_forms && f.next_forms.length > 0 && <NextForms steps={f.next_forms} onGo={(step) => x.onFollow(f, step)} />}</th><td>{whole && <Dots label={f.label} onClick={whole} />}</td></tr>
+      {f.autofill && <tr className="ask"><td colSpan={4 + cols.length}><YesNo label={f.autofill.label} on={f.autofill.on} disabled={!!f.lock || (!f.autofill.available && !f.autofill.on)} why={f.autofill.why}
         onChange={(on) => { if (!on || confirm("Take the outward supplies from the filed GSTR-1? What was typed in those rows is replaced.")) run(async () => { await gst.options(await made(f), { autofill: on }); refresh(); }); }} /></td><td /></tr>}
-      {!start && f.optional_items && (f.optional_items.schedules.length > 0 || f.optional_items.rows.length > 0) && <tr className="ask"><td colSpan={3 + cols.length}><YesNo label={f.optional_items.label} on={f.optional_items.on} disabled={!!f.lock}
+      {!start && f.optional_items && (f.optional_items.schedules.length > 0 || f.optional_items.rows.length > 0) && <tr className="ask"><td colSpan={4 + cols.length}><YesNo label={f.optional_items.label} on={f.optional_items.on} disabled={!!f.lock}
         why={`Optional for FY ${x.s.fy}: ${[...f.optional_items.schedules, ...(f.optional_items.rows.length ? [`${f.optional_items.rows.length} row${f.optional_items.rows.length === 1 ? "" : "s"} (${f.optional_items.rows.slice(0, 12).join(", ")}${f.optional_items.rows.length > 12 ? "…" : ""})`] : [])].join(", ")}`}
         onChange={(on) => run(async () => { await gst.options(await made(f), { optional_items: on }); refresh(); })} /></td><td /></tr>}
-      {!start && f.with_9c !== undefined && <tr className="ask"><td colSpan={3 + cols.length}><div className="yes-no"><span>Does GSTR-9C have to be furnished?</span>
+      {!start && f.with_9c !== undefined && <tr className="ask"><td colSpan={4 + cols.length}><div className="yes-no"><span>Does GSTR-9C have to be furnished?</span>
         <select className="select" aria-label="Does GSTR-9C have to be furnished?" value={f.with_9c === null ? "" : f.with_9c ? "yes" : "no"} disabled={!!f.lock} onChange={(e) => { const v = e.target.value; run(async () => { await gst.options(await made(f), { with_9c: v === "" ? null : v === "yes" }); refresh(); }); }}><option value="">Not said yet</option><option value="no">No</option><option value="yes">Yes</option></select>
         <span className="muted small">The aggregate turnover of the year is not known here, so it has to be said.</span></div></td><td /></tr>}
+      {choice && ticks.length > 0 && pick("amend", ticks[0].group, ticks.some((t) => t.on) ? ticks.filter((t) => t.on).map((t) => t.label).join(", ") : "none ticked", ticks.reduce((n, t) => n + (t.count ?? 0), 0))}
+      {choice && pick("items", "{Click here to select items}", left ? `${left} more table${left === 1 ? "" : "s"}` : "every table is shown", 0)}
       {!start && f.schedules.filter((l) => l.shown).map((l) => <Line key={l.key} f={f} line={l} {...x} />)}
-      {f.total && <tr className="total"><th scope="row">Total</th><td /><td /><Amounts of={f.total} cols={cols} /><td /></tr>}
+      {f.total && <tr className="total"><th scope="row">Total</th><td /><td /><Amounts of={f.total} cols={cols} /><td /><td /></tr>}
+    </tbody>
+  );
+}
+
+/** The books of the year against GSTR-2A or GSTR-2B: B2B, B2B with reverse charge, and the notes. */
+function YearlyRows({ y, cols, setOpen }: { y: YearlyLines } & Pick<Shared, "cols" | "setOpen">) {
+  return (
+    <tbody data-form={y.key}>
+      <tr className="form"><th colSpan={4 + cols.length} scope="rowgroup"><div className="form-title"><b>{y.label}</b><span className="muted small">{y.fetched ? "" : "Not fetched yet"}</span></div>
+        {y.missing.length > 0 && <div className="muted small">{y.missing.join(" ")}</div>}</th><td /></tr>
+      {y.rows.map((r) => { const back = `${y.key}|${r.part}`, go = () => setOpen({ kind: "yearly", key: y.key, part: r.part, back }); return (
+        <tr key={r.part} className="line" data-line={back} tabIndex={0} onDoubleClick={go}><th scope="row">{r.label}{r.note && <span className="muted small"> {r.note}</span>}</th><td /><td className="num">{r.count || ""}</td><Amounts of={r as unknown as Record<string, unknown>} cols={cols} /><td className="stage" /><td><Dots label={`${y.label}: ${r.label}`} onClick={go} /></td></tr>); })}
     </tbody>
   );
 }
@@ -338,7 +416,7 @@ function Composition(x: Shared) {
   const [asking, setAsking] = useState(false);
   const [from, setFrom] = useState("");
   const nil = (f: FormLine) => f.schedules[0]?.note === "Nil statement";
-  const span = 3 + cols.length;
+  const span = 4 + cols.length;
   return (
     <tbody data-form="CMP08">
       <tr className="ask"><td colSpan={span}>
@@ -358,11 +436,10 @@ function Composition(x: Shared) {
               <label className="row small nil">Nil statement? <select className="select" aria-label={`File Nil statement for the quarter? ${f.label}`} value={nil(f) ? "yes" : "no"} disabled={!!f.lock} onDoubleClick={(e) => e.stopPropagation()}
                 onChange={(e) => { const yes = e.target.value === "yes"; run(async () => { await gst.options(await made(f), { nil: yes }); refresh(); }); }}><option value="no">No</option><option value="yes">Yes</option></select></label>
               <Actions f={f} s={s} onAct={onAct} /></div></th>
-            <td className="ref">{line.ref}</td><td /><Amounts of={line as unknown as Record<string, unknown>} cols={cols} /><td><Dots label={f.label} onClick={() => onOpen(f, line)} /></td>
+            <td className="ref">{line.ref}</td><td /><Amounts of={line as unknown as Record<string, unknown>} cols={cols} /><td className="stage">{f.filed_on ? "Filed" : ""}</td><td><Dots label={f.label} onClick={() => onOpen(f, line)} /></td>
           </tr>
         );
       })}
-      <tr className="form"><th colSpan={span} scope="rowgroup"><b>Footnotes / Pending issues</b><div className="muted small">{s.issues.length ? `${s.issues.length} to look at` : "Nothing is pending"}; {s.footnotes?.length ?? 0} footnotes: beside this table.</div></th><td /></tr>
     </tbody>
   );
 }

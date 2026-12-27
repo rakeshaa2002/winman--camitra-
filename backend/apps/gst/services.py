@@ -220,11 +220,11 @@ def _job(on, dataset: str, reg) -> Job:
     return Job(on.form, (on.of if isinstance(on, Task) else on.period).portal_code, reg.gstin, dataset)
 
 
-def _ask(task: Task, direction: str, sent=()) -> GstPortalRequest:
+def _ask(task: Task, direction: str, sent=(), tables=None) -> GstPortalRequest:
     p = task.of
     return GstPortalRequest.objects.create(
         firm=task.reg.firm, portal=task.portal, registration=task.reg, ret=task.ret, form=task.form, period_type=p.type, period_start=p.start, period_end=p.end, dataset=task.dataset,
-        direction=direction, transport=task.transport, sent_rows=[{"table": r.TABLE, "id": r.pk, "key": r.key_text, "delete": r.portal_state == DELETING} for r in sent])
+        direction=direction, transport=task.transport, sent_rows=[{"table": r.TABLE, "id": r.pk, "key": r.key_text, "delete": r.portal_state == DELETING} for r in sent], whole=tables or {})
 
 
 def _first_call(req: GstPortalRequest, user, login, step, *args) -> GstPortalRequest:
@@ -246,7 +246,8 @@ def _first_call(req: GstPortalRequest, user, login, step, *args) -> GstPortalReq
 
 
 def _send(task: Task, way, login, kept, user) -> GstPortalRequest:
-    from . import lifecycle
+    from . import lifecycle, whole
+    tables: dict = {}
     with transaction.atomic():
         ret = task.ret.take()  # a step on its way, not a change of its data
         if ret.form in lifecycle.FORMS and ret.state != VALIDATED:
@@ -254,11 +255,11 @@ def _send(task: Task, way, login, kept, user) -> GstPortalRequest:
         going = [r for r in entries.rows(ret, NOT_SENT, EDITED, DELETING) if r.SENT]
         if ret.form == "GSTR3B":
             going, data = [], [{"table": "GSTR3B", "key": "summary", "delete": False, "figures": lifecycle.summary_figures(ret)}]
-        elif not going:
-            raise BusinessRuleError("There is nothing to send: the portal has every row as it is here.", code="nothing")
         else:
-            data = [entries.row_for_portal(r) for r in going]
-        req = _ask(task, UPLOAD, going)
+            data, tables = whole.load(ret, going)
+            if not data:
+                raise BusinessRuleError("There is nothing to send: the portal has every row as it is here.", code="nothing")
+        req = _ask(task, UPLOAD, going, tables)
     return _first_call(req, user, login, way.upload, kept, _job(task.ret, task.dataset, task.reg), data)
 
 
@@ -399,9 +400,13 @@ def _enter_result(req: GstPortalRequest, got: Answer):
     """Row by row: what the portal took is on the portal, what it refused stays as it was, with the reason."""
     about = {(f.table, f.key): f.message for f in got.failures if f.key}
     sent = {(r["table"], r["key"]) for r in req.sent_rows}
-    loose = [f.message for f in got.failures if (f.table, f.key) not in sent]
-    if req.status == REPORT_READY and not about and not loose:
+    of_table = {f.table: f.message for f in reversed(got.failures) if f.table in req.whole and not f.key}  # a table that went as a whole is refused as a whole
+    loose = [f.message for f in got.failures if (f.table, f.key) not in sent and (f.key or f.table not in of_table)]
+    if req.status == REPORT_READY and not about and not loose and not of_table:
         loose = ["The portal reported errors without saying where."]
+    if req.whole and (of_table or loose or got.nothing_taken):  # kept with the upload is only what the portal took
+        req.whole = {} if loose or got.nothing_taken else {k: v for k, v in req.whole.items() if k not in of_table}
+        req.save()
     if not req.sent_rows:
         return
     # only what the portal confirms is removed here, and a record of it is kept first: what is here never gets ahead of the portal
@@ -410,7 +415,7 @@ def _enter_result(req: GstPortalRequest, got: Answer):
             row = entries.table(r["table"]).objects.filter(pk=r["id"]).first()
             if row is None:
                 continue
-            wrong = about.get((r["table"], r["key"]))
+            wrong = about.get((r["table"], r["key"])) or of_table.get(r["table"])
             if wrong is None and (got.nothing_taken or loose):  # it cannot be said that this one is there, so it is not
                 wrong = "The portal took nothing of this upload." if got.nothing_taken and not loose else f"Not certain: the portal reported an error that names no row ({loose[0]})."
             if wrong is not None:

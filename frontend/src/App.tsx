@@ -17,9 +17,12 @@ import ReferencePage from "./pages/ReferencePage";
 import SettingsPage from "./pages/SettingsPage";
 import Gst from "./pages/Gst";
 import GstAnnualPipeline from "./pages/GstAnnualPipeline";
+import GstTasks from "./pages/GstTasks";
 import GstImport from "./pages/GstImport";
 import GstMasters from "./pages/GstMasters";
 import { GstComparison, GstOnlyIn2a } from "./pages/GstChecks";
+import GstHome from "./pages/GstHome";
+import GstIms from "./pages/GstIms";
 import GstReconcile from "./pages/GstReconcile";
 import GstScreen from "./pages/GstScreen";
 import type { User } from "./types";
@@ -100,10 +103,13 @@ export default function App() {
       <Route path="/clients/:id" element={<Private><ClientPage /></Private>} />
       <Route path="/gst" element={<Private><Gst /></Private>} />
       <Route path="/gst/annual" element={<Private><GstAnnualPipeline /></Private>} />
+      <Route path="/gst/tasks" element={<Private><GstTasks /></Private>} />
       <Route path="/gst/masters/:clientId" element={<Private><GstMasters /></Private>} />
       <Route path="/gst/imports/:id" element={<Private><GstImport /></Private>} />
       <Route path="/gst/:id" element={<Private><GstScreen /></Private>} />
+      <Route path="/gst/:id/home" element={<Private><GstHome /></Private>} />
       <Route path="/gst/:id/reconcile" element={<Private><GstReconcile /></Private>} />
+      <Route path="/gst/:id/ims" element={<Private><GstIms /></Private>} />
       <Route path="/gst/:id/comparison" element={<Private><GstComparison /></Private>} />
       <Route path="/gst/:id/only-in-2a" element={<Private><GstOnlyIn2a /></Private>} />
       <Route path="/imports" element={<Private><Imports /></Private>} />

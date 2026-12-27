@@ -57,7 +57,7 @@ SOURCES = [("PORTAL", "Read from the portal"), ("MANUAL", "Set by the preparer")
 FORMS = [("GSTR1", "GSTR-1"), ("GSTR1A", "GSTR-1A"), ("GSTR3B", "GSTR-3B"), ("GSTR9", "GSTR-9"), ("GSTR9C", "GSTR-9C"), ("CMP08", "CMP-08"), ("GSTR4", "GSTR-4"), ("IFF", "IFF")]
 STATEMENTS = [("GSTR2A", "GSTR-2A"), ("GSTR2B", "GSTR-2B"), ("GSTR4A", "GSTR-4A")]  # made by the portal, never filed
 PAYMENTS = [("PMT06", "PMT-06")]
-FORM_NAMES = dict(FORMS + STATEMENTS + PAYMENTS)
+FORM_NAMES = {**dict(FORMS + STATEMENTS + PAYMENTS), "IMS": "Invoice Management System"}  # IMS is no form: only its file is taken in
 RETURN, STATEMENT, PAYMENT = "RETURN", "STATEMENT", "PAYMENT"
 
 NOT_SENT, SENT, EDITED, DELETING = "NOT_SENT", "SENT", "SENT_THEN_EDITED", "DELETE_REQUESTED"
@@ -443,6 +443,11 @@ class GstParty(BaseModel):
 
 
 class GstCustomer(GstParty):
+    """Whether a customer pays composition tax is not in the GSTIN, and GSTR-3B wants those sales apart (table 3.2)."""
+    COMPOSITION, UIN = "COMP", "UIN"
+    KINDS = [("", "Regular taxpayer"), (COMPOSITION, "Composition taxpayer"), (UIN, "UIN holder")]
+    kind = models.CharField(max_length=4, choices=KINDS, blank=True, default="", help_text="A UIN says so itself")
+
     class Meta(GstParty.Meta):
         db_table = "customer_master"
         constraints = [models.UniqueConstraint(fields=["client", "gstin"], name="gst_customer_once")]
@@ -479,8 +484,8 @@ class GstReturn(_ForAPeriod):
     form = models.CharField(max_length=8, choices=FORMS)
     filed_on = models.DateField(null=True, blank=True)
     arn = models.CharField(max_length=20, blank=True, default="", help_text="Acknowledgement number of the portal")
-    schedules = models.JSONField(null=True, blank=True, help_text="Which tables of the form are shown. Blank: all")
-    autofill = models.BooleanField(default=False, help_text="GSTR-3B: outward supplies come from the GSTR-1 that was filed")
+    schedules = models.JSONField(null=True, blank=True, help_text="Which tables of the form are shown. Blank: nobody chose yet")
+    autofill = models.BooleanField(default=False, help_text="GSTR-3B: outward supplies come from GSTR-1")
     nil = models.BooleanField(default=False, help_text="CMP-08: a nil statement")
     pay_on = models.DateField(null=True, blank=True, help_text="Day the tax will be paid, for the interest")
     portal_read_at = models.DateTimeField(null=True, blank=True, help_text="When every row the portal has was last read from it")
@@ -497,7 +502,7 @@ class GstReturn(_ForAPeriod):
     completed_at = models.DateTimeField(null=True, blank=True)
     optional_items = models.BooleanField(default=False, help_text="Annual forms: the items that are optional in this year are entered too")
     with_9c = models.BooleanField(null=True, blank=True, help_text="GSTR-9: whether GSTR-9C has to be furnished, as long as the turnover is not known. Blank: not said")
-    frozen = models.JSONField(null=True, blank=True, help_text="Annual forms: every figure as it was filed. What was worked out from other returns stays what it was")
+    frozen = models.JSONField(null=True, blank=True, help_text="Annual forms: every figure as it was filed. GSTR-3B: the sales it was checked with, and what it leaves to the next one. What was worked out from other returns stays what it was")
 
     audit_exclude = ("state", "validated_at", "summary_at", "frozen")  # every step is in the change log as an event of its own
 
@@ -578,7 +583,20 @@ class GstReturn(_ForAPeriod):
             GstReturn.objects.filter(pk=self.pk).update(state=DATA_ENTERED, validated_at=None, summary_at=None, ready_at=None, ready_by=None, ready_note="")
             for one in (now, self):
                 one.state, one.validated_at, one.summary_at, one.ready_at, one.ready_by, one.ready_note = DATA_ENTERED, None, None, None, None, ""
+        if now.form == "GSTR3B" and now.frozen is not None:  # the sales it was checked with: from here on those of GSTR-1 again
+            GstReturn.objects.filter(pk=self.pk).update(frozen=None)
+            now.frozen = self.frozen = None
+        self.sales_changed()
         return now
+
+    def sales_changed(self):
+        """GSTR-3B takes its sales from here. What was checked in it was checked with the sales as they were: it goes back to
+        its data. One that is on its way or filed keeps the sales it went with (figures.keep_sales)."""
+        if self.form not in ("GSTR1", "IFF", "GSTR1A"):
+            return
+        after = GstReturn.objects.filter(registration=self.registration_id, form="GSTR3B", period_start__lte=self.period_start, period_end__gte=self.period_end, filed_on=None, set_off_at=None).exclude(state__in=(NOTHING, DATA_ENTERED)).first()
+        if after is not None and {"sales", "states"} & set(after.frozen or {}) and after.lock() is None:
+            after.hold_open()
 
     @contextmanager
     def held(self):
@@ -619,6 +637,7 @@ class PortalRow(BaseModel):
     KEY: tuple[str, ...] = ()
     VALUES: tuple[str, ...] = ()
     KEY_NAMES: dict[str, str] = {}
+    LINKS: tuple[str, ...] = ()  # kept here only: the portal has no place for them, so to change one is no change of what was sent
     HAS_LINES = True  # a part for each rate of tax
     SENT = True  # False: kept here only, the portal works it out by itself
     OF_THE_PORTAL = ("portal_state", "portal_sent_at", "portal_reference", "portal_error", "portal_copy")
@@ -651,8 +670,8 @@ class PortalRow(BaseModel):
 
     @classmethod
     def names(cls) -> tuple[str, ...]:
-        """Every column that is entered: what identifies the row, what an amendment is found by, and its values."""
-        return (*cls.KEY, *getattr(cls, "AMENDS_BY", ()), *cls.VALUES)
+        """Every column that is entered: what identifies the row, what an amendment is found by, its values, and what is only here."""
+        return (*cls.KEY, *getattr(cls, "AMENDS_BY", ()), *cls.VALUES, *cls.LINKS)
 
     @classmethod
     def locked_names(cls) -> tuple[str, ...]:
@@ -662,7 +681,7 @@ class PortalRow(BaseModel):
         """The columns that can be typed in, going by the row alone (the return may be locked as a whole)."""
         if self.portal_state == DELETING:
             return []
-        return [*(() if self.on_portal else self.locked_names()), *self.VALUES, *(["lines"] if self.HAS_LINES else [])]
+        return [*(() if self.on_portal else self.locked_names()), *self.VALUES, *self.LINKS, *(["lines"] if self.HAS_LINES else [])]
 
     @property
     def key_text(self) -> str:
@@ -675,6 +694,7 @@ class PortalRow(BaseModel):
     def save(self, *args, by_portal=False, **kwargs):
         """by_portal: what the portal answered is being entered. Every other change goes through the rules here."""
         with transaction.atomic():
+            self._for_undo()
             if not by_portal:
                 self.ret.hold_open()
                 self._keep_the_rules()
@@ -713,7 +733,7 @@ class PortalRow(BaseModel):
         if locked and self.on_portal:
             raise BusinessRuleError(f"{', '.join(dict.fromkeys(self.KEY_NAMES.get(f, 'What it amends') for f in locked))}: the portal knows this row by it, so it cannot be changed. Delete the row and enter a new one.",
                                     code="key_locked", details={"columns": locked})
-        if self.portal_state == SENT:
+        if self.portal_state == SENT and set(names) - set(self.LINKS):
             if self.portal_copy is None:  # what it was when it was sent, before this change
                 self.portal_copy = type(self).objects.get(pk=self.pk).copy()
             self.portal_state = EDITED
@@ -722,6 +742,7 @@ class PortalRow(BaseModel):
         """Replaces the lines of the row (one for each rate). They are values, so on a row that was sent this is an edit."""
         with transaction.atomic():
             self.ret.hold_open()
+            self._for_undo()
             for name, held in type(self).objects.filter(pk=self.pk).values(*self.OF_THE_PORTAL).get().items():
                 setattr(self, name, held)
             model = self.lines.model
@@ -746,12 +767,18 @@ class PortalRow(BaseModel):
             if later:
                 raise BusinessRuleError(f"It is amended in {later.ret}. Delete that amendment first.", code="amended")
             if not self.on_portal:
+                self._for_undo()
                 self._kept_first()
                 for x in self.all_lines():
                     x.delete(with_row=True)
                 return super().delete()
             self.portal_state, self.portal_error = DELETING, ""
             self.save(by_portal=True)
+
+    def _for_undo(self):
+        """The row as it is, before it changes: what Undo in the table goes back to (undo.py)."""
+        from . import undo
+        undo.touching(self)
 
     def _kept_first(self):
         """Export before destroy: the row goes into a record that stays with the return (kept.py), in the same transaction."""
@@ -841,7 +868,6 @@ class Amending(models.Model):
     record of its own in the return of today, it restates the whole of the original, and it knows which one it replaces.
     AMENDS_BY says what the portal finds the original by; it is locked like the key once the portal has the row."""
     AMENDS_BY: tuple[str, ...] = ("original_no", "original_date")
-    AMEND_KEY = "AMEND_9A"  # the tick in "Make Amendments to return of earlier tax periods" that shows the columns
     amends = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="amended_by", help_text="The filed row it replaces, where that return is kept here")
     correction = models.CharField(max_length=24, blank=True, default="", help_text="Two rows with the same code are the two halves of one correction: taken out of one table, added to another")
 
@@ -852,11 +878,28 @@ class Amending(models.Model):
     def is_amendment(self) -> bool:
         return any(getattr(self, name) not in ("", None) for name in self.AMENDS_BY)
 
+    @property
+    def schedule(self) -> str:
+        """The schedule it is entered in. Each has its own tick in "Make Amendments to return of earlier tax periods"."""
+        return self.TABLE
+
 
 class Amendment(Amending):
     """Of a document: found by the number and date it was filed with."""
     original_no = models.CharField(max_length=16, blank=True, default="")
     original_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+
+class PeriodAmendment(Amending):
+    """Of a total: found by the period it was filed for and one thing more, a state or an operator."""
+    ORIGINAL: tuple[str, str]  # (the column that names what was filed, the column of the filed row that has it)
+    SAME: tuple[str, ...]  # what tells totals of one state apart; an amendment stays within it
+    CALLED = ""  # the table in words, for a message
+    original_from = models.DateField(null=True, blank=True, help_text="An amendment: the period it was filed for")
+    original_to = models.DateField(null=True, blank=True)
 
     class Meta:
         abstract = True
@@ -880,6 +923,10 @@ class GstInvoice(EInvoiced, Amendment, PortalRow):
     ecom_gstin = models.CharField(max_length=15, blank=True, default="", help_text="GSTIN of the e-commerce operator it was sold through")
     invoice_value = money()
 
+    @property
+    def schedule(self) -> str:
+        return "B2B" if self.supply_type == "R" else "SEZ"
+
     class Meta:
         db_table = "gst_invoice"
         ordering = ["doc_date", "doc_no"]
@@ -894,12 +941,12 @@ class GstInvoiceLine(RateLine):
         db_table = "gst_invoice_line"
 
 
-class GstConsumerSale(Amending, PortalRow):
+class GstConsumerSale(PeriodAmendment, PortalRow):
     """Sales to customers without a GSTIN, added up for a state and a period (B2C), after debit and credit notes. Those
     through an e-commerce operator are added up apart, for each operator. An amendment is found by the period and the state
     it was filed for, not by a number."""
     AMENDS_BY = ("original_from", "original_to", "original_state")
-    AMEND_KEY = "AMEND_10"
+    ORIGINAL, SAME, CALLED = ("original_state", "place_of_supply"), ("ecom_gstin",), "B2C (others)"
     TABLE = "B2C"
     KEY = ("place_of_supply", "supply_from", "supply_to", "ecom_gstin")
     KEY_NAMES = {"place_of_supply": "State of supply", "supply_from": "Period", "supply_to": "Period", "ecom_gstin": "E-com GSTIN"}
@@ -909,8 +956,6 @@ class GstConsumerSale(Amending, PortalRow):
     supply_from = models.DateField()
     supply_to = models.DateField()
     ecom_gstin = models.CharField(max_length=15, blank=True, default="")
-    original_from = models.DateField(null=True, blank=True, help_text="An amendment: the period it was filed for")
-    original_to = models.DateField(null=True, blank=True)
     original_state = models.CharField(max_length=2, blank=True, default="", help_text="An amendment: the state of supply it was filed with")
 
     class Meta:
@@ -985,9 +1030,19 @@ class GstExportLine(RateLine):
 NOTE_TYPES = [("C", "Credit note"), ("D", "Debit note")]
 
 
-class GstNote(EInvoiced, Amendment, PortalRow):
-    AMEND_KEY = "AMEND_9C"
+class AboutInvoice(models.Model):
+    """A note and the invoice it is about, where that is known. The portal has not asked for it since notes were delinked from
+    invoices, so it is kept here only (links.py)."""
+    against_no = models.CharField(max_length=16, blank=True, default="", help_text="The invoice the note is about")
+    against_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+
+class GstNote(EInvoiced, Amendment, AboutInvoice, PortalRow):
     """A credit or debit note to a registered customer. Amounts are entered as they are on the note; the type says which way they count."""
+    LINKS = ("against_no", "against_date")
     TABLE = "CDNR"
     KEY = ("doc_no", "counterparty_gstin", "doc_date")
     KEY_NAMES = {"doc_no": "Note No.", "counterparty_gstin": "Customer GSTIN", "doc_date": "Note Date"}
@@ -1017,9 +1072,9 @@ class GstNoteLine(RateLine):
         db_table = "gst_note_line"
 
 
-class GstNoteUnregistered(EInvoiced, Amendment, PortalRow):
-    AMEND_KEY = "AMEND_9C"
+class GstNoteUnregistered(EInvoiced, Amendment, AboutInvoice, PortalRow):
     """A credit or debit note about a B2CL or an export invoice. Notes about other sales to consumers go into B2C (others)."""
+    LINKS = ("against_no", "against_date")
     TABLE = "CDNUR"
     KEY = ("doc_no", "doc_date")
     KEY_NAMES = {"doc_no": "Note No.", "doc_date": "Note Date"}
@@ -1046,8 +1101,10 @@ class GstNoteUnregisteredLine(RateLine):
         db_table = "gst_note_unregistered_line"
 
 
-class GstAdvance(PortalRow):
+class GstAdvance(PeriodAmendment, PortalRow):
     """Advances received before an invoice, and advances of earlier periods adjusted against invoices of this one, for a state."""
+    AMENDS_BY = ("original_from", "original_to", "original_state")
+    ORIGINAL, SAME, CALLED = ("original_state", "place_of_supply"), ("advance_kind",), "Advances"
     TABLE = "ADV"
     KEY = ("advance_kind", "place_of_supply", "supply_from", "supply_to")
     KEY_NAMES = {"advance_kind": "Received or adjusted", "place_of_supply": "State of supply", "supply_from": "Period", "supply_to": "Period"}
@@ -1057,11 +1114,12 @@ class GstAdvance(PortalRow):
     place_of_supply = models.CharField(max_length=2)
     supply_from = models.DateField()
     supply_to = models.DateField()
+    original_state = models.CharField(max_length=2, blank=True, default="", help_text="An amendment: the state of supply it was filed with")
 
     class Meta:
         db_table = "gst_advance"
         ordering = ["supply_from", "place_of_supply"]
-        constraints = [models.UniqueConstraint(fields=["ret", "advance_kind", "place_of_supply", "supply_from", "supply_to"], name="gst_advance_once_per_return")]
+        constraints = [models.UniqueConstraint(fields=["ret", "advance_kind", "place_of_supply", "supply_from", "supply_to", "original_from", "original_state"], name="gst_advance_once_per_return", nulls_distinct=False)]
 
 
 class GstAdvanceLine(RateLine):
@@ -1069,6 +1127,34 @@ class GstAdvanceLine(RateLine):
 
     class Meta(RateLine.Meta):
         db_table = "gst_advance_line"
+
+
+class GstOperatorSupply(PeriodAmendment, PortalRow):
+    """What was sold through an e-commerce operator, added up for each operator, less what came back (table 14, which the
+    supplier fills in). Where the operator collects TCS (section 52) the sales are in the other tables too, and this only
+    says through whom they went. Where the operator pays the tax (section 9(5)) they are nowhere else."""
+    TABLE = "ECO"
+    TCS, PAYS = "TCS", "PAYS"
+    AMENDS_BY = ("original_from", "original_to", "original_operator")
+    ORIGINAL, SAME, CALLED = ("original_operator", "operator_gstin"), ("operator_kind",), "Supplies through E-commerce operator"
+    KEY = ("operator_kind", "operator_gstin")
+    KEY_NAMES = {"operator_kind": "What the operator does", "operator_gstin": "GSTIN of the operator"}
+    VALUES = ("taxable_value", "igst", "cgst", "sgst", "cess")
+    HAS_LINES = False
+
+    operator_kind = models.CharField(max_length=4, choices=[(TCS, "Operator collects TCS u/s 52"), (PAYS, "Operator pays the tax u/s 9(5)")])
+    operator_gstin = models.CharField(max_length=15)
+    taxable_value = money()
+    igst = money()
+    cgst = money()
+    sgst = money()
+    cess = money()
+    original_operator = models.CharField(max_length=15, blank=True, default="", help_text="An amendment: the GSTIN of the operator it was filed with")
+
+    class Meta:
+        db_table = "gst_operator_supply"
+        ordering = ["operator_kind", "operator_gstin"]
+        constraints = [models.UniqueConstraint(fields=["ret", "operator_kind", "operator_gstin", "original_from", "original_operator"], name="gst_operator_supply_once_per_return", nulls_distinct=False)]
 
 
 class GstExemptSupply(PortalRow):
@@ -1095,7 +1181,7 @@ class GstHsn(PortalRow):
     """A line of the HSN summary that no invoice with goods or services stands behind: sales entered added up, or without an item."""
     TABLE = "HSN"
     KEY = ("supplied_to", "hsn_code", "uqc", "gst_rate")
-    KEY_NAMES = {"supplied_to": "Supplies to", "hsn_code": "HSN", "uqc": "Unit of measurement", "gst_rate": "Rate of Tax"}
+    KEY_NAMES = {"supplied_to": "Supplies to", "hsn_code": "HSN", "uqc": "Unit of measurement", "gst_rate": "Tax Rate"}
     VALUES = ("description", "is_service", "quantity", "taxable_value", "igst", "cgst", "sgst", "cess")
     HAS_LINES = False
 
@@ -1122,13 +1208,14 @@ class GstDocument(PortalRow):
     """A series of documents issued in the period."""
     TABLE = "DOC"
     KEY = ("nature", "from_no")
-    KEY_NAMES = {"nature": "Nature of document", "from_no": "From No."}
+    KEY_NAMES = {"nature": "Particulars", "from_no": "Sl. No. From"}
     VALUES = ("to_no", "total", "cancelled")
     HAS_LINES = False
     DOCUMENTS = [("1", "Invoices for outward supply"), ("2", "Invoices for inward supply from unregistered person"), ("3", "Revised Invoice"), ("4", "Debit Note"), ("5", "Credit Note"),
                  ("6", "Receipt voucher"), ("7", "Payment Voucher"), ("8", "Refund voucher")]
     CHALLANS = [("9", "Delivery Challan for job work"), ("10", "Delivery Challan for supply on approval"), ("11", "Delivery Challan in case of liquid gas"),
                 ("12", "Delivery Challan in other cases, not by way of supply")]
+    INVOICES, DEBIT_NOTES, CREDIT_NOTES = "1", "4", "5"
 
     nature = models.CharField(max_length=2, choices=DOCUMENTS + CHALLANS)
     from_no = models.CharField(max_length=16)
@@ -1197,6 +1284,7 @@ class GstFigure(BaseModel):
     payment = models.ForeignKey(GstPayment, null=True, blank=True, on_delete=models.CASCADE, related_name="figures")
     key = models.CharField(max_length=40, help_text='Place in the form, for example "4(A)(5).igst"')
     value = money()
+    reason = models.CharField(max_length=300, blank=True, default="", help_text="Why a figure that is worked out was changed")
 
     class Meta:
         db_table = "gst_figure"
@@ -1481,11 +1569,12 @@ class GstReconRow(models.Model):
     claim_cgst = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
     claim_sgst = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
     claim_cess = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
+    remarks = models.CharField(max_length=300, blank=True, default="", help_text="A note of the preparer. It stays with the document, as the answer does")
     # a pending row that came over from an earlier period
     pending_from = models.DateField(null=True, blank=True, help_text="Last day of the period in which it was first left pending")
     pending_from_type = models.CharField(max_length=8, blank=True, default="", choices=periods.TYPES)
     brought_from = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="carried_to")
-    # for the Invoice Management System, when it is taken up: what the recipient answered there before GSTR-2B was made
+    # what was answered in the Invoice Management System before GSTR-2B was made (ims.tell_recon)
     upstream_action = models.CharField(max_length=8, blank=True, default="", choices=[("ACCEPT", "Accepted"), ("REJECT", "Rejected"), ("PENDING", "Kept pending")])
     upstream_action_on = models.DateField(null=True, blank=True)
 
@@ -1493,6 +1582,84 @@ class GstReconRow(models.Model):
         db_table = "gst_recon_row"
         ordering = ["supplier_name", "supplier_gstin", "doc_date", "doc_no", "id"]
         constraints = [models.UniqueConstraint(fields=["recon", "origin", "doc_kind", "supplier_gstin", "doc_no", "doc_date", "amended"], name="gst_recon_row_once")]
+
+
+# ---------------------------------------------------------------- the Invoice Management System of the portal
+
+class GstImsDocument(BaseModel):
+    """A document as the Invoice Management System of the portal (IMS) has it, with what was answered about it. IN: declared by a
+    supplier, answered by the client before GSTR-2B is made. OUT: the client's own, with the answer of the customer.
+    One row for each period it waits in. Written by ims.py and its import only, which also keep the log."""
+    IN, OUT = "IN", "OUT"
+    SIDES = [(IN, "Received from suppliers"), (OUT, "Issued to customers")]
+    INV, CN, DN, ECO, BOE = "INV", "CN", "DN", "ECO", "BOE"
+    KINDS = [(INV, "Invoice"), (DN, "Debit note"), (CN, "Credit note"), (ECO, "E-commerce document"), (BOE, "Bill of entry")]
+    ACCEPT, REJECT, PENDING = "ACCEPT", "REJECT", "PENDING"
+    ACTIONS = [(ACCEPT, "Accept"), (REJECT, "Reject"), (PENDING, "Pending")]
+    KEY = ("doc_kind", "party_gstin", "doc_no", "doc_date", "amended", "source_form", "declared_in")
+    AMOUNTS = ("taxable_value", "igst", "cgst", "sgst", "cess")
+    FACTS = ("party_name", "original_no", "original_date", "place_of_supply", "invoice_value", *AMOUNTS)
+    REDUCE = ("reduce_igst", "reduce_cgst", "reduce_sgst", "reduce_cess")
+
+    registration = models.ForeignKey(GstRegistration, on_delete=models.PROTECT, related_name="ims_documents")
+    side = models.CharField(max_length=3, choices=SIDES, default=IN)
+    period_type = models.CharField(max_length=8, choices=periods.TYPES)
+    period_start = models.DateField(help_text="IN: the period of the GSTR-2B it waits for. OUT: the period it was declared in")
+    period_end = models.DateField()
+    doc_kind = models.CharField(max_length=3, choices=KINDS, default=INV)
+    party_gstin = models.CharField(max_length=15, blank=True, default="", help_text="Supplier or customer. Blank for an import of goods")
+    party_name = models.CharField(max_length=200, blank=True, default="", help_text="IMS has only the GSTIN: the name is from the client's own list")
+    doc_no = models.CharField(max_length=30)
+    doc_date = models.DateField()
+    amended = models.BooleanField(default=False)
+    original_no = models.CharField(max_length=30, blank=True, default="")
+    original_date = models.DateField(null=True, blank=True)
+    place_of_supply = models.CharField(max_length=2, blank=True, default="")
+    invoice_value = money()
+    taxable_value = money()
+    igst = money()
+    cgst = money()
+    sgst = money()
+    cess = money()
+    source_form = models.CharField(max_length=10, blank=True, default="", help_text="The return the supplier declared it in")
+    declared_in = models.CharField(max_length=6, blank=True, default="", help_text="Period of that return, as the portal writes it: 102025")
+    supplier_filed = models.BooleanField(null=True, blank=True, help_text="Whether that return is filed. Blank: not known")
+    # what the portal does not let the client do with it
+    pending_blocked = models.BooleanField(default=False)
+    reduction_blocked = models.BooleanField(default=False)
+    # the answer
+    action = models.CharField(max_length=7, choices=ACTIONS, blank=True, default="", help_text="Blank: no action. It counts as accepted when GSTR-2B is made")
+    acted_at = models.DateTimeField(null=True, blank=True, help_text="When the action was taken last. Blank: it came with the file, which has no date")
+    acted_by = models.ForeignKey("core.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    remarks = models.CharField(max_length=250, blank=True, default="")
+    # a credit note that is accepted: the input credit that is given back for it. Blank: it was not asked for
+    reduce_igst = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
+    reduce_cgst = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
+    reduce_sgst = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
+    reduce_cess = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
+    on_portal = models.JSONField(default=dict, blank=True, help_text="The answer as the portal has it: {action, remarks, reduce}")
+    portal = models.JSONField(default=dict, blank=True, help_text="What only the portal needs again: section, type of invoice, its own check sum")
+    # left pending in the period before
+    pending_from = models.DateField(null=True, blank=True, help_text="Last day of the period in which it was first left pending")
+    pending_from_type = models.CharField(max_length=8, blank=True, default="", choices=periods.TYPES)
+    pending_times = models.PositiveSmallIntegerField(default=0, help_text="In how many periods before this one it was left pending")
+    brought_from = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="carried_to")
+    # OUT: a credit note the customer rejected goes back into the client's tax
+    zero_rated = models.BooleanField(default=False)
+    reverse_charge = models.BooleanField(default=False)
+    added_back_on = models.DateField(null=True, blank=True, help_text="A day of the period whose GSTR-3B has it")
+
+    class Meta:
+        db_table = "gst_ims_document"
+        ordering = ["party_name", "party_gstin", "doc_date", "doc_no", "id"]
+        constraints = [models.UniqueConstraint(fields=["registration", "side", "period_start", "period_end", "doc_kind", "party_gstin", "doc_no", "doc_date", "amended", "source_form", "declared_in"], name="gst_ims_document_once")]
+
+    def __str__(self):
+        return f"{self.doc_no} of {self.party_name or self.party_gstin or 'an import'}"
+
+    @property
+    def period(self) -> periods.Period:
+        return periods.Period(self.period_start, self.period_end, self.period_type)
 
 
 # ---------------------------------------------------------------- how it travels
@@ -1572,10 +1739,11 @@ class GstPortalRequest(FirmScopedModel):
     result_ref = models.ForeignKey(GstPortalDocument, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     error_ref = models.ForeignKey(GstPortalDocument, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     sent_rows = models.JSONField(default=list, blank=True, help_text="Which rows went with an upload")
+    whole = models.JSONField(default=dict, blank=True, help_text="The tables that went as a whole, as they were sent (whole.py)")
     released_at = models.DateTimeField(null=True, blank=True, help_text="No longer waited for, though never answered")
     release_note = models.CharField(max_length=300, blank=True, default="")
 
-    audit_exclude = ("sent_rows",)
+    audit_exclude = ("sent_rows", "whole")
 
     class Meta:
         db_table = "portal_request"
@@ -1759,3 +1927,84 @@ class GstSession(BaseModel):
     class Meta:
         db_table = "gst_session"
         constraints = [models.UniqueConstraint(fields=["registration", "portal", "transport"], condition=Q(state__in=("WAITING", "OPEN")), name="gst_one_session_at_a_time")]
+
+
+# ---------------------------------------------------------------- the working screen: what is written beside a return, and what can be undone
+
+class GstRemark(FirmScopedModel):
+    """A line under "Footnotes / Pending issues" of a period: a footnote, or something that is still open until somebody
+    clears it. The number stays with the line, so that it can be spoken about; who cleared it and when is kept with it."""
+    FOOTNOTE, PENDING = "FOOTNOTE", "PENDING"
+    KINDS = [(FOOTNOTE, "Footnote"), (PENDING, "Pending issue")]
+    registration = models.ForeignKey(GstRegistration, on_delete=models.PROTECT, related_name="remarks")
+    period_type = models.CharField(max_length=8, choices=periods.TYPES)
+    period_start = models.DateField()
+    period_end = models.DateField()
+    kind = models.CharField(max_length=8, choices=KINDS)
+    number = models.PositiveSmallIntegerField()
+    text = models.CharField(max_length=1000)
+    cleared_at = models.DateTimeField(null=True, blank=True)
+    cleared_by = models.ForeignKey("core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        db_table = "gst_remark"
+        ordering = ["kind", "number"]
+        constraints = [models.UniqueConstraint(fields=["registration", "period_start", "period_end", "kind", "number"], name="gst_remark_number_once"),
+                       models.CheckConstraint(name="gst_remark_cleared_by_whom", condition=Q(cleared_at=None) | Q(cleared_by__isnull=False))]
+
+
+class GstTask(FirmScopedModel):
+    """A form that is filled in on the portal itself and only followed here (tasks.py): for which GSTIN and period, until when,
+    and whether it was filed. What began it (a notice, a cancellation) has a day of its own, and the due date is counted from it."""
+    TDS_TCS, ITC01, ITC04, GSTR10, DRC01B, DRC01C = "TDS_TCS", "ITC01", "ITC04", "GSTR10", "DRC01B", "DRC01C"
+    KINDS = [(TDS_TCS, "TDS & TCS credit received"), (ITC01, "ITC-01"), (ITC04, "ITC-04"), (GSTR10, "GSTR-10"), (DRC01B, "DRC-01B"), (DRC01C, "DRC-01C")]
+    OPEN, FILED, NOT_NEEDED = "OPEN", "FILED", "NOT_NEEDED"
+    STATES = [(OPEN, "Open"), (FILED, "Filed"), (NOT_NEEDED, "Not needed")]
+    registration = models.ForeignKey(GstRegistration, on_delete=models.PROTECT, related_name="tasks")
+    kind = models.CharField(max_length=8, choices=KINDS)
+    period_start = models.DateField(help_text="Of a form that has no period: the day it is about, twice")
+    period_end = models.DateField()
+    event_on = models.DateField(null=True, blank=True, help_text="Notice received, registration cancelled, became eligible: what the due date is counted from")
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATES, default=OPEN)
+    filed_on = models.DateField(null=True, blank=True)
+    arn = models.CharField(max_length=20, blank=True, default="", help_text="Acknowledgement number of the portal")
+    reference = models.CharField(max_length=40, blank=True, default="", help_text="Number of the notice or order")
+    note = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta:
+        db_table = "gst_task"
+        ordering = ["due_date", "id"]
+        constraints = [models.UniqueConstraint(fields=["registration", "kind", "period_start", "period_end"], name="gst_task_once"),
+                       models.CheckConstraint(name="gst_task_filed_when", condition=Q(status="FILED", filed_on__isnull=False) | (~Q(status="FILED") & Q(filed_on=None)))]
+
+
+class GstTaskFile(BaseModel):
+    """What belongs to it: the notice, the form as it was filed."""
+    audit_exclude = ("raw",)
+    task = models.ForeignKey(GstTask, on_delete=models.CASCADE, related_name="files")
+    name = models.CharField(max_length=120)
+    content_type = models.CharField(max_length=40)
+    size = models.PositiveIntegerField()
+    raw = models.BinaryField()
+
+    class Meta:
+        db_table = "gst_task_file"
+        ordering = ["id"]
+
+
+class GstEditStep(models.Model):
+    """One thing somebody did in a table of a return, as it was before and as it was after: what Undo and Redo go by
+    (undo.py). It is a help for the hour and no record: what was done, and that it was undone, is in the change log."""
+    ret = models.ForeignKey(GstReturn, on_delete=models.CASCADE, related_name="edit_steps")
+    schedule = models.CharField(max_length=20)
+    user = models.ForeignKey("core.User", on_delete=models.CASCADE, related_name="+")
+    said = models.CharField(max_length=200)
+    changes = models.JSONField()
+    undone = models.BooleanField(default=False)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "gst_edit_step"
+        ordering = ["id"]
+        indexes = [models.Index(fields=["ret", "schedule", "user"], name="gst_edit_step_of")]

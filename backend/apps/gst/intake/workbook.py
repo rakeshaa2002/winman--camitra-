@@ -26,12 +26,13 @@ from . import sheets
 from .base import GstImporter, item
 from .targets import YES
 
-SHEET = {"B2B": "B2B", "B2CL": "B2CL", "EXP": "EXP", "SEZ": "SEZ, DE", "B2C": "B2CS others", "B2CE": "B2CS e-com", "NIL": "EXEMP", "CDNR": "CDNR", "CDNUR": "CDNUR", "ADVR": "AT received", "ADVA": "AT adjusted", "HSN": "HSN", "DOC": "DOCS", "CHALLAN": "Challans",
-         "INW_B2B": "4A Registered", "INW_B2BR": "4B Reverse charge", "INW_URD": "4C Unregistered", "INW_IMPS": "4D Import of services"}
+SHEET = {"B2B": "B2B", "B2CL": "B2CL", "EXP": "EXP", "SEZ": "SEZ, DE", "B2C": "B2CS others", "B2CE": "B2CS e-com", "NIL": "EXEMP", "CDNR": "CDNR", "CDNUR": "CDNUR", "ADVR": "AT received", "ADVA": "AT adjusted", "ECOT": "ECO TCS", "ECOP": "ECO 9(5)", "HSN": "HSN", "DOC": "DOCS", "CHALLAN": "Challans",
+         "INW_B2B": "4A Registered", "INW_B2BR": "4B Reverse charge", "INW_URD": "4C Unregistered", "INW_IMPS": "4D Import of services", "IST": "3.2 Inter-state"}
+FORMS = ("GSTR1", "IFF", "GSTR1A", "GSTR3B", "GSTR4")  # with tables of rows
 INDEX, MARK, LISTS = "Index", "About this file", "Lists"
 AMOUNTS = ("amount", "quantity", "number", "rate")
 READY = 200  # rows of an empty table that have the lists to choose from
-WIDTH = {"text": 23, "date": 14, "amount": 16, "customer": 30, "supplier": 30, "gstin": 21, "state": 26, "item": 26, "choice": 30, "span": 14}
+WIDTH = {"text": 23, "date": 14, "amount": 16, "customer": 30, "supplier": 30, "gstin": 21, "state": 26, "item": 26, "hsn": 14, "choice": 30, "span": 14}
 FEWEST = 2
 
 
@@ -52,7 +53,8 @@ def _columns(ret: GstReturn, sched, g, held) -> list[forms.Column]:
 def export(ret: GstReturn, key: str = "", data: bool = True) -> tuple[str, bytes]:
     """(name of the file, the workbook). key: one table; blank: all of them."""
     from openpyxl import Workbook
-    chosen = [(s, g) for s, g in tables(ret.form) if not key or g.key == key]
+    there = forms.of_period(ret.form, ret.period)
+    chosen = [(s, g) for s, g in tables(ret.form) if s in there and (not key or g.key == key)]
     if not chosen:
         raise BusinessRuleError(f"{FORM_NAMES.get(ret.form, ret.form)} has no table '{key}' for Excel.", status_code=404)
     book = Workbook()
@@ -242,7 +244,7 @@ class Workbook(GstImporter):
         return f"This workbook was made for another period ({made}). It goes into the one you chose." if made else ""
 
     def _sheet(self, imp, title, g, rows, lists, records, made, sections):
-        columns = {sheets.plain(c.label): c for c in g.columns if not c.read_only or c.name == "supply_kind"}
+        columns = {sheets.plain(said): c for c in g.columns if not c.read_only or c.name == "supply_kind" for said in (c.label, *c.was)}
         columns.setdefault("month", forms.SPAN) if any(c.name == "span" for c in g.columns) else None
         at = sheets.find_headings(rows, columns.__contains__, min(FEWEST, len(columns)))
         if at is None:

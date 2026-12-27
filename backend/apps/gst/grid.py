@@ -5,17 +5,18 @@ and the totals. And back: a line as it was typed, into the row it belongs to (en
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import replace
 from decimal import Decimal
 
 from django.db import transaction
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import amend, einvoice, entries, figures, forms, hsn, kept, rules, settings
-from .models import GstCustomer, GstExemptSupply, GstHsn, GstItem, GstReturn, GstSupplier, GstUnit, PortalRow, RateLine
+from . import amend, einvoice, entries, figures, forms, hsn, kept, rules, series, settings
+from .models import Amending, GstCustomer, GstExemptSupply, GstHsn, GstItem, GstReturn, GstSupplier, GstUnit, PortalRow, RateLine
 from .periods import MONTH, QUARTER, Period
 from .reading import reading
-from .sums import MINUS, ZERO
+from .sums import FORM_OF_SALES, MINUS, ZERO
 
 SUMMED = ("amount", "quantity", "number")
 TAXES = {"igst": entries.IGST, "cgst": entries.HALVES, "sgst": entries.HALVES}
@@ -29,8 +30,28 @@ def find(ret: GstReturn, key: str) -> forms.Schedule:
     return found
 
 
-def _grid(sched: forms.Schedule, key: str) -> forms.Grid:
-    found = next((g for g in sched.grids if g.key == key), None)
+def blocks_of(sched: forms.Schedule, ret: GstReturn) -> list[forms.Grid]:
+    """The blocks of a schedule on the screen. Table 3.2 is one table with a column for whom it was supplied to; the form has
+    it as three blocks, so it is entered in three. So is the HSN-wise summary, in two. In Excel each stays one sheet."""
+    if sched.key == "HSN" and ret.form in FORM_OF_SALES:
+        one = sched.grids[0]
+        columns = (*(c for c in one.columns if c.name != "supplied_to"), forms.HSN_STATUS)
+        return [replace(one, key=HSN_BLOCKS[side], title=hsn.NAMES[side] if side else "", columns=columns, fixed={"supplied_to": side}, where={}) for side in hsn.sides(ret)]
+    if sched.key != "IST":
+        return list(sched.grids)
+    one = sched.grids[0]
+    columns = tuple(replace(c, label="Total Taxable Value") if c.name == "taxable_value" else c for c in one.columns if c.name != "customer_kind")
+    return [replace(one, key=one.key if kind == figures.KINDS[0] else f"{one.key}_{kind}", title=INTER_STATE_BLOCKS[kind], columns=columns, fixed={"customer_kind": kind}) for kind in figures.KINDS]
+
+
+INTER_STATE_BLOCKS = {"URD": "To Unregistered Persons", "COMP": "To Composition Taxable Persons", "UIN": "To UIN holders"}
+
+
+HSN_BLOCKS = {"": "HSN", hsn.REGISTERED: "HSN", hsn.OTHERS: "HSN_B2C"}
+
+
+def _grid(sched: forms.Schedule, key: str, ret: GstReturn) -> forms.Grid:
+    found = next((g for g in blocks_of(sched, ret) if g.key == key), None)
     if found is None:
         raise BusinessRuleError(f"'{key}' is not a table of this schedule.")
     return found
@@ -104,7 +125,7 @@ def _columns(ret, sched, grid, held, ticks) -> list[tuple[forms.Column, bool]]:
     are at the end of the table and show when its tick is on, or when there is an amendment in it."""
     out = []
     model = PortalRow.tables()[grid.table]
-    amending = getattr(model, "AMEND_KEY", "") in ticks or bool(getattr(model, "AMEND_KEY", "") and ret.pk) and _has_amendments(ret, grid)
+    amending = f"AMEND_{sched.key}" in ticks or bool(issubclass(model, Amending) and ret.pk) and _has_amendments(ret, grid)
     for c in grid.columns:
         if c.name in forms.AMEND_COLUMNS and not amending or c.name == "span" and ret.period_type != QUARTER:
             continue
@@ -127,6 +148,8 @@ def _has_amendments(ret, grid) -> bool:
 def _has_amounts(ret, grid, name) -> bool:
     """A figure is never hidden: a column with one in it stays, whatever the setting says."""
     model, mine = PortalRow.tables()[grid.table], forms.rows_of(grid, ret)
+    if grid.table == "HSN" and ret.form in FORM_OF_SALES and any(x.get(name) for x in hsn.from_invoices(ret)[0]):
+        return True
     if name in RateLine.AMOUNTS and model.HAS_LINES:
         return model._meta.get_field("lines").related_model.objects.filter(row__in=mine).exclude(**{name: 0}).exists()
     return mine.exclude(**{name: False if name in ("reverse_charge", "igst_same_state") else 0}).exists()
@@ -141,7 +164,7 @@ def _list(name: str, ret: GstReturn):
     if name == "states":
         return [{"value": s.code, "label": f"{s.code} {s.name}"} for s in rules.states(ret.period_end)]
     if name == "rates":
-        return [{"value": f"{r.normalize():f}", "label": f"{r.normalize():f}%"} for r in rules.options("gst_rate", ret.period_end)]
+        return rules.rate_choices(ret.period_end)
     if name == "units":
         return [{"value": u.code, "label": f"{u.name} ({u.code})"} for u in GstUnit.objects.all()]
     if name == "items":
@@ -162,17 +185,17 @@ def payload(ret: GstReturn, key: str, month: Period | None = None) -> dict:
 
 
 def _payload(ret, key, month) -> dict:
-    from .intake.workbook import SHEET  # late: the workbook is made with this module
+    from .intake.workbook import FORMS as EXCEL_FORMS, SHEET  # late: the workbook is made with this module
     sched, lock = find(ret, key), ret.lock()
     held = settings.shown(ret.firm_id, ret.registration.client_id, ret)
     ticks = set(chosen(ret))
     blocks, lists, notes = [], {}, [*sched.notes]
     given = figures.inter_state(ret) if key == "IST" else None
-    for g in sched.grids:
+    for g in blocks_of(sched, ret):
         columns = _columns(ret, sched, g, held, ticks)
         cols = [c for c, _ in columns]
         if given is not None:
-            rows = [{"row_id": None, "line_no": 0, "of": 1, "values": {**r, "customer_kind": "URD"}, "editable": [], "shade": "white", "state": "", "state_label": "", "error": "", "can_delete": False, "can_keep": False, "minus": False} for r in given]
+            rows = [{"row_id": None, "line_no": 0, "of": 1, "values": {k: v for k, v in r.items() if k != "customer_kind"}, "editable": [], "shade": "white", "state": "", "state_label": "", "error": "", "can_delete": False, "can_keep": False, "minus": False} for r in given if r["customer_kind"] == g.fixed["customer_kind"]]
         elif g.table == "NIL":
             rows = _exempt_rows(ret, cols, bool(lock))
         else:
@@ -180,17 +203,22 @@ def _payload(ret, key, month) -> dict:
             mine = list(mine.prefetch_related("lines") if PortalRow.tables()[g.table].HAS_LINES else mine)
             later = amend.amended_in(mine) if ret.filed_on else {}
             rows = [line for row in mine for line in _lines_of(g, ret, row, cols, bool(lock), later)]
+            if key == "HSN" and ret.form in FORM_OF_SALES:
+                rows = _with_status(ret, g.fixed["supplied_to"], cols, rows)
         total = {c.name: sum(((-1 if r["minus"] else 1) * Decimal(r["values"][c.name] or 0) for r in rows if c.of_line or r["line_no"] < 2), ZERO) for c in cols if c.kind in SUMMED and c.name != "quantity"}
         for c in cols:
             if c.kind in LISTS and LISTS[c.kind] not in lists:
                 lists[LISTS[c.kind]] = _list(LISTS[c.kind], ret)
+        more = {"compare": _against(ret, g.fixed["supplied_to"])} if key == "HSN" and ret.form in FORM_OF_SALES else {}
         said = [f"{c.label}: shown because there are amounts in it. The {held[c.needs].said} says it is not applicable." for c, forced in columns if forced]
-        blocks.append({"key": g.key, "table": g.table, "title": g.title, "ref": g.ref or sched.ref, "rows": rows, "total": total if len(rows) > 1 else None, "excel": ret.form in ("GSTR1", "IFF", "GSTR4") and g.key in SHEET, "can_add": not lock and given is None and g.table != "NIL", "notes": said, "invoices": g.table in entries.WHAT, "amends": getattr(PortalRow.tables()[g.table], "AMEND_KEY", "") in ticks and g.table,
-                       "can_amend": not lock and getattr(PortalRow.tables()[g.table], "AMEND_KEY", "") in ticks,
+        blocks.append({**more, "key": g.key, "table": g.table, "title": g.title, "ref": g.ref or sched.ref, "rows": rows, "total": total if len(rows) > 1 else None, "excel": ret.form in EXCEL_FORMS and g.key in SHEET, "can_add": not lock and given is None and g.table != "NIL", "notes": said, "invoices": g.table in entries.WHAT, "amends": f"AMEND_{sched.key}" in ticks and g.table,
+                       "can_amend": not lock and f"AMEND_{sched.key}" in ticks,
                        "columns": [{"name": c.name, "label": c.label, "kind": c.kind, "hint": c.hint, "of_line": c.of_line, "read_only": c.read_only, **({"options": _choices(g, c)} if c.kind == "choice" else {})} for c in cols],
                        "start": {**{c.name: _choices(g, c)[0]["value"] for c in cols if c.kind == "choice" and not c.read_only}, **({"span": f"{(month or ret.period).start}|{(month or ret.period).end}"} if any(c.name == "span" for c in cols) else {})}})
+    if not lock and any(b.get("compare", {}).get("rest") for b in blocks):  # what is missing is entered as one of these
+        lists["items"] = _list("items", ret)
     hidden = [r for r in settings.shown_json(held) if r["value"] == "no"]
-    first = key not in ("HSN", "DOC", "IST") and einvoice.to_fetch(ret)
+    first = key not in ("HSN", "DOC", "ECO", "IST") and einvoice.to_fetch(ret)
     if first:
         notes.insert(0, "This GSTIN is under e-invoicing: the portal enters the invoices with an IRN by itself. Fetch what the portal holds first, then enter only what is missing.")
     out = {"to_fetch": first, "key": key, "label": forms.label(ret.form, key, ret.period), "ref": sched.ref, "return": ret.id, "client": ret.registration.client_id, "form": ret.form, "period": ret.period.label, "month": month.label if month else "", "lock": lock, "blocks": blocks, "lists": lists, "notes": notes, "hidden": hidden}
@@ -198,19 +226,42 @@ def _payload(ret, key, month) -> dict:
         out["notes"].insert(0, f"Rows of {month.end:%B}. They belong to {ret}, which is entered against {ret.period.entered_against}.")
     if key == "HSN":
         out["summary"] = _summary(ret)
+    if key == "DOC" and not lock:
+        out["series"] = {"suggested": series.suggested(ret), "remarks": [{"level": level, "text": text} for level, text in series.remarks(ret)]}
     if key == "IST":
-        out["notes"].insert(0, "From GSTR-1 as it was filed." if given is not None else "Kept here for checking. The portal takes these figures from GSTR-1 by itself.")
+        fixed = figures.states_fixed(ret)
+        out["read_only"] = f"Read only. The figures come from GSTR-1, GSTR-1A and IFF: correct them there. {figures.TO_CHANGE}" if fixed else ""
+        out["notes"].insert(0, figures._fixed_note(ret, "3.2") if fixed else "From GSTR-1 as it was filed." if given is not None else "Kept here for checking. The portal takes these figures from GSTR-1 by itself.")
     return out
+
+
+def _with_status(ret, side: str, cols, typed: list[dict]) -> list[dict]:
+    """The lines from the invoices above those typed here, each with whether it is valid."""
+    given = [{"row_id": None, "line_no": 0, "of": 1, "values": {c.name: x.get(c.name) for c in cols if c.name != "hsn_status"}, "editable": [], "shade": "white", "state": "", "state_label": "", "error": "", "can_delete": False, "can_keep": False,
+              "minus": False, "given": True} | {"_": x} for x in hsn.from_invoices(ret)[0] if x["supplied_to"] == side]
+    rows = [*given, *typed]
+    held = {r.pk: r for r in GstHsn.objects.filter(ret=ret, supplied_to=side)} if typed else {}
+    lines = [x.pop("_", None) or {n: getattr(held[x["row_id"]], n) for n in ("supplied_to", "hsn_code", "uqc", "gst_rate", "is_service")} for x in rows]
+    for row, wrong in zip(rows, hsn.status(ret, lines), strict=True):
+        row["values"]["hsn_status"], row["invalid"] = " ".join(wrong) or "Valid", bool(wrong)
+    return rows
+
+
+def _against(ret, side: str) -> dict:
+    """The foot of a block: what the tables of the return have, and what of it the summary lacks. At each rate the goods or
+    services of the master that have it: what was sold at a total is named with one of them."""
+    found = hsn.compare(ret)[side]
+    items = list(GstItem.objects.filter(client=ret.registration.client_id)) if found["rest"] else []
+    return {**found, "side": side, "rest": [{**x, "items": [i.id for i in items if i.gst_rate == x["gst_rate"]]} for x in found["rest"]]}
 
 
 def _summary(ret) -> dict:
     if ret.form == "GSTR9":
         return _summary_of_year(ret)
-    lines, without = hsn.from_invoices(ret)
+    lines, without = hsn.from_invoices(ret)  # the lines themselves are rows of the blocks
     need, rest = hsn.digits_needed(ret), hsn.difference(ret)
-    names = {"B2B": "Registered (B2B)", "B2C": "Consumers and exports (B2C)", "": ""}
-    short = sorted({x["hsn_code"] for x in lines if len(x["hsn_code"]) < need.digits and x["supplied_to"] != "B2C"})
-    return {"lines": [{**x, "supplied_to_label": names[x["supplied_to"]]} for x in lines], "apart": rules.applies("hsn_by_customer", ret.period_end), "without": without, "difference": rest, "digits": need.digits, "digits_known": need.known, "digits_why": need.why, "short": short,
+    short = sorted({x["hsn_code"] for x in lines if len(x["hsn_code"]) < need.digits})
+    return {"without": without, "difference": rest, "digits": need.digits, "digits_known": need.known, "digits_why": need.why, "short": short,
             "portal_text": "The portal fills the description from the HSN code and discards what is entered. There is no need to spend time on it."}
 
 
@@ -218,22 +269,28 @@ def _summary_of_year(ret) -> dict:
     """The annual return has no invoices of its own: its summary is held against the turnover of table 5N."""
     from . import annual
     need, codes = hsn.digits_needed(ret), list(GstHsn.objects.filter(ret=ret, supplied_to="").values_list("hsn_code", "taxable_value"))
-    return {"lines": [], "apart": False, "without": 0, "difference": annual.work(ret).table["5N"]["value"] - sum(v for _, v in codes), "digits": need.digits, "digits_known": need.known, "digits_why": need.why,
+    return {"without": 0, "difference": annual.work(ret).table["5N"]["value"] - sum(v for _, v in codes), "digits": need.digits, "digits_known": need.known, "digits_why": need.why,
             "short": sorted({c for c, _ in codes if len(c) < need.digits}), "portal_text": ""}
 
 
 # ---------------------------------------------------------------- which schedules are shown
+
+FIRST_SHOWN = ("B2B", "HSN", "DOC")
+
 
 def all_keys(form: str) -> list[str]:
     return [s.key for s in forms.OF_FORM.get(form, [])]
 
 
 def picked(form: str, stored: list | None) -> list[str]:
-    """Nothing chosen yet: every table, without the columns for amendments (GSTR-1A is there for them, so it has them from the
-    start). "AMEND" is the one tick there was at first."""
+    """Nothing chosen yet: GSTR-1 begins with the three tables nearly everybody has, and the others are picked; a table with
+    rows is always there (screens._schedules). IFF has few enough to show them all, without the columns for amendments;
+    GSTR-1A is there for those, so it has them from the start. "AMEND" is the one tick there was at first."""
     keys = all_keys(form)
     if form == "GSTR1A" and stored is None:
         return keys
+    if form == "GSTR1" and stored is None:
+        return [k for k in keys if k in FIRST_SHOWN]
     return [k for k in keys if k not in forms.AMEND_TICKS] if stored is None else [k for k in keys if k in stored or k in forms.AMEND_TICKS and "AMEND" in stored]
 
 
@@ -270,9 +327,9 @@ def _read(ret, grid, values: dict, new: bool) -> dict:
 
 
 def put(ret: GstReturn, key: str, grid_key: str, values: dict, row_id: int | None = None, line_no: int = 0, month: Period | None = None, anyway: bool = False) -> dict:
-    grid = _grid(find(ret, key), grid_key)
-    if figures.inter_state(ret) is not None and key == "IST":
-        raise BusinessRuleError("These rows come from GSTR-1. Turn off 'Auto-fill values based on GSTR-1 data' to type them.")
+    grid = _grid(find(ret, key), grid_key, ret)
+    if key == "IST":
+        figures.typed_inter_state(ret)
     row = _row(ret, grid, row_id)
     if row is None:
         einvoice.fetched_first(ret, [grid.table], anyway)
@@ -297,7 +354,7 @@ def _row(ret, grid, row_id):
 def take_away(ret: GstReturn, key: str, grid_key: str, row_id: int, line_no: int) -> dict:
     """One line, and with the last one the row. A row that is only here is gone, and a record of it is kept: the screen
     says so in a line (a set of rows, and anything the portal had, is opened: take_away_many, services._enter_result)."""
-    row = _row(ret, _grid(find(ret, key), grid_key), row_id)
+    row = _row(ret, _grid(find(ret, key), grid_key, ret), row_id)
     with kept.one_record(ret, "Deleted by hand.", seen=True) as box:
         left = entries.take_away(row, line_no)
     return {"deleted": int(left is None), "marked": int(left is not None and left.portal_state == "DELETE_REQUESTED"), "kept": box["kept"].id if box["kept"] else None}
@@ -307,7 +364,7 @@ def take_away(ret: GstReturn, key: str, grid_key: str, row_id: int, line_no: int
 def take_away_many(ret: GstReturn, key: str, grid_key: str, row_ids: list) -> dict:
     """Several rows with one confirmation. What is only here is deleted, and one record of all of it is kept; what the
     portal has is marked Action = Delete and stays until the portal confirms."""
-    grid = _grid(find(ret, key), grid_key)
+    grid = _grid(find(ret, key), grid_key, ret)
     rows = [_row(ret, grid, int(pk)) for pk in dict.fromkeys(row_ids)]
     if not rows:
         raise BusinessRuleError("Select the rows first.")
@@ -324,12 +381,12 @@ def take_away_many(ret: GstReturn, key: str, grid_key: str, row_ids: list) -> di
 
 
 def keep(ret: GstReturn, key: str, grid_key: str, row_id: int):
-    _row(ret, _grid(find(ret, key), grid_key), row_id).keep_after_all()
+    _row(ret, _grid(find(ret, key), grid_key, ret), row_id).keep_after_all()
 
 
 def known(ret: GstReturn, key: str, grid_key: str, data: dict) -> dict:
     """What a repeated number brings with it: everything of the invoice except what differs by rate."""
-    grid = _grid(find(ret, key), grid_key)
+    grid = _grid(find(ret, key), grid_key, ret)
     if grid.table not in entries.WHAT or not str(data.get("doc_no") or "").strip():
         return {"found": False}
     row = entries.there(ret, grid.table, {k: v for k, v in data.items() if k in ("doc_no", "counterparty_gstin")})

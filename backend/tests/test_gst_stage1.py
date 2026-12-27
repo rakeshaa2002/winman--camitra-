@@ -166,7 +166,7 @@ def test_d_label_and_limit_come_from_the_table(make_reg, api):
     reg = make_reg("29")
     for day, label, below in ((DAY(2024, 5, 1), "B2CL - sales to inter-state Consumers (> Rs. 2.5 lakhs)", 250000), (DAY(2025, 5, 1), "B2CL - sales to inter-state Consumers (> Rs. 1 lakh)", 100000)):
         ret = opened(reg, day=day)
-        assert forms.label("GSTR1", "B2CL", ret.period) == label == next(s for s in screens.screen(reg, day)["forms"][0]["schedules"] if s["key"] == "B2CL")["label"]
+        assert forms.label("GSTR1", "B2CL", ret.period) == label == next(s for f in screens.screen(reg, day)["forms"] if f["form"] == "GSTR1" for s in f["schedules"] if s["key"] == "B2CL")["label"]
         date = day.replace(day=5).isoformat()
         r = add(api, ret, "B2CL", expect=400, doc_no="C1", doc_date=date, place_of_supply="27", gst_rate=0, taxable_value=below)
         assert "Add it to B2C (others)" in r["detail"] and rules.rupees(below) in r["detail"]
@@ -244,7 +244,7 @@ def test_select_none_keeps_what_has_rows_and_the_next_return_starts_the_same(mak
     assert "Kept, because there are rows in it: B2B" in r.data["notes"][0]
     ret.refresh_from_db()
     assert grid.chosen(ret) == ["B2B"] and opened(reg, day=DAY(2025, 11, 1)).schedules == ["B2B"]
-    form = screens.screen(reg, DAY(2025, 12, 1))["forms"][0]
+    form = next(f for f in screens.screen(reg, DAY(2025, 12, 1))["forms"] if f["form"] == "GSTR1")
     assert form["return"] is None and [s["key"] for s in form["schedules"] if s["shown"]] == ["B2B"] and not GstReturn.objects.filter(period_start=DAY(2025, 12, 1)).exists()  # looking makes nothing
 
 
@@ -253,7 +253,7 @@ def test_select_none_keeps_what_has_rows_and_the_next_return_starts_the_same(mak
 def test_e_digits_by_turnover(make_reg, api, client_meera, book):
     reg = make_reg("29")
     ret = opened(reg)
-    row = dict(supplied_to="B2B", uqc="NOS", quantity=1, taxable_value=100, gst_rate=18, cgst=9, sgst=9)
+    row = dict(uqc="NOS", quantity=1, taxable_value=100, gst_rate=18, cgst=9, sgst=9)
     GstTurnover.objects.create(registration=reg, financial_year="2024-25", measure="AGGREGATE", amount=D("50000001"))
     r = add(api, ret, "HSN", expect=400, hsn_code="9403", **row)
     assert "at least 6 digits" in r["detail"] and "Rs 5,00,00,000" in r["detail"]
@@ -277,16 +277,17 @@ def test_hsn_adds_up_from_the_invoices(make_reg, api, book):
     add(api, ret, "CDNR", doc_no="C1", counterparty_gstin=CUSTOMER, doc_date="2025-10-03", item_id=book["goods"].id, quantity=1, taxable_value=200)
     add(api, ret, "B2B", doc_no="A3", counterparty_gstin=CUSTOMER, doc_date="2025-10-03", item_id=book["advice"].id, taxable_value=50)
     add(api, ret, "B2C", place_of_supply="29", gst_rate=5, taxable_value=400)
-    held = api.get(f"/api/gst/returns/{ret.id}/schedules/HSN").data["summary"]
-    assert [(x["hsn_code"], x["uqc"], x["quantity"], x["taxable_value"], x["igst"], x["cgst"]) for x in held["lines"]] == [("940320", "NOS", "7.000", "1400.00", "108.00", "72.00"), ("998391", "", "0.000", "50.00", "0.00", "4.50")]
+    page = api.get(f"/api/gst/returns/{ret.id}/schedules/HSN").data
+    held = page["summary"]
+    assert [(x["hsn_code"], x["uqc"], x["quantity"], x["taxable_value"], x["igst"], x["cgst"]) for x in lines(page)] == [("940320", "NOS", "7.000", "1400.00", "108.00", "72.00"), ("998391", "", "0.000", "50.00", "0.00", "4.50")]
     assert held["difference"] == "400.00" and "discards what is entered" in held["portal_text"]
     text = [i["text"] for i in screens.screen(ret.registration, DAY(2025, 10, 1))["issues"]]
     assert any("Rs 400 of the taxable value is missing" in t for t in text) and any("Documents issued" in t for t in text)
-    done = add(api, ret, "HSN", supplied_to="B2C", hsn_code="1006", uqc="KGS", quantity=9, taxable_value=400, gst_rate=5, cgst=10, sgst=10)
+    done = add(api, ret, "HSN", "HSN_B2C", hsn_code="1006", uqc="KGS", quantity=9, taxable_value=400, gst_rate=5, cgst=10, sgst=10)
     assert done["summary"]["difference"] == "0.00"
     hint = next(c["hint"] for c in done["blocks"][0]["columns"] if c["name"] == "description")
     assert "discards what is entered" in hint
-    service = lines(add(api, ret, "HSN", supplied_to="B2C", hsn_code="9983", is_service=True, uqc="KGS", quantity=4, taxable_value=1, gst_rate=18))[-1]
+    service = lines(add(api, ret, "HSN", "HSN_B2C", hsn_code="9983", uqc="KGS", quantity=4, taxable_value=1, gst_rate=18), 1)[-1]
     assert (service["uqc"], service["quantity"]) == ("", "0.000")
 
 
@@ -326,7 +327,7 @@ def test_gstr1a_is_said_beside_the_auto_fill(make_reg, api):
     """What can be entered in it, and when, is in test_gst_stage4.py."""
     reg = make_reg("29")
     order = [f["form"] for f in screens.screen(reg, DAY(2025, 10, 1))["forms"]]
-    assert order == ["GSTR1", "GSTR1A", "GSTR2B", "GSTR3B"]
+    assert order == ["GSTR3B", "GSTR1", "GSTR1A", "GSTR2B"]  # GSTR-3B first: brief of 27-12-2026, 6G B3
     summary = opened(reg, "GSTR3B")
     assert "adjust" not in api.get(f"/api/gst/returns/{summary.id}/forms/OUT").data["autofill"]["label"]
     r = api.post(f"/api/gst/registrations/{reg.id}/returns", {"form": "GSTR1A", "day": "2025-10-01"}, format="json")
@@ -343,9 +344,9 @@ def test_table_3_1_adds_up_and_the_netting_rule_is_said(make_reg, api):
                                                               "Inward supplies with reverse charge"]
     assert (cells(held, "total")["value"]["value"], cells(held, "total")["sgst"]["value"]) == ("1057.00", "90.00") and cells(held, "3.1(d)")["cgst"]["value"] == "9.00"  # equal halves follow each other
     assert held["blocks"][0]["notes"][0].startswith("* where tax is paid by the E-commerce operator") and "Advances adjusted earlier against invoices" in held["blocks"][0]["notes"][1]
-    held = type_in(api, ret, "ITC", **{"4(A)(5).igst": 500, "4(B)(1)b.igst": 120, "4(D)(1).igst": 30})
+    held = type_in(api, ret, "ITC", **{"4(A)(5).igst": 500, "4(B)(1).igst": 120, "4(D)(1).igst": 30})
     assert cells(held, "4(C)")["igst"]["value"] == "380.00" and cells(held, "reconciled")["igst"]["value"] is None
-    assert next(s for s in screens.screen(ret.registration, DAY(2025, 10, 1))["forms"][-1]["schedules"] if s["key"] == "IST")["label"].endswith("(not taken to return)")
+    assert next(s for f in screens.screen(ret.registration, DAY(2025, 10, 1))["forms"] if f["form"] == "GSTR3B" for s in f["schedules"] if s["key"] == "IST")["label"].endswith("(not taken to return)")
 
 
 # ---------------------------------------------------------------- g, h: set-off and interest
@@ -392,8 +393,9 @@ def test_credit_cannot_be_used_twice(make_reg, api):
     type_in(api, ret, "OUT", **{"3.1(a).igst": 100})
     type_in(api, ret, "ITC", **{"4(A)(5).cgst": 60})
     assert cells(api.get(f"/api/gst/returns/{ret.id}/forms/SET").data, "6.use.cgst")["igst"]["value"] == "60.00"
-    assert "only Rs 60 is there" in type_in(api, ret, "SET", expect=400, **{"6.use.cgst.igst": 61})["detail"]
-    held = type_in(api, ret, "SET", **{"6.use.cgst.igst": 10})
+    change = lambda value: api.post(f"/api/gst/returns/{ret.id}/forms/SET", {"change": {"6.use.cgst.igst": value}, "reason": "As on the portal"}, format="json")  # noqa: E731  (since 6G Part C a split is changed with its reason)
+    assert "only Rs 60 is there" in change(61).data["detail"]
+    held = change(10).data
     assert (cells(held, "after")["igst"]["value"], cells(held, "left")["cgst"]["value"]) == ("90.00", "50.00")
 
 
@@ -425,9 +427,10 @@ def two(make_reg):
 
 def test_i_two_registrations_two_screens(two, api):
     regular, small = (api.get(f"/api/gst/registrations/{r.id}/screen?on=2025-10-31").data for r in two)
-    assert regular["surface"] == "REGULAR" and [f["form"] for f in regular["forms"]] == ["GSTR1", "GSTR1A", "GSTR2B", "GSTR3B"]
-    assert [s["key"] for s in regular["forms"][0]["schedules"]] == ["B2B", "B2CL", "EXP", "SEZ", "B2C", "NIL", "CDNR", "CDNUR", "ADV", "HSN", "DOC"]
-    assert {s["key"]: s["ref"] for s in regular["forms"][0]["schedules"]}["B2B"] == "4A, 4B, 4C" and [c["key"] for c in regular["forms"][0]["choice"]][:3] == ["AMEND_9A", "AMEND_9C", "AMEND_10"]
+    assert regular["surface"] == "REGULAR" and [f["form"] for f in regular["forms"]] == ["GSTR3B", "GSTR1", "GSTR1A", "GSTR2B"]
+    sales = regular["forms"][1]
+    assert [s["key"] for s in sales["schedules"]] == ["B2B", "B2CL", "EXP", "SEZ", "B2C", "ECO", "NIL", "CDNR", "CDNUR", "ADV", "HSN", "DOC"]  # ECO: corrected brief of 27-12-2026
+    assert {s["key"]: s["ref"] for s in sales["schedules"]}["B2B"] == "4A, 4B, 4C" and [c["key"] for c in sales["choice"]][:3] == ["AMEND_B2B", "AMEND_SEZ", "AMEND_B2CL"]
     assert small["surface"] == "COMPOSITION" and [f["label"] for f in small["forms"]] == [f"Self-assessed tax payment for Quarter-{n}" for n in (1, 2, 3, 4)] and small["opt_out"]["label"].startswith("Opt out of composition scheme")
     ret = opened(two[1], "CMP08")
     held = type_in(api, ret, "CMP", **{"out.TRADER.value": 100000, "out.FOOD.value": 20000, "out.SERVICES.value": 1000, "out.EXEMPT.value": 5, "in.B2B.igst": 18})
@@ -524,14 +527,14 @@ def test_k_the_first_months_have_a_payment_and_no_return(quarterly, api):
     held = api.get(f"/api/gst/registrations/{quarterly.id}/screen?on=2025-10-01").data
     assert [f["form"] for f in held["forms"]] == ["IFF", "GSTR1"] and held["payment"]["label"] == "e-Payment (PMT-06)"
     sales = held["forms"][1]
-    assert not [a for f in held["forms"] for a in f["actions"] if a["code"] in ("upload", "file") and f["form"] == "GSTR1"] and len(sales["schedules"]) == 11
+    assert not [a for f in held["forms"] for a in f["actions"] if a["code"] in ("upload", "file") and f["form"] == "GSTR1"] and len(sales["schedules"]) == 12
     assert "entered against December 2025" in held["message"] and "can be filled now or in December" in held["message"]
     december = api.get(f"/api/gst/registrations/{quarterly.id}/screen?on=2025-12-01").data
     names = {f["form"]: f for f in december["forms"]}
     assert names["GSTR1"]["label"] == "GSTR-1 Sales - Period: Oct-Dec" and "payment" not in december and "IFF" not in names and [(a["code"], a["step"], a["label"]) for a in names["GSTR1"]["actions"]] == [("step", "validate", "Validate")]
     assert next(s for s in names["GSTR3B"]["schedules"] if s["key"] == "SET")["label"] == "Set off of Tax paid & ITC against Tax payable (for Quarter)"
     monthly = forms.label("GSTR1", "", Period.containing(MONTH, DAY(2025, 10, 1))), forms.label("GSTR3B", "SET", Period.containing(MONTH, DAY(2025, 10, 1)))
-    assert monthly == ("GSTR-1 Sales (outwards supplies)", "Set off of Tax paid & ITC against Tax payable")
+    assert monthly == ("GSTR-1 Sales (outward supplies)", "Set off of Tax paid & ITC against Tax payable")
 
 
 def test_rows_of_one_month_of_the_quarter(quarterly, api):
@@ -551,7 +554,7 @@ def test_rows_of_one_month_of_the_quarter(quarterly, api):
 
 def test_iff_has_only_sales_to_registered_customers(quarterly, api):
     held = next(f for f in screens.screen(quarterly, DAY(2025, 11, 1))["forms"] if f["form"] == "IFF")
-    assert [s["key"] for s in held["schedules"]] == ["B2B", "SEZ", "CDNR"] and [c["key"] for c in held["choice"]] == ["AMEND_9A", "AMEND_9C", "B2B", "SEZ", "CDNR"] and held["optional"] and held["notes"][0].startswith("Optional")
+    assert [s["key"] for s in held["schedules"]] == ["B2B", "SEZ", "CDNR"] and [c["key"] for c in held["choice"]] == ["AMEND_B2B", "AMEND_SEZ", "AMEND_CDNR", "B2B", "SEZ", "CDNR"] and held["optional"] and held["notes"][0].startswith("Optional")
     ret = opened(quarterly)
     add(api, ret, "B2B", doc_no="A1", counterparty_gstin=CUSTOMER, doc_date="2025-10-03", gst_rate=18, taxable_value=1000)
     add(api, ret, "B2B", doc_no="A2", counterparty_gstin=CUSTOMER, doc_date="2025-11-03", gst_rate=18, taxable_value=1000)

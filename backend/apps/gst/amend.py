@@ -1,5 +1,5 @@
 """
-Amendments to returns of earlier tax periods (tables 9A, 9C and 10 of GSTR-1), and GSTR-1A: the same tables, for what the
+Amendments to returns of earlier tax periods (tables 9A, 9C, 10, 11 and 14A of GSTR-1), and GSTR-1A: the same tables, for what the
 GSTR-1 of the SAME period has, as long as GSTR-3B of that period is not filed (reaches() says which returns a form amends).
 
 A filed row is never changed. The amendment is a row of its own in the return of today: it restates the WHOLE of what was
@@ -14,7 +14,8 @@ filed, and knows which filed row it replaces (`amends`). The portal works out th
   correct()              a document filed in the wrong table: out of one table and into another, as one operation
 
 What the portal finds the original by differs from table to table, and each table says it itself (AMENDS_BY in models.py):
-documents by Original No. + Original Date, B2C (others) by Original Period + State of supply.
+documents by Original No. + Original Date; totals (B2C (others), advances, supplies through an operator) by Original Period
++ State of supply, or + GSTIN of the operator (PeriodAmendment: ORIGINAL and SAME).
 """
 from __future__ import annotations
 
@@ -27,11 +28,10 @@ from django.db.models import Exists, OuterRef, Q
 from apps.core.exceptions import BusinessRuleError
 
 from . import rules
-from .models import FORM_NAMES, Amending, GstConsumerSale, GstReturn, GstState, PortalRow, RateLine
+from .models import FORM_NAMES, Amending, GstConsumerSale, GstInvoice, GstReturn, GstState, PeriodAmendment, PortalRow, RateLine
 from .periods import MONTH, Period
 from .reading import once
 
-TICKS = {"AMEND_9A": ("B2B", "B2CL", "EXP"), "AMEND_9C": ("CDNR", "CDNUR"), "AMEND_10": ("B2C",)}
 SALES = ("GSTR1", "IFF", "GSTR1A")
 OWN = "GSTR1A"  # amends what was filed for its own period; the others what was filed for an earlier one
 ONCE = "If a return is filed making amendments to the invoice of an earlier tax period, further modification on such invoice is not allowed."
@@ -44,8 +44,9 @@ def models() -> dict[str, type[PortalRow]]:
     return {code: m for code, m in PortalRow.tables().items() if issubclass(m, Amending)}
 
 
-def tick_of(code: str) -> str:
-    return models()[code].AMEND_KEY
+def tick_of(row: PortalRow) -> str:
+    """The tick that shows the columns of this amendment: each schedule has its own."""
+    return f"AMEND_{row.schedule}"
 
 
 def wanted(model, values: dict) -> bool:
@@ -72,36 +73,58 @@ def reaches(ret: GstReturn, start, end) -> bool:
     return ret.form != OWN or ret.period_start <= start and end <= ret.period_end
 
 
-def _filed_consumers(ret: GstReturn):
-    """B2C (others) as it was filed, before any amendment in a later period. A GSTR-1A belongs to the period of its GSTR-1:
+def _lined(rows, model):
+    return rows.prefetch_related("lines") if model.HAS_LINES else rows
+
+
+def _filed_totals(ret: GstReturn, model):
+    """A total as it was filed, before any amendment in a later period. A GSTR-1A belongs to the period of its GSTR-1:
     what it adds counts with it, and what it restates stands in the place of what GSTR-1 had (_standing)."""
-    return _others(ret, GstConsumerSale).filter(Q(ret__form=OWN) | Q(original_from=None), ret__filed_on__isnull=False)
+    return _others(ret, model).filter(Q(ret__form=OWN) | Q(original_from=None), ret__filed_on__isnull=False)
+
+
+def _of(row, names) -> tuple:
+    return tuple(getattr(row, n) for n in names)
 
 
 def _standing(rows: list) -> list:
-    """The rows of one period that count: without those of GSTR-1 for a state that its GSTR-1A restated."""
-    again = {(r.original_state, r.ecom_gstin) for r in rows if r.ret.form == OWN and r.is_amendment}
-    return [r for r in rows if r.ret.form == OWN or (r.place_of_supply, r.ecom_gstin) not in again]
+    """The rows of one period that count: without those of GSTR-1 for a state (or an operator) that its GSTR-1A restated."""
+    again = {_of(r, (r.ORIGINAL[0], *r.SAME)) for r in rows if r.ret.form == OWN and r.is_amendment}
+    return [r for r in rows if r.ret.form == OWN or _of(r, (r.ORIGINAL[1], *r.SAME)) not in again]
+
+
+def _beside(row) -> str:
+    """What tells it from another total of the same state."""
+    if isinstance(row, GstConsumerSale):
+        return f", through {row.ecom_gstin}" if row.ecom_gstin else ""
+    return "".join(f", {getattr(row, f'get_{n}_display')()}" for n in row.SAME)
+
+
+def _whose(model, value: str) -> str:
+    """The state or the operator a total was filed for, in words."""
+    return _state(value) if model.ORIGINAL[0] == "original_state" else value
 
 
 def said(row) -> str:
     """The original in words."""
-    if isinstance(row, GstConsumerSale):
-        return f"B2C (others) of {_state(row.original_state)}, {row.original_from:%b %Y}" + (f" to {row.original_to:%b %Y}" if (row.original_to - row.original_from).days > 31 else "")
+    if isinstance(row, PeriodAmendment):
+        return f"{row.CALLED} of {_whose(type(row), getattr(row, row.ORIGINAL[0]))}, {row.original_from:%b %Y}" + (f" to {row.original_to:%b %Y}" if (row.original_to - row.original_from).days > 31 else "")
     return f"{_what(type(row))} {row.original_no} dated {row.original_date:%d-%m-%Y}"
 
 
 # ---------------------------------------------------------------- finding the original
 
 def originals_of(row) -> list:
-    """The filed rows an amendment replaces. A document replaces one; B2C (others) every row of that state in that return."""
+    """The filed rows an amendment replaces. A document replaces one; a total every row of that state in that return."""
     if not row.is_amendment:
         return []
-    if isinstance(row, GstConsumerSale):
-        if not (row.original_from and row.original_to and row.original_state):
+    if isinstance(row, PeriodAmendment):
+        model, (named, held) = type(row), row.ORIGINAL
+        whose = getattr(row, named)
+        if not (row.original_from and row.original_to and whose):
             return []
-        found = _filed_consumers(row.ret).filter(Q(place_of_supply=row.original_state) | Q(original_state=row.original_state), ret__period_start=row.original_from, ret__period_end=row.original_to, ecom_gstin=row.ecom_gstin)
-        return [r for r in _standing(list(found.prefetch_related("lines").order_by("id"))) if r.place_of_supply == row.original_state]
+        found = _filed_totals(row.ret, model).filter(Q(**{held: whose}) | Q(**{named: whose}), ret__period_start=row.original_from, ret__period_end=row.original_to, **{n: getattr(row, n) for n in row.SAME})
+        return [r for r in _standing(list(_lined(found, model).order_by("id"))) if getattr(r, held) == whose]
     return [row.amends] if row.amends_id else []
 
 
@@ -143,12 +166,12 @@ def link(ret: GstReturn, row) -> list[str]:
     if not row.is_amendment:
         row.amends = None
         return []
-    if tick_of(row.TABLE) not in TICKS or ret.form not in SALES:
+    if ret.form not in SALES:
         raise BusinessRuleError(f"Amendments are made in GSTR-1, IFF or GSTR-1A, not in {FORM_NAMES[ret.form]}.")
     if row.on_portal:  # what it amends is locked with the key; only its values are still typed
         return []
-    if isinstance(row, GstConsumerSale):
-        return _link_consumer(ret, row)
+    if isinstance(row, PeriodAmendment):
+        return _link_total(ret, row)
     what = _what(type(row))
     if not row.original_no or row.original_date is None:
         raise BusinessRuleError(f"Original {what} No. and Original {what} Date: enter both. The portal finds the filed {what.lower()} by the two together.")
@@ -167,27 +190,34 @@ def link(ret: GstReturn, row) -> list[str]:
     return warnings
 
 
-def _link_consumer(ret: GstReturn, row) -> list[str]:
-    if not (row.original_from and row.original_to and row.original_state):
-        raise BusinessRuleError("Original Period and Original State of supply: enter both. The portal finds what was filed for B2C (others) by the two together.")
+def _link_total(ret: GstReturn, row) -> list[str]:
+    from . import entries
+    from . import gstin as gst_number
+    model, named = type(row), row.ORIGINAL[0]
+    whose, of_state = getattr(row, named), named == "original_state"
+    if not (row.original_from and row.original_to and whose):
+        raise BusinessRuleError(f"Original Period and {entries.label(model, named)}: enter both. The portal finds what was filed for {row.CALLED} by the two together.")
     if ret.form == OWN:
         if (row.original_from, row.original_to) != (ret.period_start, ret.period_end):
             raise BusinessRuleError(f"Original Period: {ret.period.label}. GSTR-1A corrects only what was filed for its own period; an earlier one is amended in GSTR-1.", code="other_period")
     elif row.original_to >= ret.period_start:
         raise BusinessRuleError(f"Original Period: an earlier tax period than {ret.period.label}.")
-    rules.state(row.original_state, row.original_to)
+    if of_state:
+        rules.state(whose, row.original_to)
+    elif wrong := gst_number.problem(whose, operator=True):
+        raise BusinessRuleError(f"{entries.label(model, named)}: {wrong}")
     found = originals_of(row)
     row.amends = found[0] if found else None
     warnings = []
     held = GstReturn.objects.filter(registration=ret.registration_id, form__in=SALES, filed_on__isnull=False, period_start=row.original_from, period_end=row.original_to).first()
     if held and not found:
-        raise BusinessRuleError(f"Nothing was filed under B2C (others) for {_state(row.original_state)} in {held}{' through this operator' if row.ecom_gstin else ''}. Period and state must match what was filed exactly. "
-                                f"Sales that were left out go into B2C (others) of this {'return' if ret.form == OWN else 'period'}, without an original.", code="no_original", details={"return": held.pk})
+        raise BusinessRuleError(f"Nothing was filed under {row.CALLED} for {_whose(model, whose)} in {held}{' through this operator' if getattr(row, 'ecom_gstin', '') else ''}. Period and {'state' if of_state else 'operator'} must match what was filed exactly. "
+                                f"{'Sales' if model is GstConsumerSale else 'Amounts'} that were left out go into {row.CALLED} of this {'return' if ret.form == OWN else 'period'}, without an original.", code="no_original", details={"return": held.pk})
     if not held:
-        warnings.append(f"{said(row)}: the return it was filed in is not kept here, so it cannot be checked that every rate is restated.")
-    again = GstConsumerSale.objects.filter(ret__registration=ret.registration_id, original_from=row.original_from, original_to=row.original_to, original_state=row.original_state, ecom_gstin=row.ecom_gstin).exclude(pk=row.pk).exclude(ret=ret.pk).select_related("ret").first()
+        warnings.append(f"{said(row)}: the return it was filed in is not kept here, so it cannot be checked that {'every rate is' if model.HAS_LINES else 'the whole of it is'} restated.")
+    again = model.objects.filter(ret__registration=ret.registration_id, **{n: getattr(row, n) for n in (*row.AMENDS_BY, *row.SAME)}).exclude(pk=row.pk).exclude(ret=ret.pk).select_related("ret").first()
     if again:
-        warnings.append(f"{said(row)} was amended already, in {again.ret}. The portal may not take a second amendment of the same state and period.")
+        warnings.append(f"{said(row)} was amended already, in {again.ret}. The portal may not take a second amendment of the same {'state' if of_state else 'operator'} and period.")
     return warnings
 
 
@@ -197,10 +227,11 @@ def _lines(rows) -> list[dict]:
     """Every rate of the originals, one line each (several filed rows of one state are added up)."""
     out: dict[tuple, dict] = {}
     for row in rows:
-        for x in row.lines.all():
-            key = (x.gst_rate, x.item_id if not isinstance(row, GstConsumerSale) else None)
+        total = isinstance(row, PeriodAmendment)
+        for x in row.all_lines():
+            key = (x.gst_rate, None if total else x.item_id)
             if key not in out:
-                out[key] = {f: getattr(x, f) for f in x.CONTENT} | ({"item_id": None} if isinstance(row, GstConsumerSale) else {})
+                out[key] = {f: getattr(x, f) for f in x.CONTENT} | ({"item_id": None} if total else {})
             else:
                 for name in ("quantity", "taxable_value", *RateLine.AMOUNTS):
                     out[key][name] += getattr(x, name)
@@ -212,18 +243,21 @@ def restated(ret: GstReturn, model, typed: dict) -> tuple[dict, list[dict]]:
     from . import entries
     probe = model(ret=ret)
     entries._set(probe, {k: v for k, v in typed.items() if k in model.AMENDS_BY})
-    if issubclass(model, GstConsumerSale):
-        probe.ecom_gstin = str(typed.get("ecom_gstin") or "").strip().upper()
-        _link_consumer(ret, probe)
+    if issubclass(model, PeriodAmendment):
+        for name in model.SAME:
+            setattr(probe, name, str(typed.get(name) or "").strip().upper())
+        _link_total(ret, probe)
         found = originals_of(probe)
-        head = {"place_of_supply": probe.original_state, "ecom_gstin": probe.ecom_gstin} if found else {}
+        head = {model.ORIGINAL[1]: getattr(probe, model.ORIGINAL[0]), **{n: getattr(probe, n) for n in model.SAME}} if found else {}
+        if found and not model.HAS_LINES:
+            head |= {n: sum((getattr(r, n) for r in found), ZERO) for n in model.VALUES}
     else:
         probe.original_no = probe.original_no.strip().upper()
         if not probe.original_no or probe.original_date is None:
             link(ret, probe)
         original, _ = _find_document(ret, probe)
         found = [original] if original else []
-        head = {name: getattr(original, name) for name in (*model.KEY, *model.VALUES)} if original else {}
+        head = {name: getattr(original, name) for name in (*model.KEY, *model.VALUES, *model.LINKS)} if original else {}
     given = {k: v for k, v in typed.items() if v not in (None, "")}
     return {**head, **given}, _lines(found)
 
@@ -244,10 +278,12 @@ def begin(ret: GstReturn, code: str, original: dict) -> tuple[PortalRow, list[st
     model = models().get(code)
     if model is None:
         raise BusinessRuleError(f"'{code}' has no amendment table.")
-    head, lines = restated(ret, model, {k: v for k, v in original.items() if k in (*model.AMENDS_BY, "ecom_gstin")})
-    if not lines:
+    if not isinstance(original, dict) or any(original.get(n) in (None, "") for n in model.AMENDS_BY):
+        raise BusinessRuleError("What is amended is not said. Choose it from the list of what was filed.")
+    head, lines = restated(ret, model, {k: v for k, v in original.items() if k in (*model.AMENDS_BY, *getattr(model, "SAME", ()))})
+    if not lines and (model.HAS_LINES or not any(head.get(n) for n in model.VALUES)):
         raise BusinessRuleError("The return this was filed in is not kept here. Enter the amendment in the table itself: the whole document, every rate, with the original number and date.", code="not_kept")
-    return entries.save_row(ret, code, {**head, "lines": lines})
+    return entries.save_row(ret, code, {**head, **({"lines": lines} if model.HAS_LINES else {})})
 
 
 # ---------------------------------------------------------------- before filing
@@ -273,16 +309,17 @@ def amendments(ret: GstReturn) -> list:
     if ret.pk not in amending(ret.registration_id):
         return out
     for model in models().values():
-        mine = model.objects.filter(ret=ret).prefetch_related("lines").select_related("amends")
+        mine = _lined(model.objects.filter(ret=ret), model).select_related("amends")
         out += [r for r in (mine.exclude(original_no="") if "original_no" in model.AMENDS_BY else mine.exclude(original_from=None))]
     return out
 
 
 def count(ret: GstReturn) -> dict[str, int]:
     """Amendments in the return, by the tick that shows their columns."""
-    found = dict.fromkeys(TICKS, 0)
+    from . import forms
+    found = dict.fromkeys(forms.AMEND_TICKS, 0)
     for row in amendments(ret):
-        found[row.AMEND_KEY] += 1
+        found[tick_of(row)] += 1
     return found
 
 
@@ -296,9 +333,9 @@ def check(ret: GstReturn) -> list[dict]:
         originals = originals_of(row)
         before = {}
         for o in originals:
-            for x in o.lines.all():
+            for x in o.all_lines():
                 before[x.gst_rate] = before.get(x.gst_rate, ZERO) + x.taxable_value
-        now = {x.gst_rate for x in row.lines.all()}
+        now = {x.gst_rate for x in row.all_lines()}
         for rate in sorted(set(before) - now):
             out.append({"table": row.TABLE, "row": entries.said_key(row), "code": "amendment_incomplete",
                         "text": f"Amendment of {said(row)}: the line at {_rate(rate)}, taxable value Rs {rules.rupees(before[rate])}, is not restated.",
@@ -363,8 +400,9 @@ def has_amendments_of(ret: GstReturn) -> str:
 
 # ---------------------------------------------------------------- what can be amended, for the screen
 
-def candidates(ret: GstReturn, code: str, q: str = "") -> dict:
-    """Filed rows of a table, newest first, each with whether it can still be amended and why not."""
+def candidates(ret: GstReturn, code: str, q: str = "", schedule: str = "") -> dict:
+    """Filed rows of a table, newest first, each with whether it can still be amended and why not. Invoices to registered
+    customers are in two schedules, B2B and SEZ, each with its own tick."""
     from . import entries
     model = models().get(code)
     if model is None:
@@ -372,20 +410,23 @@ def candidates(ret: GstReturn, code: str, q: str = "") -> dict:
     filed = _others(ret, model).filter(ret__filed_on__isnull=False)
     q = q.strip()
     out = []
-    if issubclass(model, GstConsumerSale):
+    if issubclass(model, PeriodAmendment):
         groups: dict[tuple, dict] = {}
+        named, held = model.ORIGINAL
         within = {"ret__period_start": ret.period_start, "ret__period_end": ret.period_end} if ret.form == OWN else {"ret__period_end__lt": ret.period_start}
         by_period: dict[tuple, list] = {}
-        for r in _filed_consumers(ret).filter(**within).prefetch_related("lines").order_by("-ret__period_end", "place_of_supply", "id"):
+        for r in _lined(_filed_totals(ret, model).filter(**within), model).order_by("-ret__period_end", held, "id"):
             by_period.setdefault((r.ret.period_start, r.ret.period_end), []).append(r)
         for r in (x for of in by_period.values() for x in _standing(of)):
-            key = (r.ret.period_start, r.ret.period_end, r.place_of_supply, r.ecom_gstin)
-            g = groups.setdefault(key, {"original": {"original_from": r.ret.period_start, "original_to": r.ret.period_end, "original_state": r.place_of_supply, "ecom_gstin": r.ecom_gstin}, "name": f"{_state(r.place_of_supply)}" + (f", through {r.ecom_gstin}" if r.ecom_gstin else ""),
+            key = (r.ret.period_start, r.ret.period_end, *_of(r, (held, *model.SAME)))
+            g = groups.setdefault(key, {"original": {"original_from": r.ret.period_start, "original_to": r.ret.period_end, named: getattr(r, held), **{n: getattr(r, n) for n in model.SAME}}, "name": _whose(model, getattr(r, held)) + _beside(r),
                                          "in": str(r.ret), "date": r.ret.period_end, "value": ZERO, "rates": set(), "can": True, "why": ""})
-            for x in r.lines.all():
+            for x in r.all_lines():
                 g["value"] += x.taxable_value
                 g["rates"].add(x.gst_rate)
-        done = {(a.original_from, a.original_to, a.original_state, a.ecom_gstin): a for a in GstConsumerSale.objects.filter(ret__registration=ret.registration_id).exclude(original_from=None).select_related("ret")}
+            if not model.HAS_LINES:
+                g["value"] += r.taxable_value
+        done = {_of(a, (*model.AMENDS_BY, *model.SAME)): a for a in model.objects.filter(ret__registration=ret.registration_id).exclude(original_from=None).select_related("ret")}
         for key, g in groups.items():
             a = done.get(key)
             if a:
@@ -396,6 +437,8 @@ def candidates(ret: GstReturn, code: str, q: str = "") -> dict:
     else:
         if ret.form == OWN:
             filed = filed.filter(ret__period_start__gte=ret.period_start, ret__period_end__lte=ret.period_end)
+        if model is GstInvoice and schedule:
+            filed = filed.filter(supply_type="R") if schedule == GstInvoice.TABLE else filed.exclude(supply_type="R")
         if q:
             filed = filed.filter(Q(doc_no__icontains=q) | Q(counterparty_name__icontains=q) | (Q(counterparty_gstin__icontains=q) if "counterparty_gstin" in model.KEY else Q(pk=None)))
         rows = list(filed.prefetch_related("lines").order_by("-doc_date", "-id")[:SHOWN + 1])
@@ -464,7 +507,7 @@ def correct(ret: GstReturn, data: dict) -> dict:
     (others), an amendment of that state and period if one was filed). Both carry the same code, and check() misses a half."""
     from . import entries
     from_, to = str(data.get("from_table") or ""), str(data.get("to_table") or "")
-    known = models()
+    known = {code: m for code, m in models().items() if any(code in f for f in FAMILIES)}
     if from_ not in known or to not in known or from_ == to:
         raise BusinessRuleError("Say in which table it was filed and in which it belongs: two different tables of sales or notes.")
     ret.hold_open()

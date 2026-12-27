@@ -8,28 +8,29 @@ import { dmy, errorText, inr } from "../format";
 import { gst } from "../gstApi";
 import type { Original, Originals } from "../gstApi";
 
-export default function GstAmend({ ret, table, title, onDone, onClose }: { ret: number; table: string; title: string; onDone: (said: string[]) => void; onClose: () => void }) {
+export default function GstAmend({ ret, table, schedule, title, onDone, onClose }: { ret: number; table: string; schedule: string; title: string; onDone: (said: string[]) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const [asked, setAsked] = useState("");
-  const found = useQuery({ queryKey: ["gst-originals", ret, table, asked], queryFn: () => gst.originals(ret, table, asked), gcTime: 0, staleTime: 0 });
+  const found = useQuery({ queryKey: ["gst-originals", ret, table, schedule, asked], queryFn: () => gst.originals(ret, table, asked, schedule), gcTime: 0, staleTime: 0 });
   const d = found.data;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [moving, setMoving] = useState<Original | null>(null);
   const run = async (call: () => Promise<string[]>) => { setBusy(true); setError(""); try { onDone(await call()); } catch (e) { setError(errorText(e)); setBusy(false); } };
-  const amend = (o: Original) => run(async () => { const r = await gst.amend(ret, table, o.original); return [`Amendment of ${o.name.split(" / ")[0]} made, with ${r.rates} rate${r.rates === 1 ? "" : "s"}: change what was wrong. Every rate is filed again.`, ...r.warnings]; });
-  const b2c = table === "B2C";
+  const amend = (o: Original) => run(async () => { const r = await gst.amend(ret, table, o.original); return [`Amendment of ${o.name.split(" / ")[0]} made${rated ? `, with ${r.rates} rate${r.rates === 1 ? "" : "s"}` : ""}: change what was wrong. ${rated ? "Every rate" : "The whole amount"} is filed again.`, ...r.warnings]; });
+  const b2c = ["B2C", "ADV", "ECO"].includes(table); // a total, found by its period and a state or an operator
+  const whose = table === "ECO" ? "operator" : "state", rated = table !== "ECO";
   return (
     <div className="overlay" onMouseDown={onClose}>
       <div className="modal stack amend" style={{ gap: 12, width: "min(900px, 96vw)" }} role="dialog" aria-label={`Amend: ${title}`} onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape" || e.key === "F12") { e.preventDefault(); onClose(); } }}>
         <h2>Amend what was filed <span className="muted small">{title}</span></h2>
-        <div className="alert info">An amendment restates the whole {b2c ? "state and period" : "document"}: every rate comes in and all of it is filed again. What is left out is treated as withdrawn, and it can be amended only once.</div>
-        <form className="row" onSubmit={(e) => { e.preventDefault(); setAsked(q.trim()); }}><input className="input grow" autoFocus name="q" placeholder={b2c ? "State or period" : "Number, customer or GSTIN"} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn sm">Search</button></form>
+        <div className="alert info">An amendment restates the whole {b2c ? `${whose} and period` : "document"}: {rated ? "every rate" : "the whole amount"} comes in and all of it is filed again. What is left out is treated as withdrawn, and it can be amended only once.</div>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); setAsked(q.trim()); }}><input className="input grow" autoFocus name="q" placeholder={b2c ? (rated ? "State or period" : "Operator or period") : "Number, customer or GSTIN"} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn sm">Search</button></form>
         {found.error && <div className="alert err">{errorText(found.error)}</div>}
         {d && (d.rows.length ? (
           <div className="kept-scroll">
             <table className="list originals">
-              <thead><tr><th>{b2c ? "State of supply" : "Document"}</th><th>Filed in</th><th>{b2c ? "" : "Date"}</th><th className="num">Taxable value</th><th>Rates</th><th /></tr></thead>
+              <thead><tr><th>{!b2c ? "Document" : rated ? "State of supply" : "Operator"}</th><th>Filed in</th><th>{b2c ? "" : "Date"}</th><th className="num">Taxable value</th><th>Rates</th><th /></tr></thead>
               <tbody>{d.rows.map((o, i) => <Line key={o.id ?? i} o={o} d={d} b2c={b2c} busy={busy} open={moving === o} onAmend={() => amend(o)} onMove={() => setMoving(moving === o ? null : o)}
                                                 onMoved={(data) => run(async () => { const r = await gst.correct(ret, data); return [`${r.out.name.split(" / ")[0]} is taken out of this table and entered in the other: two rows, to be filed together.`, ...r.warnings]; })} />)}</tbody>
             </table>

@@ -13,6 +13,8 @@ type Move = "down" | "up" | "right" | "left" | "stay" | "fill";
 const WHY = "_why";
 const NUMBERS = new Set(["amount", "quantity", "number", "rate"]);
 const WIDTH: Record<string, number> = { text: 124, gstin: 158, date: 96, amount: 112, quantity: 84, number: 84, rate: 78, state: 150, yesno: 88, choice: 168, customer: 190, supplier: 190, item: 180, span: 110, unit: 120, why: 300 };
+/** Two lists side by side have many columns, and the first ones stay in sight: those are no wider than they have to be. */
+const NARROW: Record<string, number> = { supplier_name: 150, supplier_gstin: 142, doc_no: 116, remarks: 220, mismatch: 126, origin: 72, doc_kind: 118, source_form: 122, filed: 84, suggested: 92, total_tax: 100 };
 const widthOf = (c: GridColumn) => (c.kind === "rate" && c.hint ? 104 : c.name.endsWith("_name") || c.name === "description" ? 190 : Math.max(WIDTH[c.kind] ?? 112, c.label.length > 30 ? 190 : 0)); // a long heading would make the row of headings high
 const plain = (v: string) => (/^-?\d+\.\d*$/.test(v) ? v.replace(/\.?0+$/, "") : v);
 const isFormula = (v: string) => v.startsWith("=");
@@ -48,13 +50,17 @@ function chosen(c: GridColumn, text: string): string {
   return same?.value ?? (inside.length === 1 ? inside[0].value : text.trim());
 }
 
-export default function StagingGrid({ block, tab, onChange, onActive, onInsert, onDone }: {
+/** What can be taken back in this grid, for buttons outside it. */
+export interface Stack { undo: boolean; redo: boolean; back: (redo: boolean) => void }
+
+export default function StagingGrid({ block, tab, onChange, onActive, onInsert, onDone, onStack }: {
   block: StagedBlock; tab: string; onChange: (changes: CellChange[]) => Promise<boolean>;
   onActive: (row: StagedLine | null, text: string) => void;
   /** While a formula is written: how a record of the document gets into it. */
   onInsert: (put: ((text: string) => void) | null) => void;
   /** Esc: on to what comes after the table. */
   onDone: () => void;
+  onStack?: (s: Stack) => void;
 }) {
   const box = useRef<HTMLDivElement>(null), table = useRef<HTMLTableElement>(null);
   const columns = useMemo(() => {
@@ -70,7 +76,7 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
   const [edit, setEdit] = useState<Editing | null>(null);
   const [pending, setPending] = useState<Record<string, Record<string, string>>>({});
   const [focused, setFocused] = useState(false);
-  const undo = useRef<CellChange[][]>([]);
+  const undo = useRef<{ back: CellChange[]; again: CellChange[] }[]>([]), redo = useRef<{ back: CellChange[]; again: CellChange[] }[]>([]);
   const dragging = useRef(false);
   const area = { top: Math.min(at.r, to.r), bottom: Math.min(last, Math.max(at.r, to.r)), left: Math.min(at.c, to.c), right: Math.max(at.c, to.c) };
   const many = area.top !== area.bottom || area.left !== area.right;
@@ -87,7 +93,8 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
     if (cells.length) setPending((p) => { const n = { ...p }; cells.forEach((x) => { n[x.key] = { ...n[x.key], [x.column]: x.value }; }); return n; });
     if (record) {
       const by = new Map(rows.map((r) => [r.key, r]));
-      undo.current.push(changes.map((x) => { const r = by.get(x.key) ?? blank(x.key); return "column" in x ? { key: x.key, column: x.column, value: r.formulas?.[x.column] ?? r.cells[x.column] ?? "" } : "dropped" in x ? { key: x.key, dropped: r.dropped } : { key: x.key, late: r.late }; }));
+      redo.current = [];
+      undo.current.push({ again: changes, back: changes.map((x) => { const r = by.get(x.key) ?? blank(x.key); return "column" in x ? { key: x.key, column: x.column, value: r.formulas?.[x.column] ?? r.cells[x.column] ?? "" } : "dropped" in x ? { key: x.key, dropped: r.dropped } : { key: x.key, late: r.late }; }) });
     }
     const ok = await onChange(changes);
     if (cells.length) setPending((p) => {
@@ -96,8 +103,18 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
       return n;
     });
     if (!ok && record) undo.current.pop();
+    if (record) tell();
     return ok;
   };
+  const back = async (again: boolean) => {
+    const from = again ? redo : undo, to = again ? undo : redo, x = from.current.pop();
+    if (x) (await send(again ? x.again : x.back, false) ? to : from).current.push(x);
+    tell();
+  };
+  const held = useRef(back);
+  held.current = back;
+  const tell = () => onStack?.({ undo: undo.current.length > 0, redo: redo.current.length > 0, back: (again) => { held.current(again); } });
+  useEffect(tell, []); // eslint-disable-line react-hooks/exhaustive-deps
   /** One value for every cell of the marked block that can be typed in. */
   const fill = (value: string) => {
     const out: CellChange[] = [];
@@ -163,7 +180,7 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
     if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); if (!e.repeat) begin(at); return; }
     if (e.key === "Delete" && ctrl) { e.preventDefault(); if (!block.sides) without(marked()); return; }
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); return fill(""); }
-    if (ctrl && e.key.toLowerCase() === "z") { e.preventDefault(); const back = undo.current.pop(); if (back) send(back, false); return; }
+    if (ctrl && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) { e.preventDefault(); back(e.key.toLowerCase() === "y" || e.shiftKey); return; }
     if (ctrl && e.key.toLowerCase() === "a") { e.preventDefault(); setAt({ r: 0, c: 0 }); return setTo({ r: last, c: columns.length - 1 }); }
     if (ctrl && e.key.toLowerCase() === "d") {
       e.preventDefault();
@@ -214,26 +231,30 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
   const near = useNear(table, rows.length), long = rows.length > LONG;
   const drawn = (i: number) => !long || (i >= near.from && i < near.to) || i === edit?.r;
   const drop = useCallback((key: string, dropped: boolean) => { if (sheet) without(rows.filter((r) => r.key === key)); else send([{ key, dropped }]); }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
-  const end = block.sides ? 12 : 38, width = columns.reduce((n, c) => n + widthOf(c), 74 + end); // two lists side by side have nothing to take out
+  const end = block.sides ? 12 : 38, begin_ = block.sides ? 62 : 74, wide = (c: GridColumn) => (block.sides && NARROW[c.name]) || widthOf(c); // two lists side by side have nothing to take out
+  const width = columns.reduce((n, c) => n + wide(c), begin_ + end);
+  /** How far from the left the columns stand that do not scroll away. */
+  const stuck = useMemo(() => { let x = begin_; return columns.slice(0, block.fixed ?? 0).map((c) => { const at = x; x += wide(c); return at; }); }, [columns, block.fixed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const free = stuck.length ? stuck[stuck.length - 1] + wide(columns[stuck.length - 1]) : begin_;
   return (
     <div className={`staging${focused ? " focused" : ""}`} ref={box} tabIndex={0} role="grid" aria-label={block.title || "Lines of the import"} aria-rowcount={rows.length} aria-multiselectable aria-activedescendant={row ? `${block.key}-${at.r}-${at.c}` : undefined}
          onKeyDown={onKey} onCopy={onCopy} onPaste={onPaste} onFocus={() => setFocused(true)} onBlur={(e) => { if (!box.current?.contains(e.relatedTarget as Node)) setFocused(false); }}>
-      <div className={`grid-scroll${long ? " long" : ""}`}>
+      <div className={`grid-scroll${long ? " long" : ""}`} style={{ "--stuck": `${free}px` } as React.CSSProperties}>
         <table className={`grid-table staging-table${block.sides ? " sides" : ""}`} ref={table} style={{ minWidth: width }} role="presentation">
-          <colgroup><col style={{ width: 74 }} />{columns.map((c) => <col key={c.name} style={{ width: widthOf(c) }} />)}<col style={{ width: end }} /></colgroup>
-          <thead><tr role="row"><th role="columnheader">{block.sides ? "From" : "State"}</th>{columns.map((c, i) => (
-            <th key={c.name} role="columnheader" className={`${NUMBERS.has(c.kind) ? "num" : ""}${c.asked ? " asked" : ""}`} title={c.hint || (c.asked ? "The document does not say this. You fill it in." : undefined)}
+          <colgroup><col style={{ width: begin_ }} />{columns.map((c) => <col key={c.name} style={{ width: wide(c) }} />)}<col style={{ width: end }} /></colgroup>
+          <thead><tr role="row"><th role="columnheader">{block.sides ? block.side_label ?? "From" : "State"}</th>{columns.map((c, i) => (
+            <th key={c.name} role="columnheader" style={{ left: stuck[i] }} className={`${NUMBERS.has(c.kind) ? "num" : ""}${c.asked ? " asked" : ""}${stays(i, stuck)}`} title={c.hint || (c.asked ? "The document does not say this. You fill it in." : undefined)}
                 onMouseDown={(e) => { e.preventDefault(); box.current?.focus({ preventScroll: true }); setAt({ r: 0, c: i }); setTo({ r: last, c: i }); }}>{c.label}{(c.hint || c.asked) && <span className="hint-mark" aria-hidden>?</span>}</th>))}<th aria-label={block.sides ? undefined : sheet ? "Clear" : "Leave out"} /></tr></thead>
           <tbody onMouseDown={onDown} onMouseOver={(e) => { if (dragging.current) { const c = cellAt(e); if (c) setTo(c); } }}>
             {nearRows(rows.length, drawn).map((n) => {
               if ("skip" in n) return <tr key={`skipped${n.at}`} className="skipped" aria-hidden style={{ height: n.skip * near.height }}><td colSpan={columns.length + 2} /></tr>;
               const r = rows[n.row], inside = n.row >= area.top && n.row <= area.bottom;
-              return <Line key={r.key} id={block.key} row={r} r={n.row} tab={tab} kind={block.sides ? "sides" : sheet ? "sheet" : "import"} columns={columns} open={block.editable && r.open !== false} pend={pending[r.key]} from={inside ? area.left : -1} to={inside ? area.right : -1} active={n.row === at.r ? at.c : -1} onDrop={drop}
+              return <Line key={r.key} id={block.key} row={r} r={n.row} tab={tab} kind={block.sides ? "sides" : sheet ? "sheet" : "import"} columns={columns} stuck={stuck} open={block.editable && r.open !== false} pend={pending[r.key]} from={inside ? area.left : -1} to={inside ? area.right : -1} active={n.row === at.r ? at.c : -1} onDrop={drop}
                            edit={edit?.r === n.row ? edit : null} onFinish={onFinish} onCancel={cancel} onInsert={onInsert} />;
             })}
             {!rows.length && <tr><td colSpan={columns.length + 2} className="muted">Nothing here.</td></tr>}
           </tbody>
-          {rows.length > 1 && Object.keys(block.total).length > 0 && <tfoot><tr><td><span className="txt-left">Total</span></td>{columns.map((c) => <td key={c.name} className="num">{c.name in block.total ? format(c, block.total[c.name]) || "0" : ""}</td>)}<td /></tr></tfoot>}
+          {rows.length > 1 && Object.keys(block.total).length > 0 && <tfoot><tr><td><span className="txt-left">Total</span></td>{columns.map((c, i) => <td key={c.name} style={{ left: stuck[i] }} className={`num${stays(i, stuck)}`}>{c.name in block.total ? format(c, block.total[c.name]) || "0" : ""}</td>)}<td /></tr></tfoot>}
         </table>
       </div>
     </div>
@@ -248,12 +269,15 @@ function stateOf(r: StagedLine, tab: string): [string, string] {
   return ({ NEW: ["new", "New"], SAME: ["same", "Same"], DIFFERS: ["differs", "Differs"], "": ["", ""] } as Record<string, [string, string]>)[r.state];
 }
 
+/** The class of a column that stays where it is when the others scroll. */
+const stays = (i: number, stuck: number[]) => (i < stuck.length ? ` stuck${i ? " more" : ""}${i === stuck.length - 1 ? " last" : ""}` : "");
+
 interface LineProps {
-  id: string; row: StagedLine; r: number; tab: string; /** an import, a sheet to type in, or two lists side by side */ kind: "import" | "sheet" | "sides"; columns: GridColumn[]; open: boolean; pend?: Record<string, string>; from: number; to: number; active: number; edit: Editing | null;
+  id: string; row: StagedLine; r: number; tab: string; /** an import, a sheet to type in, or two lists side by side */ kind: "import" | "sheet" | "sides"; columns: GridColumn[]; stuck: number[]; open: boolean; pend?: Record<string, string>; from: number; to: number; active: number; edit: Editing | null;
   onDrop: (key: string, dropped: boolean) => void; onFinish: (text: string, move: Move) => void; onCancel: () => void; onInsert: (put: ((text: string) => void) | null) => void;
 }
 
-const Line = memo(function Line({ id, row, r, tab, kind, columns, open, pend, from, to, active, edit, onDrop, onFinish, onCancel, onInsert }: LineProps) {
+const Line = memo(function Line({ id, row, r, tab, kind, columns, stuck, open, pend, from, to, active, edit, onDrop, onFinish, onCancel, onInsert }: LineProps) {
   const [state, said] = stateOf(row, tab);
   return (
     <tr role="row" aria-rowindex={r + 1} className={`text-row${row.dropped ? " dropped" : ""}${row.tone ? ` tone-${row.tone}` : ""}${row.pair_end ? " pair-end" : ""}`} data-row={row.key}>
@@ -261,9 +285,9 @@ const Line = memo(function Line({ id, row, r, tab, kind, columns, open, pend, fr
       {columns.map((c, i) => {
         const formula = !!row.formulas && c.name in row.formulas, missing = row.asked.includes(c.name) && pend?.[c.name] === undefined;
         return (
-          <td key={c.name} id={`${id}-${r}-${i}`} role="gridcell" data-r={r} data-c={i} data-col={c.name} aria-selected={i >= from && i <= to} aria-readonly={!open || c.read_only}
-              className={`${NUMBERS.has(c.kind) ? "num" : ""}${i >= from && i <= to ? " marked" : ""}${i === active ? " active" : ""}${missing ? " missing" : ""}${row.broke?.includes(c.name) ? " broke" : ""}${row.typed.includes(c.name) ? " typed" : ""}${formula ? " formula" : ""}${!open || c.read_only ? " fixed" : ""}${pend?.[c.name] !== undefined ? " sending" : ""}${c.kind === "why" ? " why" : ""}`}>
-            {edit?.c === i ? <Editor column={c} start={edit.text} typed={edit.typed} formula={formula} onFinish={onFinish} onCancel={onCancel} onInsert={onInsert} /> : <span className="cell-text" title={c.kind === "why" ? row.problem : undefined}>{shown(row, c, pend)}</span>}
+          <td key={c.name} id={`${id}-${r}-${i}`} role="gridcell" data-r={r} data-c={i} data-col={c.name} aria-selected={i >= from && i <= to} aria-readonly={!open || c.read_only} style={i < stuck.length ? { left: stuck[i] } : undefined}
+              className={`${NUMBERS.has(c.kind) ? "num" : ""}${stays(i, stuck)}${i >= from && i <= to ? " marked" : ""}${i === active ? " active" : ""}${missing ? " missing" : ""}${row.broke?.includes(c.name) ? " broke" : ""}${row.typed.includes(c.name) ? " typed" : ""}${formula ? " formula" : ""}${!open || c.read_only ? " fixed" : ""}${pend?.[c.name] !== undefined ? " sending" : ""}${c.kind === "why" ? " why" : ""}`}>
+            {edit?.c === i ? <Editor column={c} start={edit.text} typed={edit.typed} formula={formula} onFinish={onFinish} onCancel={onCancel} onInsert={onInsert} /> : <span className="cell-text" title={c.kind === "why" ? row.problem : c.name === "remarks" || i < stuck.length ? row.cells[c.name] || undefined : undefined}>{shown(row, c, pend)}</span>}
           </td>
         );
       })}

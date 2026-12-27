@@ -20,6 +20,7 @@ export default function Gst() {
       <PageHead title="GST" said="Every GSTIN of the firm. Click one to open its returns.">
         <input className="input search" aria-label="Search" placeholder="Search client, GSTIN or state" value={text} onChange={(e) => setText(e.target.value)} />
         <Link className="btn" to="/gst/annual">Annual returns</Link>
+        <Link className="btn" to="/gst/tasks">Forms on the portal</Link>
         <button className="btn primary" onClick={() => setAdding(true)}>Add GSTIN</button>
       </PageHead>
       {q.error && <div className="alert err">{errorText(q.error)}</div>}

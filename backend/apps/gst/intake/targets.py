@@ -8,6 +8,7 @@ The three kinds of place an import writes to, behind one set of steps:
 
   ReturnRows   the tables of a return. Every change goes through entries.py and the rules of PortalRow, as if it were typed
   Documents    invoices of suppliers: purchases in the books, GSTR-2A, GSTR-2B
+  ImsDocuments the same as the Invoice Management System has them, with what was answered about each
   Cells        figures the portal worked out (GSTR-9)
 """
 from __future__ import annotations
@@ -21,9 +22,9 @@ from django.utils import timezone
 from apps.core.exceptions import BusinessRuleError
 from apps.imports.models import StagedItem
 
-from .. import entries, forms, rules
+from .. import entries, forms, ims, rules
 from .. import gstin as gst_number
-from ..models import EDITED, NOT_SENT, SENT, GstCell, GstInwardDocument, GstInwardDocumentLine, GstItem, GstReturn, PortalRow, _plain
+from ..models import EDITED, NOT_SENT, SENT, GstCell, GstImsDocument, GstInwardDocument, GstInwardDocumentLine, GstItem, GstReturn, PeriodAmendment, PortalRow, _plain
 from ..reading import once
 from .routing import AMOUNTS, BOOKS
 
@@ -118,7 +119,7 @@ class ReturnRows:
     def _fields(self, dest: str, cells: dict) -> tuple[dict, dict]:
         grid = GRIDS[dest]
         model = PortalRow.tables()[grid.table]
-        names = {*model.KEY, *model.VALUES}
+        names = {*model.KEY, *model.VALUES, *model.LINKS}
         head = {k: v for k, v in cells.items() if k in names and k not in LINE_NAMES or k in names and not model.HAS_LINES}
         if cells.get("span"):
             head["supply_from"], _, head["supply_to"] = str(cells["span"]).partition("|")
@@ -180,7 +181,8 @@ class ReturnRows:
         if model not in self._held:
             rows = model.objects.filter(ret=self.ret) if self.ret.pk else model.objects.none()
             rows = rows.prefetch_related("lines") if model.HAS_LINES else rows
-            self._held[model] = {tuple(getattr(r, n) for n in model.KEY): r for r in rows}
+            # the amendment of a total can have the key of a total of this period: what comes in is never the amendment
+            self._held[model] = {tuple(getattr(r, n) for n in model.KEY): r for r in rows if not (isinstance(r, PeriodAmendment) and r.is_amendment)}
         return self._held[model]
 
     def compare(self, unit: Unit):
@@ -193,6 +195,8 @@ class ReturnRows:
         heads = [n for n in model.VALUES if n in unit.head or n == "invoice_value"]
         unit.changes = [{"column": n, "label": entries.label(model, n), "old": _said(old["head"][n]), "new": _said(_plain(getattr(unit.row, n)))} for n in heads
                         if old["head"][n] != _plain(getattr(unit.row, n)) and not (n in ("counterparty_name", "description") and not getattr(unit.row, n))]
+        links = [(n, _plain(getattr(unit.there, n)), _plain(getattr(unit.row, n))) for n in model.LINKS if n in unit.head]
+        unit.changes += [{"column": n, "label": entries.label(model, n), "old": _said(old_), "new": _said(new)} for n, old_, new in links if old_ != new]
         news = []
         if model.HAS_LINES:
             merged = self.merges(unit)
@@ -214,7 +218,7 @@ class ReturnRows:
             else:
                 held = {_plain(Decimal(str(x["gst_rate"]))) for x in unit.lines}
                 lines = [*(x for x in kept if _plain(x["gst_rate"]) not in held), *unit.lines]
-        head = {n: getattr(unit.row, n) for n in unit.row.VALUES if n in unit.head or n == "invoice_value"}
+        head = {n: getattr(unit.row, n) for n in (*unit.row.VALUES, *unit.row.LINKS) if n in unit.head or n == "invoice_value"}
         head = {k: v for k, v in head.items() if not (k in ("counterparty_name", "description") and not v)}
         row, _ = entries.save_row(self.ret, unit.row.TABLE, {**head, **({"lines": lines} if unit.row.HAS_LINES else {})}, there)
         return row
@@ -315,6 +319,8 @@ class Documents:
                     unit.warnings.append("IGST on a supply within the state: look at the invoice.")
                 if (x["cgst"] or x["sgst"]) and x["cgst"] != x["sgst"]:
                     unit.warnings.append("Central Tax and State Tax are not equal halves.")
+            if str(c.get("reverse_charge", "")).lower() not in YES and any(x["gst_rate"] for x in unit.lines) and not any(x[h] for x in unit.lines for h in ("igst", "cgst", "sgst")):
+                unit.warnings.append("No tax on it. If the client pays the tax by reverse charge, set Reverse Charge to Yes: it belongs in B2B RC, not in B2B.")
         value = entries._number(c.get("invoice_value"), "Invoice value").quantize(Decimal("0.01"))
         unit.head = {"supplier_name": c.get("counterparty_name", "")[:200], "place_of_supply": state, "reverse_charge": str(c.get("reverse_charge", "")).lower() in YES, "invoice_value": value or sum((sum(v for k, v in x.items() if k != "gst_rate") for x in unit.lines), Decimal(0)),
                      "itc_available": c.get("itc_available", ""), "itc_reason": c.get("itc_reason", "")[:200], "supplier_filed_on": filed, "irn": c.get("irn", ""), "original_no": c.get("original_no", ""), "original_date": original}
@@ -350,6 +356,80 @@ class Documents:
 
     def of_grid(self, dest):
         return list(GstInwardDocument.objects.filter(registration=self.reg, source=self.source, period_start=self.period.start, period_end=self.period.end))
+
+
+class ImsDocuments(Documents):
+    """Each unit is one document of the file. Its figures are compared like those of a statement; what the portal says about the
+    answer is taken in for every one of them, also where the figures are the same (answers)."""
+    NAMES = {"original_no": "Original No.", "original_date": "Original date", "place_of_supply": "State of supply", "invoice_value": "Value", **LABELS}
+
+    def label(self, dest: str) -> str:
+        return f"Documents in the Invoice Management System, {self.period.label}"
+
+    def key(self, dest: str, cells: dict) -> tuple:
+        return (*super().key(dest, cells), cells.get("source_form", ""), cells.get("declared_in", ""))
+
+    def examine(self, unit: Unit):
+        c = unit_cells(unit, unit.items[0])
+        kind, number, no = c.get("doc_kind") or GstImsDocument.INV, c.get("counterparty_gstin", ""), str(c.get("doc_no", "")).strip().upper()
+        if number and (wrong := gst_number.problem(number)):
+            raise BusinessRuleError(wrong)
+        if number == self.reg.gstin:
+            raise BusinessRuleError("Supplier GSTIN: this is the client's own.")
+        if not number and kind != GstImsDocument.BOE:
+            raise BusinessRuleError("The GSTIN of the supplier is missing.")
+        if not no or len(no) > GstImsDocument._meta.get_field("doc_no").max_length:
+            raise BusinessRuleError("No.: missing or too long.")
+        if len(unit.items) > 1:
+            raise BusinessRuleError(f"{no} is there twice.")
+        try:
+            day, original = dt.date.fromisoformat(str(c.get("doc_date") or "")), dt.date.fromisoformat(c["original_date"]) if c.get("original_date") else None
+        except ValueError:
+            raise BusinessRuleError("Date: this is not a date.") from None
+        if c.get("place_of_supply"):
+            rules.state(c["place_of_supply"], max(day, self.period.start))
+        money = lambda n, said: entries._number(c.get(n), said).quantize(Decimal("0.01"))  # noqa: E731
+        amounts = {n: money(n, LABELS[n]) for n in AMOUNTS}
+        unit.head = {"original_no": c.get("original_no", "")[:30], "original_date": original, "place_of_supply": c.get("place_of_supply", ""), "invoice_value": money("invoice_value", "Value") or sum(amounts.values(), Decimal(0)), **amounts}
+        unit.row = GstImsDocument(registration=self.reg, side=GstImsDocument.IN, period_type=self.period.type, period_start=self.period.start, period_end=self.period.end, doc_kind=kind, party_gstin=number, doc_no=no, doc_date=day,
+                                  amended=c.get("amended") == "yes", source_form=c.get("source_form", "")[:10], declared_in=c.get("declared_in", "")[:6], **unit.head)
+        unit.name = no
+
+    def compare(self, unit: Unit):
+        if self._held is None:
+            self._held = {ims._key(r): r for r in self.of_grid("")}
+        unit.there = self._held.get(ims._key(unit.row))
+        unit.changes = [] if unit.there is None else [{"column": n, "label": said, "old": _said(_plain(getattr(unit.there, n))), "new": _said(_plain(unit.head[n]))} for n, said in self.NAMES.items() if _plain(getattr(unit.there, n)) != _plain(unit.head[n])]
+        unit.state = NEW if unit.there is None else DIFFERS if unit.changes else SAME
+
+    def of_grid(self, dest):
+        return list(ims.rows_of(self.reg, self.period))
+
+    def write_all(self, units: list[Unit]):
+        """The figures only. The answers, and the log of both, are in answers()."""
+
+    def answers(self, units: list[Unit], replace: bool) -> list[tuple[str, str]]:
+        """Writes the documents with what the portal says about the answer to each. [(document, what the preparer should know)]"""
+        known, told = ims.names_known(self.reg, {u.row.party_gstin for u in units}), []
+        new, there, was = [], [], {}
+        for u in units:
+            if u.state == DIFFERS and not replace:
+                continue
+            row = u.there or u.row
+            if u.there is not None:
+                was[row.pk] = row._audit_snapshot()
+                there.append(row)
+                for name, value in u.head.items():
+                    setattr(row, name, value)
+            else:
+                new.append(row)
+            row.party_name = known.get(row.party_gstin) or row.party_name
+            said = ims.take_state(row, u.items[0].data["came"], u.state == DIFFERS, u.there is None)
+            if said:
+                told.append((ims.said(row), said))
+        GstImsDocument.add_together(new)
+        ims.save(there, was, [*ims.SAVED, *GstImsDocument.FACTS, "supplier_filed", "pending_blocked", "reduction_blocked", "portal"], "From the file of the portal")
+        return told
 
 
 # ---------------------------------------------------------------- figures the portal worked out

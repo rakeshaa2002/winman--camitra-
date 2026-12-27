@@ -10,26 +10,31 @@ Looking at a screen changes nothing. A return is made when it is opened to work 
 from __future__ import annotations
 
 import datetime as dt
+import functools
+import operator
 from collections import Counter
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Count, Exists, F, OuterRef, Sum
 from django.utils import timezone
 
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import audit_event
 
-from . import amend, annual, annual_screen, compare, drift, einvoice, entries, figures, forms, grid, history, hsn, lifecycle, recon_screen, reconcile, registrations, rules, settings, sums, validate
+from . import amend, annual, annual_recon, annual_screen, carried, compare, drift, einvoice, entries, figures, forms, grid, history, hsn, ims, ims_issued, lifecycle, links, recon_screen, reconcile, registrations, remarks, rules, series, settings, sums, tasks, validate
 from .adapters import adapter
 from .intake import fetching, service as intake
-from .models import (COMPOSITION, DELETING, EDITED, FORM_NAMES, NOT_SENT, PAYMENT, QRMP, REGULAR, STATEMENT, GstExport, GstFigure, GstInvoice, GstInwardDocument, GstLargeSale, GstNote, GstNoteUnregistered, GstPayment, GstRegistration, GstReturn, GstTypeSpan,
+from .models import (COMPOSITION, DELETING, EDITED, FORM_NAMES, NOT_SENT, PAYMENT, QRMP, REGULAR, STATEMENT, GstExport, GstFigure, GstInvoice, GstInwardDocument, GstInwardDocumentLine, GstLargeSale, GstNote, GstNoteUnregistered, GstPayment, GstRegistration, GstReturn, GstTypeSpan,
                      PortalRow)
 from .periods import MONTH, QUARTER, YEAR, Period
 from .reading import reading
 from .sums import HEADS, VALUES, ZERO
 
 ONE_DAY = dt.timedelta(days=1)
-ORDER = ("IFF", "GSTR1", "GSTR1A", "GSTR2B", "GSTR3B", "CMP08", "GSTR4", "GSTR9", "GSTR9C")
+ORDER = ("GSTR3B", "IFF", "GSTR1", "GSTR1A", "GSTR2B", "CMP08", "GSTR4", "GSTR9", "GSTR9C")
+PURCHASES = [("P_B2B", "B2B - Purchases from registered persons"), ("P_RC", "B2B RC - Reverse Chargeable Purchases from registered persons"), ("P_NOTES", "Credit / Debit notes - Received from Registered Suppliers")]
+QUARTERLY_NOTE = "If opted for QRMP scheme, tick the quarterly option in home page"
+IMS = "Invoices are accepted, rejected or kept pending in the Invoice Management System of the portal, before it makes GSTR-2B. After an action there, let the portal compute GSTR-2B again and download it again here."
 LATER = {"GSTR2B": "Made by the portal once a month out of what the suppliers filed until then. Matched with the purchases in the books, it gives the input credit of GSTR-3B.", "GSTR4A": "Made by the portal."}
 CORRECTION = "Optional. It corrects GSTR-1 of the same period, once, before GSTR-3B is filed: what was left out is entered as new, what was wrong is restated as an amendment. The GSTIN of a customer cannot be changed in it."
 IFF_NOTE = "Optional. It exists so that registered customers can claim their input credit without waiting for the quarter, so it has only sales and notes to them. Sales to consumers go into the return of the quarter."
@@ -94,19 +99,23 @@ def _actions(reg, d, ret, in_quarter_month: bool, at: dict | None = None) -> lis
     return out
 
 
-def _schedules(ret: GstReturn | None, form: str, period: Period, month: Period | None, selection) -> list[dict]:
+def _schedules(reg, ret: GstReturn | None, form: str, period: Period, month: Period | None, selection) -> list[dict]:
     amounts = sums.by_schedule(ret, month) if ret else {}
-    out = []
-    keys = [*(k for k, _, _ in forms.FIXED.get(form, [])), *(s.key for s in forms.OF_FORM.get(form, []))]
+    whole = sums.by_schedule(ret) if ret and month else amounts  # a table with rows of another month of the quarter stays as well
+    stages, out = _stages(ret) if ret else {}, []
+    with_rows = forms.fixed_of(form, period)
+    keys = [*(k for k, _, _ in with_rows), *(s.key for s in forms.of_period(form, period))]
     for key in dict.fromkeys(keys):
         if key in forms.AMEND_TICKS:
             continue
-        fixed = next((x for x in forms.FIXED.get(form, []) if x[0] == key), None)
+        fixed = next((x for x in with_rows if x[0] == key), None)
         held = amounts.get(key)
         line = {"key": key, "label": forms.label(form, key, period), "ref": fixed[2] if fixed else forms.schedule(form, key).ref, "kind": "form" if fixed and key != "IST" else "grid", "count": held["count"] if held else 0,
-                **{v: held[v] if held else None for v in VALUES}, "shown": form not in grid_forms() or key in selection}
+                **{v: held[v] if held else None for v in VALUES}, "shown": form not in grid_forms() or key in selection or key in whole, "has_data": key in whole, "stage": stages.get(key)}
         if ret and line["kind"] == "form":
             line.update(_of_form(ret, key))
+        if ret is None and form == "GSTR3B" and key in ("OUT", "IST"):
+            line.update(_coming(reg, key, period))
         if ret and key == "IST":
             rows = figures.inter_state(ret)
             rows = list(PortalRow.tables()["IST"].objects.filter(ret=ret).values("taxable_value", "igst")) if rows is None else rows
@@ -117,6 +126,68 @@ def _schedules(ret: GstReturn | None, form: str, period: Period, month: Period |
 
 def grid_forms():
     return ("GSTR1", "IFF", "GSTR1A")
+
+
+def _stages(ret: GstReturn) -> dict[str, dict]:
+    """key of a table -> how far its rows are on their way to the portal. Only tables with rows are in it."""
+    there, out = entries.tables_of(ret), {}
+    models = PortalRow.tables()
+    shared = Counter(g.table for s in forms.OF_FORM.get(ret.form, []) for g in s.grids)
+    for s in forms.OF_FORM.get(ret.form, []):
+        states: set[str] = set()
+        for g in s.grids:
+            model = models[g.table]
+            if model not in there:
+                continue
+            states |= there[model] if shared[g.table] == 1 else set(forms.rows_of(g, ret).order_by().values_list("portal_state", flat=True).distinct())
+        if states:
+            out[s.key] = _stage(ret, states)
+    return out
+
+
+def _stage(ret, states: set[str]) -> dict:
+    if ret.filed_on:
+        return {"code": "FILED", "label": "Filed"}
+    if DELETING in states:
+        return {"code": "DELETING", "label": "Row to be deleted"}
+    if EDITED in states:
+        return {"code": "CHANGED", "label": "Changed since"}
+    if states == {NOT_SENT}:
+        return {"code": "NOT_SENT", "label": "Not sent"}
+    return {"code": "PARTLY", "label": "Partly sent"} if NOT_SENT in states else {"code": "SENT", "label": "On the portal"}
+
+
+def _purchases(reg, period: Period) -> list[dict]:
+    """The three lines of GSTR-2B: as the portal has it, or, as long as it is not here, as the books have it."""
+    minus = {"CN"}
+    held = {s: {k: {"count": 0, **dict.fromkeys(VALUES, ZERO)} for k, _ in PURCHASES} for s in (GstInwardDocument.S2B, GstInwardDocument.BOOKS)}
+    of = GstInwardDocumentLine.objects.filter(document__registration=reg, document__source__in=list(held), document__doc_kind__in=("INV", "CN", "DN"), document__period_start__gte=period.start, document__period_end__lte=period.end)
+    for x in of.order_by().values("document__source", "document__doc_kind", "document__reverse_charge").annotate(n=Count("document", distinct=True), value=Sum("taxable_value"), **{f"of_{h}": Sum(h) for h in HEADS}):
+        key = "P_NOTES" if x["document__doc_kind"] != "INV" else "P_RC" if x["document__reverse_charge"] else "P_B2B"
+        line, sign = held[x["document__source"]][key], -1 if x["document__doc_kind"] in minus else 1
+        line["count"] += x["n"]
+        for v in VALUES:
+            line[v] += sign * (x["value"] if v == "value" else x[f"of_{v}"])
+    portal, books = held[GstInwardDocument.S2B], held[GstInwardDocument.BOOKS]
+    fetched = any(x["count"] for x in portal.values()) or bool(reconcile.fetched(reg, period))
+    out = []
+    for key, label in PURCHASES:
+        first, other = (portal if fetched else books)[key], books[key]["count"]
+        note = f"In the books: {other}" if fetched and other != first["count"] else "" if fetched or not first["count"] else "From the books: GSTR-2B is not here yet"
+        out.append({"key": key, "label": label, "ref": "", "kind": "purchases", "count": first["count"], **{v: first[v] if first["count"] else None for v in VALUES}, "shown": True, "note": note,
+                    "stage": {"code": "SENT", "label": "From the portal"} if fetched and first["count"] else {"code": "NOT_SENT", "label": "Books only"} if first["count"] else None})
+    return out
+
+
+def _coming(reg, key: str, period: Period) -> dict:
+    """What GSTR-3B will have from the sales when it is opened, where they come by themselves."""
+    thought = GstReturn(registration=reg, form="GSTR3B", period_type=period.type, period_start=period.start, period_end=period.end, autofill=True)
+    if not figures.by_itself(thought):
+        return {}
+    held = figures._from_sales(thought)
+    rows = [{"value": of["value"], "igst": of["igst"]} for of in held["states"].values()] if key == "IST" else [of for k, of in held.items() if k != "states"]
+    out = {v: sum((of.get(v, ZERO) for of in rows), ZERO) for v in (("value", "igst") if key == "IST" else VALUES)}
+    return {**out, **({"count": len(rows)} if key == "IST" else {})} if any(out.values()) else {}
 
 
 def _of_form(ret: GstReturn, key: str) -> dict:
@@ -145,15 +216,20 @@ def _form(reg, d, month: Period | None, statement=False) -> dict:
     out = {"form": d.form, "name": FORM_NAMES[d.form], "label": forms.label(d.form, "", d.period) if not statement and d.form not in LATER else FORM_NAMES[d.form], "kind": d.kind, "return": ret.id if ret else None, "period": d.period.label, "on": d.period.end,
            "due_date": d.due_date, "optional": d.optional, "needed": d.needed, "note": d.note, "filed_on": ret.filed_on if ret else None, "arn": ret.arn if ret else "", "lock": ret.lock() if ret else None, "schedules": [], "notes": [], "actions": [], "total": None}
     filed_already = ret is not None and ret.filed_on is not None
-    out["imports"] = intake.offers(reg, d.form, d.period) if not filed_already else []
+    # GSTR-1A is started first; GSTR-3B has one table of rows, and its import is in that table
+    out["imports"] = intake.offers(reg, d.form, d.period) if not filed_already and d.form != "GSTR3B" and (ret or d.form != "GSTR1A") else []
     out["not_connected"] = fetching.why_not(reg, d.form) if any(o["origin"] == "PORTAL" for o in out["imports"]) else ""
-    out["excel"] = d.form in ("GSTR1", "IFF", "GSTR4")
+    out["excel"] = d.form in ("GSTR1", "IFF", "GSTR4") or d.form == "GSTR1A" and ret is not None
     if d.form in LATER:
         out["notes"].append(LATER[d.form])
         if d.form in ("GSTR2B", "GSTR2A"):
             out["documents"] = {"source": d.form, "on": d.period.end, "count": GstInwardDocument.objects.filter(registration=reg, source=d.form, period_start=d.period.start, period_end=d.period.end).count()}
         if d.form == "GSTR2B":
             out["reconcile"] = recon_screen.summary(reg, d.period)
+            out["schedules"] = _purchases(reg, d.period)
+            out["ims"] = ims.counts(reg, d.period)
+            if out["ims"]:
+                out["notes"].append(IMS)
         return out
     if d.form in annual.FORMS:
         out["filing"] = lifecycle.brief(ret) if ret else None
@@ -161,15 +237,15 @@ def _form(reg, d, month: Period | None, statement=False) -> dict:
         return annual_screen.form_on_screen(reg, d, ret, out)
     if month:
         out["notes"].append(f"Enter the sales of {month.end:%B} now, or all of them in {d.period.end:%B}: it is one return, {FORM_NAMES[d.form]} for {d.period.label}, entered against {d.period.entered_against}. Nothing is filed for {month.end:%B}.")
-    out["schedules"] = _schedules(ret, d.form, d.period, month, selection)
+    out["schedules"] = _schedules(reg, ret, d.form, d.period, month, selection)
     if d.form in lifecycle.FORMS:
         out["filing"] = lifecycle.brief(ret) if ret else None
     out["actions"] = _actions(reg, d, ret, bool(month), out["filing"]["next"] if out.get("filing") else None)
     if d.form in grid_forms():
         amended = amend.count(ret) if ret else {}
-        ticks = [{"key": s.key, "label": s.label, "ref": s.ref, "count": amended.get(s.key, 0), "group": forms.amending(d.form)} for s in forms.OF_FORM[d.form] if s.key in forms.AMEND_TICKS]
-        out["choice"] = [{**{k: s[k] for k in ("key", "label", "ref")}, "on": s["key"] in selection, "has_data": s["count"] > 0, "group": s.get("group", "")} for s in [*ticks, *out["schedules"]]] if d.form != "GSTR1A" or ret else []
-        sold = [s for s in out["schedules"] if s["key"] not in ("HSN", "DOC") and s["value"] is not None]
+        ticks = [{"key": s.key, "label": s.label, "ref": s.ref, "count": amended.get(s.key, 0), "group": forms.amending(d.form)} for s in forms.of_period(d.form, d.period) if s.key in forms.AMEND_TICKS]
+        out["choice"] = [{**{k: s[k] for k in ("key", "label", "ref")}, "on": s["key"] in selection or s.get("has_data", s["count"] > 0), "has_data": s.get("has_data", s["count"] > 0), "group": s.get("group", "")} for s in [*ticks, *out["schedules"]]] if d.form != "GSTR1A" or ret else []
+        sold = [s for s in out["schedules"] if s["key"] not in sums.NOT_IN_TOTAL and s["value"] is not None]
         out["total"] = {v: sum((s[v] or ZERO for s in sold), ZERO) for v in VALUES} if sold else None
     if d.form == "GSTR1A":
         out["notes"].append(CORRECTION)
@@ -185,8 +261,11 @@ def _form(reg, d, month: Period | None, statement=False) -> dict:
         out["actions"].append({"code": "move", "label": f"Move the sales of {month.end:%B} to registered customers into IFF", "enabled": bool(ret and _movable(ret, month)), "why": "There are no such sales yet."})
     if d.form == "GSTR3B":
         out["compared"] = compare.warning(ret) if ret and not ret.filed_on else []
-        why = figures.why_no_autofill(ret or GstReturn(registration=reg, form=d.form, period_type=d.period.type, period_start=d.period.start, period_end=d.period.end))
-        out["autofill"] = {"label": " ".join(x for x in ("Auto-fill values based on GSTR-1 data?", figures.autofill_note(ret or GstReturn(registration=reg, period_start=d.period.start, period_end=d.period.end))) if x), "on": bool(ret and ret.autofill), "available": not why, "why": why}
+        this = ret or GstReturn(registration=reg, form=d.form, period_type=d.period.type, period_start=d.period.start, period_end=d.period.end)
+        out["autofill"] = figures.autofill_row(this)
+        if out["autofill"] is None and not filed_already:
+            this.autofill = True
+            out["notes"].append(figures.filled_note(this))
     return out
 
 
@@ -223,8 +302,8 @@ def _screen(reg, day, type_) -> dict:
     span, scheme = reg.type_on(day), reg.scheme_on(day)
     out = {"registration": {"id": reg.id, "gstin": reg.gstin, "trade_name": reg.trade_name, "client": reg.client_id, "client_name": reg.client.name, "state": rules.state(reg.state_code, day).name, "status": reg.get_status_display(),
                             "einvoice_from": reg.einvoice_from, "others": [{"id": r.id, "gstin": r.gstin} for r in reg.client.gst_registrations.exclude(pk=reg.pk)]},
-           "fy": fy, "years": years(reg), "inward": [], "waiting_imports": [intake.head(i) for i in reg.imports.filter(status__in=("waiting", "columns", "parsed", "refused")).select_related("registration", "client", "created_by")[:20]], "settings": settings.shown_json(held), "forms": [], "issues": [], "message": "", "surface": "NONE", "kind": span.get_tax_payer_type_display() if span else "",
-           "scheme": scheme.get_scheme_display() if scheme and span and span.tax_payer_type == REGULAR else "",
+           "fy": fy, "years": years(reg), "inward": [], "waiting_imports": [intake.head(i) for i in reg.imports.filter(status__in=("waiting", "columns", "parsed", "refused")).select_related("registration", "client", "created_by")[:20]], "settings": settings.shown_json(held), "forms": [], "issues": [], "message": "", "remarks": None, "tasks": tasks.counts(reg), "surface": "NONE", "kind": span.get_tax_payer_type_display() if span else "",
+           "scheme": scheme.get_scheme_display() if scheme and span and span.tax_payer_type == REGULAR else "", "quarterly_note": "",
            "nav": [{**{k: v for k, v in n.items() if k != "period"}, "selected": n is at} for n in nav], "columns": []}
     if at is None:
         return {**out, "message": f"{reg.gstin} was not registered then."}
@@ -233,17 +312,22 @@ def _screen(reg, day, type_) -> dict:
     due = [d for d in registrations.dues(reg, period.start, period.end) if d.period == period]
     if at["kind"] == COMPOSITION:
         out = _composition(reg, out, period, at)
-        return {**out, "columns": _amount_columns(out["forms"], held)}
+        return {**out, "columns": _amount_columns(out["forms"], held), "remarks": remarks.counts(reg, period)}
     if at["kind"] != REGULAR:
         return {**out, "message": f"Returns of this type of taxpayer ({out['kind'] or 'not entered'}) are not in this software yet."}
     out["surface"] = "ANNUAL" if period.type == YEAR else "REGULAR"
     first_months = at["quarterly"] and not at["return_here"]
+    if period.type != YEAR:
+        out["quarterly_note"] = QUARTERLY_NOTE
     quarter = Period.containing(QUARTER, period.start)
     found = [(d, None) for d in due]
     if at["quarterly"]:  # the return of the quarter: in its last month as such, before that to be filled in part
         of_quarter = [d for d in registrations.dues(reg, quarter.start, quarter.end) if d.period == quarter]
         found += [(d, period if first_months else None) for d in of_quarter if not first_months or d.form == "GSTR1"]
     out["forms"] = [_form(reg, d, month, d.kind == STATEMENT) for d, month in sorted((x for x in found if x[0].form in ORDER), key=lambda x: ORDER.index(x[0].form))]
+    if period.type == YEAR:
+        out["yearly"] = annual_recon.lines(reg, period)
+        out["season"] = next((f["season"] for f in out["forms"] if f.get("season")), "")
     if first_months:
         out["message"] = (f"Under QRMP {period.end:%B} has no return. The schedules can be filled now or in {quarter.end:%B}; the return of the quarter, {quarter.label}, is entered against {quarter.entered_against}. "
                           f"What {period.end:%B} has is a payment, PMT-06.")
@@ -255,6 +339,7 @@ def _screen(reg, day, type_) -> dict:
         ret = GstReturn.objects.select_related("registration").get(pk=f["return"]) if f["return"] else None
         out["issues"] += [{**i, "form": f["form"], "return": f["return"]} for i in issues(ret, f)] if ret else []
     out["columns"] = _amount_columns(out["forms"], held)
+    out["remarks"] = remarks.counts(reg, period)
     out["inward"] = intake.inward(reg, period) if period.type in (MONTH, YEAR) else []
     return out
 
@@ -346,22 +431,29 @@ def _of_sales(ret) -> list[dict]:
     double = twice_in_the_year(ret)
     if double:
         out.append(_said("warning", f"Used twice in the financial year: {', '.join(double[:8])}{' and more' if len(double) > 8 else ''}. The portal takes a number only once."))
-    if ret.form in ("IFF", "GSTR1A"):  # neither has to be complete: they carry part of the sales
+    out += [_said("warning", text, "CDNR") for text in links.over(ret)]
+    if ret.form == "IFF":  # it carries part of the sales, and has none of the tables below
         return out
-    held = sums.by_schedule(ret)
-    sold = [k for k in held if k not in ("HSN", "DOC", "ADV")]
+    wrong, held = hsn.invalid(ret), sums.by_schedule(ret)
+    if wrong:  # validate.py has each line by itself
+        codes = list(dict.fromkeys(x["code"] for x in wrong))
+        out.append({**_said("error", f"HSN-wise summary: {len(wrong)} line{'s are' if len(wrong) != 1 else ' is'} not valid (HSN {', '.join(codes[:6])}{' and more' if len(codes) > 6 else ''}). See the column 'HSN status'. The return cannot be uploaded until {'they are' if len(wrong) != 1 else 'it is'} right.", "HSN"), "hsn": True})
+    if rules.applies("documents_needed", ret.period_end) and series.needed(ret, held):
+        out.append(_said("error", "Documents issued: nothing is entered. The portal takes no return with sales without this table.", "DOC") if ret.form != "GSTR1A" else
+                   _said("warning", "Documents issued: nothing is entered. If this GSTR-1A adds documents, the portal asks for their numbers too.", "DOC"))
+    out += [_said(level, text, "DOC") for level, text in series.remarks(ret)]
+    if ret.form == "GSTR1A":  # it need not be complete
+        return out
+    sold = [k for k in held if k not in (*sums.NOT_IN_TOTAL, "ADV")]
     if sold:
-        lines, without = hsn.from_invoices(ret)
-        rest, need = hsn.difference(ret), hsn.digits_needed(ret)
+        without = hsn.from_invoices(ret)[1]
+        rest, need = " ".join(hsn.said_difference(ret)), hsn.digits_needed(ret)
         if rest:
-            out.append(_said("warning", f"HSN-wise summary: Rs {rules.rupees(abs(rest))} of the taxable value is {'missing in it' if rest > 0 else 'too much in it'}." + (f" {without} line{'s' if without != 1 else ''} of invoices {'have' if without != 1 else 'has'} no goods or service from the master." if without else ""), "HSN"))
-        short = sorted({x["hsn_code"] for x in lines if x["supplied_to"] != "B2C" and len(x["hsn_code"]) < need.digits})
-        if short:
-            out.append(_said("warning", f"HSN {', '.join(short)}: {need.digits} digits are needed. {need.why}", "HSN"))
-        elif not need.known:
+            out.append(_said("warning", f"HSN-wise summary: {rest}" + (f" {without} line{'s' if without != 1 else ''} of invoices {'have' if without != 1 else 'has'} no goods or service from the master." if without else ""), "HSN"))
+        if not need.known:
             out.append(_said("note", f"HSN digits: {need.why}", "HSN"))
-        if "DOC" not in held and rules.applies("documents_needed", ret.period_end):
-            out.append(_said("warning", "Documents issued: nothing is entered. The portal needs this table when there are sales.", "DOC"))
+    if "ECO" not in held and _sold_through_operators(ret):
+        out.append(_said("note", "Some sales have the GSTIN of an e-commerce operator, but table 14 (Supplies through E-commerce operator) has nothing. The portal wants the total for each operator there as well.", "ECO"))
     if ret.period_type == QUARTER:
         for iff in ret.registration.returns.filter(form="IFF", period_start__gte=ret.period_start, period_end__lte=ret.period_end):
             n = sum(m.objects.filter(ret=iff).count() for m in (GstInvoice, GstNote))
@@ -372,6 +464,13 @@ def _of_sales(ret) -> list[dict]:
     return out
 
 
+def _sold_through_operators(ret) -> bool:
+    if not rules.applies("operator_table", ret.period_end):
+        return False
+    sold = [Exists(m.objects.filter(ret=OuterRef("pk")).exclude(ecom_gstin="")) for m in entries.tables_of(ret) if any(f.name == "ecom_gstin" for f in m._meta.fields)]
+    return bool(sold) and GstReturn.objects.filter(functools.reduce(operator.or_, sold), pk=ret.pk).exists()
+
+
 def _of_summary(ret) -> list[dict]:
     out, first = [], figures.sales_of(ret)
     sheet = figures.Sheet(ret)
@@ -379,10 +478,13 @@ def _of_summary(ret) -> list[dict]:
     if not ret.autofill and first and first.filed_on:
         out.append(_said("note", "GSTR-1 is filed. Turn on auto-fill to take the outward supplies from it.", "OUT"))
     if ret.autofill:
-        given = sums.outward(figures.sales_sources(ret))
-        other = [key for key in figures.FROM_SALES if any(sheet.number(f"{key}.{c}", v) != v for c, v in given[key].items())]
+        given = figures._from_sales(ret)
+        other = [key for key in figures.FROM_SALES if any(sheet.number(f"{key}.{c}", v) != v for c, v in given.get(key, {}).items())]
         if other:
-            out.append(_said("warning", f"{', '.join(other)}: typed over, so different from the GSTR-1 that was filed.", "OUT"))
+            out.append(_said("warning", f"{', '.join(other)}: typed over, so different from {'what GSTR-1 has' if figures.by_itself(ret) else 'the GSTR-1 that was filed'}.", "OUT"))
+        for r in figures.not_filed_yet(ret):
+            if r.form != "GSTR1":  # that one is said below
+                out.append(_said("note", f"{r} has sales in it and is not recorded as filed. It is counted here all the same.", "OUT"))
     for w in compare.warning(ret):
         out.append({**_said("warning", w["text"]), "compare": w["notice"]})
     given = figures.suggested_itc(ret)
@@ -390,17 +492,29 @@ def _of_summary(ret) -> list[dict]:
              if (off := {h: sheet.number(f"{key}.{h}", of[h]) - of[h] for h in HEADS if sheet.number(f"{key}.{h}", of[h]) != of[h]})]
     if typed:
         out.append(_said("warning", f"Input credit typed over, so different from the reconciliation with GSTR-2B: {'; '.join(typed)}. Clear the figure to take that of the reconciliation.", "ITC"))
+    off = figures.off_reconciled(sheet)
+    if off and not typed:  # what was typed over is said above
+        out.append(_said("warning", f"Net ITC Available is not the net ITC after reconciliation: {figures.said_off(off)}.", "ITC"))
     recon = reconcile.find(ret.registration, ret.period)
+    waiting = ims.not_sent(ret.registration, ret.period)
+    if waiting:
+        out.append(_said("warning", f"{waiting} answer{'s' if waiting != 1 else ''} given in the Invoice Management System {'are' if waiting != 1 else 'is'} not on the portal yet, so GSTR-2B does not have {'them' if waiting != 1 else 'it'}.", "ITC"))
+    rejected = ims_issued.note(ret)
+    if rejected:
+        out.append(_said("note" if ret.autofill or ret.frozen else "warning", rejected, "OUT"))
     if recon and recon.completed_at is None:
         out.append(_said("note", "GSTR-2B vs Books is begun, but not completed: its result is not in this return yet.", "ITC"))
     if first is None or first.filed_on is None:
         out.append(_said("note", f"GSTR-1 {ret.period.label} is not recorded as filed. The portal takes GSTR-3B only after it."))
-    over = [figures.CREDIT_OF[h] for h, v in n["left"].items() if v < 0]
-    if over:
-        out.append(_said("error", f"{', '.join(over)} credit: more is used than there is.", "SET"))
-    if any(v < 0 for v in n["after"].values()):
-        out.append(_said("error", "More credit is used than there is tax.", "SET"))
-    states = sum((r["taxable_value"] for r in figures.inter_state(ret) or []), ZERO) or sum(PortalRow.tables()["IST"].objects.filter(ret=ret).values_list("taxable_value", flat=True), ZERO)
+    wrong = figures.wrong_split(n)
+    if wrong:
+        out.append(_said("error", f"The split of the credit is not allowed any more: {wrong} Change it, or take the one that is worked out.", "SET"))
+    out += [_said("error", text, table) for text, table in carried.blocks(ret)]
+    remember = carried.reminder(ret)
+    if remember:
+        out.append(_said("note", remember, "SET"))
+    given = figures.inter_state(ret)
+    states = sum((r["taxable_value"] for r in given), ZERO) if given is not None else sum(PortalRow.tables()["IST"].objects.filter(ret=ret).values_list("taxable_value", flat=True), ZERO)
     if states > figures.outward_values(sheet, figures._from_sales(ret))["3.1(a)"]["value"]:
         out.append(_said("warning", "Inter-state supplies: more than all outward taxable supplies.", "IST"))
     if n["late"]:
@@ -425,7 +539,10 @@ def _of_statement(ret) -> list[dict]:
 
 @transaction.atomic
 def set_options(ret: GstReturn, data: dict) -> list[str]:
-    """{schedules: [...] or null, autofill, nil, pay_on}. Returns what was not done as asked, and why."""
+    """{schedules: [...] or null, part, autofill, nil, pay_on}. Returns what was not done as asked, and why.
+
+    part: "amend" or "items", when the list was chosen in the window of one of the two. The other half then stays as it is
+    here, whatever that window still showed of it."""
     said = []
     if "schedules" in data:
         ret.take()  # which tables are shown is not data of the return: what was checked stays checked
@@ -435,6 +552,9 @@ def set_options(ret: GstReturn, data: dict) -> list[str]:
             stray = set(wanted) - set(keys)
             if stray:
                 raise BusinessRuleError(f"Not a schedule of {FORM_NAMES[ret.form]}: {', '.join(sorted(stray))}.")
+            if data.get("part") in ("amend", "items"):
+                mine = {k for k in keys if (k in forms.AMEND_TICKS) == (data["part"] == "amend")}
+                wanted = [k for k in wanted if k in mine] + [k for k in grid.chosen(ret) if k not in mine]
             full = [k for k in sums.by_schedule(ret) if k not in wanted] + [k for k, n in amend.count(ret).items() if n and k not in wanted and k in keys]
             if full:
                 said.append(f"Kept, because there are rows in it: {', '.join(forms.label(ret.form, k, ret.period) for k in full)}.")
@@ -487,6 +607,7 @@ def enter_filed(ret: GstReturn, day: dt.date, arn: str) -> GstReturn:
     if ret.form in annual.FORMS:  # the figures stay what they were on this day, whatever happens to the returns behind them
         with reading():
             ret.frozen = annual.work(ret).freeze()
+    figures.keep_sales(ret)
     ret.filed_on, ret.arn = day, arn
     ret.save()
     if ret.form == "GSTR9":
@@ -525,9 +646,11 @@ def not_filed(ret: GstReturn, user, reason: str) -> GstReturn:
     if ret.filed_on is None:
         raise BusinessRuleError(f"{ret} is not recorded as filed.")
     if ret.form in ("GSTR1", "IFF"):
-        user_of = ret.registration.returns.filter(form="GSTR3B", autofill=True, period_start__lte=ret.period_start, period_end__gte=ret.period_end).first()
-        if user_of:
+        user_of = ret.registration.returns.filter(form="GSTR3B", period_start__lte=ret.period_start, period_end__gte=ret.period_end).first()
+        if user_of and user_of.autofill and not figures.by_itself(user_of):
             raise BusinessRuleError(f"{user_of} takes its figures from this return. Turn off auto-fill there first.", code="used")
+        if user_of and (user_of.autofill or figures.states_fixed(user_of)) and (user_of.filed_on or user_of.set_off_at or user_of.unanswered().exists()):
+            raise BusinessRuleError(f"{user_of} has the sales of this return in it and {'is filed' if user_of.filed_on else 'is on its way to the portal'}. Take that back first.", code="used")
     if ret.form == "GSTR1":
         later = ret.registration.returns.filter(form="GSTR1A", period_start=ret.period_start, period_end=ret.period_end).first()
         if later and (later.filed_on or entries.rows(later)):
@@ -544,6 +667,7 @@ def not_filed(ret: GstReturn, user, reason: str) -> GstReturn:
     ret.save()
     if ret.form in lifecycle.FORMS:
         lifecycle.set_state(ret, lifecycle.DATA_ENTERED, "Not filed after all", validated_at=None, summary_at=None, ready_at=None, ready_by=None, ready_note="")
+    ret.sales_changed()  # a GSTR-3B that was checked with these sales goes back to its data
     return ret
 
 

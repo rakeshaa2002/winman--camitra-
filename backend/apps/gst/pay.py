@@ -40,8 +40,7 @@ def _empty() -> dict:
 
 
 def for_return(ret: GstReturn) -> dict:
-    """GSTR-3B: what the ledger does not cover, by head. Cash that is there pays the tax first, then interest, then the fee.
-    GSTR-9: its late fee."""
+    """GSTR-3B: what the ledger does not cover, by head and kind: money under tax does not pay interest. GSTR-9: its late fee."""
     if ret.form == "GSTR9":
         from . import annual
         out = _empty()
@@ -50,11 +49,9 @@ def for_return(ret: GstReturn) -> dict:
         return out
     n = figures.set_off(figures.Sheet(ret))
     out = _empty()
-    for h in HEADS:
-        left = max(ZERO, n["ledger"][h])
-        for part, due in (("tax", n["cash_tax"][h]), ("interest", n["interest"][h]), ("fee", n["fee"][h])):
-            out[h][part] = _up(due - left)
-            left = max(ZERO, left - due)
+    for part, of in n["lacking"].items():
+        for h in HEADS:
+            out[h][part] = _up(of[h])
     return out
 
 

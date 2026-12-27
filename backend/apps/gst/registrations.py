@@ -259,7 +259,7 @@ def selection_before(reg, form: str, period: Period) -> list | None:
 
 def _made(model, reg, due: Due):
     p = due.period
-    more = {"schedules": selection_before(reg, due.form, p)} if model is GstReturn else {}
+    more = {"schedules": selection_before(reg, due.form, p), "autofill": due.form == "GSTR3B" and rules.applies("sales_fill_summary", p.start)} if model is GstReturn else {}
     row, _ = model.objects.get_or_create(registration=reg, form=due.form, period_start=p.start, period_end=p.end, defaults={
         "firm": reg.firm, "period_type": p.type, "financial_year": p.financial_year, "due_date": due.due_date, **more})
     return row

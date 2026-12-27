@@ -23,6 +23,8 @@ from .sums import HEADS, VALUES, ZERO
 HSN_OF = {"HSN": "", "HSNI": "INW"}
 DONE, OPEN, BLOCKED, NOT_NEEDED, UNKNOWN = "DONE", "OPEN", "BLOCKED", "NOT_NEEDED", "UNKNOWN"
 OPTIONAL_ITEMS = "Want to enter optional items?"
+SEASON = "Annual return filing is not yet started for current Financial Year"
+YEARLY = ("R2A", "R2B")  # on the screen of the year they stand by themselves, with a line for each of their parts (annual_recon.lines)
 # rows of the form that belong to no single schedule here
 MORE = [("4H", "Sub-total of the supplies above", "4G"), ("4I", "Credit Notes", ""), ("4J", "Debit Notes", ""), ("4K", "Amendments (tax increased)", ""), ("4L", "Amendments (tax reduced)", ""), ("4M", "Sub-total (I to L above)", ""),
         ("4N", "Supplies and advances on which tax is to be paid (H + M)", ""), ("5L", "Sub-total (H to K above)", "")]
@@ -93,6 +95,9 @@ def _totals(n: annual.Annual, s: GstFormSchedule) -> dict:
 def form_on_screen(reg, d, ret: GstReturn | None, out: dict) -> dict:
     """The part of a line of the return screen (screens._form) that only the annual forms have."""
     draft = ret or GstReturn(registration=reg, form=d.form, period_type=d.period.type, period_start=d.period.start, period_end=d.period.end)
+    if ret is None and d.period.end >= timezone.localdate():
+        out["start"], out["season"], out["actions"] = {"can": False, "why": SEASON}, SEASON, []
+        return out
     shut = draft.shut() if not (ret and ret.filed_on) else ""
     if shut:
         out["start"], out["notes"] = {"can": False, "why": shut}, [shut, *out["notes"]]
@@ -102,6 +107,7 @@ def form_on_screen(reg, d, ret: GstReturn | None, out: dict) -> dict:
     if d.form == "GSTR9" and d.needed is None:
         out["with_9c"] = ret.with_9c if ret else None
     out["schedules"], out["optional_items"] = overview(reg, d.form, d.period, ret)
+    out["schedules"] = [s for s in out["schedules"] if s["key"] not in YEARLY]
     if d.form == "GSTR9C":
         out["certification"] = annual.year_of(d.form, d.period.start).certification
         out["notes"].append(out["certification"])

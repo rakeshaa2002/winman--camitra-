@@ -64,6 +64,12 @@ def applies(parameter: str, on: dt.date) -> bool:
     return row is not None and row.value > 0 and (row.valid_to is None or row.valid_to >= on)
 
 
+def since(parameter: str) -> dt.date | None:
+    """The day from which the rule table has it, or None."""
+    rows = _table().get(parameter)
+    return rows[0].valid_from if rows else None
+
+
 def lakhs(value) -> str:
     """2,50,000 as "2.5 lakhs"; what is no round figure of lakhs is written out."""
     n = Decimal(value) / LAKH
@@ -89,6 +95,30 @@ def options(parameter: str, on: dt.date) -> list[Decimal]:
         if row.valid_from <= on:
             latest[row.option] = row
     return sorted(r.value for r in latest.values() if r.valid_to is None or r.valid_to >= on)
+
+
+def limited_since(rate: Decimal, on: dt.date) -> dt.date | None:
+    """The day from which this rate is kept for a few notified items only, if that has begun."""
+    return next((r.valid_from for r in _table().get("gst_rate_limited", []) if r.value == rate and r.valid_from <= on and (r.valid_to is None or r.valid_to >= on)), None)
+
+
+def limited_warning(rate: Decimal, on: dt.date) -> str:
+    since = limited_since(rate, on)
+    return f"{rate.normalize():f}%: since {since:%d-%m-%Y} only a few notified items have this rate. It is right for a note about an older invoice. (CA to confirm the list)" if since else ""
+
+
+def rate_choices(end: dt.date) -> list[dict]:
+    """The rates of tax for the documents of a return. The rate goes by the day of the document, so each says from and until
+    which day it can be picked, and since when it is kept for a few items only."""
+    latest = {}
+    for row in _table().get("gst_rate", []):
+        if row.valid_from <= end:
+            latest[row.option] = row
+    out = []
+    for r in sorted(latest.values(), key=lambda r: r.value):
+        few = limited_since(r.value, end)
+        out.append({"value": f"{r.value.normalize():f}", "label": f"{r.value.normalize():f}%", "since": r.valid_from, **({"until": r.valid_to} if r.valid_to else {}), **({"few_since": few} if few else {})})
+    return out
 
 
 def states(on: dt.date) -> list[GstState]:

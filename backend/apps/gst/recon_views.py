@@ -3,11 +3,13 @@ GSTR-2B against the books over HTTP: matching, the decisions, the result into GS
 further than one reconciliation (compare.py). Reading a page never changes anything: matching again is a POST.
 """
 from django.db import transaction
+from django.http import HttpResponse
 from rest_framework.decorators import api_view
 
 from apps.core.exceptions import BusinessRuleError
 
 from . import compare, recon_screen, reconcile, registrations, settings
+from .intake_views import WORKBOOK
 from .models import GstReconciliation
 from .periods import YEAR, Period
 from .reading import reading
@@ -38,6 +40,15 @@ def _shown(request, reg, period, told=(), **more):
     return reply({**recon_screen.payload(reg, period, view, _numbers(d.get("keep")), told), **more})
 
 
+@api_view(["GET"])
+def excel(request, reg_id):
+    """?on=&view=: the rows of one step as an Excel file."""
+    reg, period = _at(request, reg_id)
+    _begun(reg, period)
+    name, raw = recon_screen.workbook(reg, period, str(request.query_params.get("view") or ""))
+    return HttpResponse(raw, content_type=WORKBOOK, headers={"Content-Disposition": f'attachment; filename="{name}"', "Access-Control-Expose-Headers": "Content-Disposition"})
+
+
 @api_view(["GET", "POST", "PATCH"])
 def reconciliation(request, reg_id):
     """?on=&view=. POST: takes both lists in as they are now and matches them. PATCH {changes: [{row, column, value}], view, keep}, or {blank: value, view} for every row of the view without an answer."""
@@ -56,6 +67,14 @@ def reconciliation(request, reg_id):
             reconcile.answer(recon, changes)
         return _shown(request, reg, period, **({"filled": filled} if filled is not None else {}))
     return _shown(request, reg, period)
+
+
+@api_view(["POST"])
+def pending(request, reg_id):
+    """Import pending rows from previous month: those that were left pending there after this one was opened."""
+    reg, period = _at(request, reg_id)
+    told = reconcile.bring_again(_begun(reg, period))
+    return _shown(request, reg, period, told)
 
 
 @api_view(["POST", "DELETE"])

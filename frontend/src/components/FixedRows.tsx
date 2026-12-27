@@ -1,12 +1,13 @@
 // Forms with fixed rows. What can be typed, what is worked out and what the portal sent comes with each cell.
 import { useRef, useState } from "react";
 import { inr, parseTyped } from "../format";
-import type { Cell, FormBlock, FormRow } from "../gstApi";
+import type { Cell, Column, FormBlock, FormRow } from "../gstApi";
 
-export default function FixedRows({ blocks, onPut, onPortal, onGo, onText, error }: {
-  blocks: FormBlock[]; onPut: (key: string, value: string | null) => Promise<boolean>; onPortal?: (key: string, what: "convert" | "give_back") => void; /** to where a row comes from */ onGo?: (to: string, row: string) => void; onText?: (key: string, text: string) => Promise<boolean>; error: { key: string; text: string } | null;
+export default function FixedRows({ blocks, onPut, onPortal, onGo, onText, onChange, error }: {
+  blocks: FormBlock[]; /** another figure where one is worked out, with the reason; all null gives them back */ onChange?: (values: Record<string, string | null>, reason: string) => Promise<boolean>; onPut: (key: string, value: string | null) => Promise<boolean>; onPortal?: (key: string, what: "convert" | "give_back") => void; /** to where a row comes from */ onGo?: (to: string, row: string) => void; onText?: (key: string, text: string) => Promise<boolean>; error: { key: string; text: string } | null;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const [changing, setChanging] = useState("");
   /** Enter and the arrows go to the next place to type in the same column, over the blocks. */
   const go = (from: HTMLInputElement, by: number) => {
     const all = [...(box.current?.querySelectorAll<HTMLInputElement>("input[data-col]") ?? [])];
@@ -29,9 +30,11 @@ export default function FixedRows({ blocks, onPut, onPortal, onGo, onText, error
                   const bad = Object.values(r.cells).find((c) => c.key && c.key === error?.key);
                   return [
                     <tr key={r.key} className={r.kind ?? ""} data-row={r.key}>
-                      <td className="ref">{r.ref}</td><th scope="row" colSpan={r.kind === "heading" ? b.columns.length + 1 + Number(rate) : 1}>{r.label}{r.note && <div className="muted small">{r.note}</div>}{r.go && onGo && <button className="mini row-go" type="button" onClick={() => onGo(r.go!, r.key)}>{r.go === "adjust" ? "Adjustments…" : "Open GSTR-2B vs Books"}</button>}</th>
+                      <td className="ref">{r.ref}</td><th scope="row" colSpan={r.kind === "heading" ? b.columns.length + 1 + Number(rate) : 1}>{r.label}{r.change && onChange && <button className="mini row-go" type="button" aria-expanded={changing === r.change} data-change={r.change} title="This is worked out. Have another figure here, and say why" onClick={() => setChanging(changing === r.change ? "" : r.change!)}>Change…</button>}{r.note && <div className="muted small">{r.note}</div>}{r.go && onGo && <button className="mini row-go" type="button" onClick={() => onGo(r.go!, r.key)}>{r.go === "adjust" ? "Adjustments…" : "Open GSTR-2B vs Books"}</button>}</th>
                       {r.kind !== "heading" && <>{rate && <td className="num">{r.rate}</td>}{b.columns.map((c) => <td key={c.name} className={`num ${shade(r.cells[c.name])}`}>{r.cells[c.name] && <Figure cell={r.cells[c.name]} col={c.name} label={`${r.label}, ${c.label}`} onPut={onPut} onPortal={onPortal} go={go} />}</td>)}</>}
                     </tr>,
+                    r.change && r.change === changing && onChange && <tr key={`${r.key}~`} className="row-change"><td colSpan={b.columns.length + 2 + Number(rate)}>
+                      <Change rows={b.rows.filter((x) => Object.values(x.cells).some((c) => c.group === r.change))} columns={b.columns} error={error?.key === "change" ? error.text : ""} onSave={async (values, reason) => { if (await onChange(values, reason)) setChanging(""); }} onClose={() => setChanging("")} /></td></tr>,
                     bad && <tr key={`${r.key}!`} className="row-error"><td colSpan={b.columns.length + 2 + Number(rate)} role="alert">{error!.text}</td></tr>,
                   ];
                 })}
@@ -42,6 +45,28 @@ export default function FixedRows({ blocks, onPut, onPortal, onGo, onText, error
         );
       })}
     </div>
+  );
+}
+
+/** Figures that are worked out, to be changed on purpose. The reason is kept in the change log. */
+function Change({ rows, columns, error, onSave, onClose }: { rows: FormRow[]; columns: Column[]; error: string; onSave: (values: Record<string, string | null>, reason: string) => Promise<void>; onClose: () => void }) {
+  const cells = rows.flatMap((r) => Object.values(r.cells).filter((c) => c.group && c.key));
+  const [typed, setTyped] = useState<Record<string, string>>(() => Object.fromEntries(cells.map((c) => [c.key!, said(c.value) || "0"])));
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async (values: Record<string, string | null>, why: string) => { setBusy(true); await onSave(values, why); setBusy(false); };
+  const used = columns.filter((c) => rows.some((r) => r.cells[c.name]?.group));
+  return (
+    <form className="change-box stack" aria-label="Change what is worked out" onSubmit={(e) => { e.preventDefault(); send(Object.fromEntries(cells.map((c) => [c.key!, typed[c.key!].trim() === "" ? null : parseTyped(typed[c.key!]) ?? typed[c.key!]])), reason); }}
+          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+      <table><thead><tr><th />{used.map((c) => <th key={c.name} className="num">{c.label}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.key}><th scope="row">{r.label}</th>{used.map((c) => { const x = r.cells[c.name]; return <td key={c.name}>{x?.group && <label><input className="input num" inputMode="decimal" aria-label={`${r.label}, ${c.label}: another figure`} data-new={x.key} value={typed[x.key!]} onFocus={(e) => e.target.select()} onChange={(e) => setTyped((t) => ({ ...t, [x.key!]: e.target.value }))} /><span className="muted small">worked out {said(x.suggested) || "0"}</span></label>}</td>; })}</tr>)}</tbody></table>
+      <label className="field"><span>Why another figure is right here</span><input className="input" name="reason" required maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: the split as it was made on the portal" /></label>
+      {error && <div className="alert err" role="alert">{error}</div>}
+      <div className="row"><button className="btn sm primary" disabled={busy}>Change it</button>
+        {cells.some((c) => c.typed_over) && <button type="button" className="btn sm" disabled={busy} onClick={() => send(Object.fromEntries(cells.map((c) => [c.key!, null])), "")}>Back to what is worked out</button>}
+        <button type="button" className="btn sm ghost" onClick={onClose}>Cancel</button></div>
+    </form>
   );
 }
 

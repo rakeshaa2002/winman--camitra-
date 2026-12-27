@@ -16,12 +16,12 @@ from django.utils import timezone
 from apps.core.exceptions import BusinessRuleError
 
 from . import gstin as gst_number
-from . import rules
+from . import hsn_list, rules
 from .entries import HSN
 from .hsn import digits_for
 from .models import GstCustomer, GstItem, GstSupplier, GstUnit, RateLine
 
-OF_SERVICES = "99"  # the chapter every code of a service begins with
+OF_SERVICES = hsn_list.SERVICES
 RATES = {"gst_rate": "Tax Rate (%)", "cess_rate": "Cess (%)", "state_cess_rate": "State Cess (%)", "cess_per_unit": "Cess for each unit"}
 KINDS = {"items": GstItem, "customers": GstCustomer, "suppliers": GstSupplier}
 
@@ -51,7 +51,7 @@ def save(client, name: str, data: dict, entry=None):
     """Enters or changes one entry. Returns it with what should be looked at."""
     model = kind(name)
     entry = entry or model(client=client)
-    known = {"description", "is_service", "hsn_code", "uqc", *RATES} if model is GstItem else {"name", "gstin", "city"}
+    known = {"description", "is_service", "hsn_code", "uqc", *RATES} if model is GstItem else {"name", "gstin", "city", *(("kind",) if model is GstCustomer else ())}
     stray = set(data) - known
     if stray:
         raise BusinessRuleError(f"Not a field of this master: {', '.join(sorted(stray))}.")
@@ -86,10 +86,13 @@ def _item(client, model, item: GstItem, data: dict):
             raise BusinessRuleError("Unit of measurement is needed for goods. Choose it from the list.")
     if model.objects.filter(client=client, description__iexact=item.description, hsn_code=item.hsn_code, gst_rate=item.gst_rate).exclude(pk=item.pk).exists():
         raise BusinessRuleError(f"{item.description} is in the master already.", code="twice")
-    warnings = [] if item.gst_rate in rules.options("gst_rate", today) else [f"{item.gst_rate.normalize():f}% is not a rate of GST today."]
+    few = rules.limited_warning(item.gst_rate, today)
+    warnings = [few] if few else [] if item.gst_rate in rules.options("gst_rate", today) else [f"{item.gst_rate.normalize():f}% is not a rate of GST today."]
     need = digits_for(list(client.gst_registrations.all()), today)
     if len(item.hsn_code) < need.digits:
         warnings.append(f"HSN {item.hsn_code}: for sales to registered customers it needs {need.digits} digits. {need.why}")
+    if strange := hsn_list.warning(item.hsn_code):
+        warnings.append(strange)
     item.save()
     return item, warnings
 
@@ -103,9 +106,14 @@ def _party(client, model, party, data: dict):
         party.gstin = gst_number.normalise(str(data["gstin"] or ""))
     if not party.name:
         raise BusinessRuleError("Name is missing.")
-    wrong = gst_number.problem(party.gstin)
+    wrong = gst_number.problem(party.gstin, customer=model is GstCustomer)
     if wrong:
         raise BusinessRuleError(wrong)
+    if model is GstCustomer:
+        said = str(data.get("kind", party.kind) or "")
+        if said not in dict(GstCustomer.KINDS):
+            raise BusinessRuleError("Type of customer: choose from the list.")
+        party.kind = GstCustomer.UIN if gst_number.is_uin(party.gstin) else "" if said == GstCustomer.UIN else said
     rules.state(gst_number.state_of(party.gstin), timezone.localdate())
     there = model.objects.filter(client=client, gstin=party.gstin).exclude(pk=party.pk).first()
     if there:
@@ -129,4 +137,4 @@ def remove(entry):
 def as_json(entry) -> dict:
     if isinstance(entry, GstItem):
         return {"id": entry.id, "description": entry.description, "is_service": entry.is_service, "hsn_code": entry.hsn_code, "uqc": entry.uqc, **{f: Decimal(getattr(entry, f)).normalize() for f in RATES}}
-    return {"id": entry.id, "name": entry.name, "gstin": entry.gstin, "city": entry.city, "state_code": entry.state_code}
+    return {"id": entry.id, "name": entry.name, "gstin": entry.gstin, "city": entry.city, "state_code": entry.state_code, **({"kind": entry.kind} if isinstance(entry, GstCustomer) else {})}

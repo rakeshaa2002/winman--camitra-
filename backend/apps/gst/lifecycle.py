@@ -28,7 +28,7 @@ from django.utils import timezone
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import audit_event
 
-from . import amend, entries, figures, forms, kept, rules, settings, sums, validate
+from . import amend, carried, entries, figures, forms, kept, rules, settings, sums, validate, whole
 from .adapters import Answer, Job, PortalError, adapter, gstn_json
 from .models import (ALWAYS, AT_FILING, AT_SET_OFF, BY_HAND, COMPLETED, DATA_ENTERED, DELETING, DOWNLOAD, EDITED, FILED, FORM_NAMES, GST_PORTAL, IN_PROGRESS, NOT_SENT, NOTHING, PROCESSED, QUEUED, READY, REPORT_ASKED, REPORT_READY,
                      REREAD, RETURN_STATES, ROWS, SENT, SUMMARY, UPLOAD, UPLOADED, VALIDATED, WITH_ERROR, GstFilingRule, GstKeptFile, GstPortalAttempt, GstPortalRequest, GstReturn, PortalRow)
@@ -41,14 +41,15 @@ SALES = ("GSTR1", "IFF", "GSTR1A")
 RESETS = ("GSTR1", "IFF")  # the portal has a reset for these
 STEPS = {
     "GSTR1": [("validate", "Validate"), ("upload", "e-Return Upload"), ("summary", "Generate summary"), ("ready", "Ready to file"), ("file", "File"), ("copy", "Filed return (PDF)")],
-    "GSTR3B": [("validate", "Validate"), ("upload", "Save on the portal"), ("summary", "Generate summary"), ("ready", "Ready to file"), ("epay", "e-Pay"), ("setoff", "Set-off"), ("file", "File"), ("copy", "Filed return (PDF)")],
+    "GSTR3B": [("validate", "Validate"), ("upload", "e-Return Upload"), ("summary", "Generate summary"), ("ready", "Ready to file"), ("epay", "e-Pay"), ("setoff", "Set-off"), ("file", "File"), ("copy", "Filed return (PDF)")],
 }
 STEPS["IFF"] = STEPS["GSTR1A"] = STEPS["GSTR1"]
-STEPS["GSTR9"] = STEPS["GSTR3B"]
+STEPS["GSTR9"] = [(c, "Save on the portal" if c == "upload" else said) for c, said in STEPS["GSTR3B"]]
 STEPS["GSTR9C"] = [("validate", "Validate"), ("upload", "Upload the signed file"), ("summary", "Generate summary"), ("ready", "Ready to file"), ("file", "File"), ("copy", "Filed return (PDF)")]
 AT_STEP = {NOTHING: "validate", DATA_ENTERED: "validate", VALIDATED: "upload", UPLOADED: "upload", IN_PROGRESS: "upload", PROCESSED: "summary", WITH_ERROR: "upload", SUMMARY: "ready", READY: "file", FILED: "copy", COMPLETED: ""}
 REPLACES = "Uploading replaces what is saved on the portal for this period with this file. It is not added to it: what is on the portal and not in the file is gone."
-ROW_BY_ROW = "Only rows that are new, changed or to be deleted go into the file. The portal keeps every other row it has as it is."
+ROW_BY_ROW = ("Only rows that are new, changed or to be deleted go into the file. The portal keeps every other row it has as it is. "
+              "The HSN-wise summary and Documents issued go as a whole, when something in them has changed.")
 FOR_THE_UTILITY = ("GSTR-9C is made in GSTN's offline utility and uploaded as the JSON file that comes out of it. The layout of that file is not published, so it is not written here: "
                    "enter the figures below in the utility, table by table, sign there, and upload its file on the portal.")
 PDF_LIMIT = 16 * 1024 * 1024
@@ -113,7 +114,8 @@ def validate_now(ret: GstReturn, user=None) -> dict:
             k = kept.keep(ret.registration, GstKeptFile.VALIDATION, f"Errors in {ret}: {len(errors)}", ret, message=validate.FAILED, columns=validate.COLUMNS, rows=found, notes=("Nothing was sent to the portal.",))
         set_state(ret, DATA_ENTERED, f"Validation failed: {len(errors)} error{'s' if len(errors) != 1 else ''}", validated_at=None)
         return {"ok": False, "message": validate.FAILED, "errors": errors, "warnings": warnings, "kept": k.id}
-    empty = ret.form not in ANNUAL and not entries.rows(ret) and not ret.figures.exists()
+    figures.keep_sales(ret, anew=True)
+    empty = ret.form not in ANNUAL and not entries.rows(ret) and not ret.figures.exists() and not figures.has_sales(ret)
     set_state(ret, VALIDATED, "The checks here passed" + (": a nil return" if empty else ""), validated_at=timezone.now())
     if empty:
         warnings = [validate._said("", "", "Nothing is entered: this will be a nil return.", ""), *warnings]
@@ -143,22 +145,23 @@ def summary_figures(ret: GstReturn) -> dict:
     """GSTR-3B as figures, for the file that is saved on the portal."""
     sheet = figures.Sheet(ret)
     out = figures.outward_values(sheet, figures._from_sales(ret))
-    itc = {key: sheet.heads(key, figures.suggested_itc(ret).get(key)) for key, _, _ in (*figures.ITC_AVAILABLE, *figures.ITC_REVERSED, *figures.ITC_OTHER)}
-    by_rule = {h: sum((itc[k][h] for k, _, _ in figures.ITC_REVERSED[:-1]), ZERO) for h in HEADS}
+    itc = {key: sheet.heads(key, figures.suggested_itc(ret).get(key)) for key, _, _ in figures.rows_of([*figures.ITC_AVAILABLE, *figures.ITC_REVERSED, *figures.ITC_OTHER], ret)}
+    by_rule = {h: sum((itc[k][h] for k in itc if k.startswith("4(B)") and k != "4(B)(2)"), ZERO) for h in HEADS}
     states = figures.inter_state(ret)
-    states = [{"customer_kind": "URD", **s} for s in states] if states is not None else list(PortalRow.tables()["IST"].objects.filter(ret=ret).values("customer_kind", "place_of_supply", "taxable_value", "igst"))
+    states = states if states is not None else list(PortalRow.tables()["IST"].objects.filter(ret=ret).values("customer_kind", "place_of_supply", "taxable_value", "igst"))
     n = figures.set_off(sheet)
     return {"outward": out, "states": states, "itc": itc, "reversed_by_rule": by_rule, "itc_net": figures.itc_net(sheet), "interest": n["interest"], "fee": n["fee"],
             "exempt": {key: {c: sheet.number(f"{key}.{c}") for c in ("inter", "intra")} for key, _ in figures.EXEMPT_INWARD}}
 
 
-def payload_for_portal(ret: GstReturn, rows: list[PortalRow]) -> dict:
+def payload_for_portal(ret: GstReturn, data: list[dict]) -> dict:
+    """data: what whole.load() gives, for a return of sales."""
     job = Job(ret.form, ret.period.portal_code, ret.registration.gstin)
     if ret.form == "GSTR9":
         from . import annual_file
         return annual_file.gstr9(job, ret)
     try:
-        return gstn_json.summary(job, summary_figures(ret)) if ret.form == "GSTR3B" else gstn_json.build(job, [entries.row_for_portal(r) for r in rows])
+        return gstn_json.summary(job, summary_figures(ret)) if ret.form == "GSTR3B" else gstn_json.build(job, data)
     except PortalError as exc:
         raise BusinessRuleError(str(exc), code="portal") from None
 
@@ -166,12 +169,13 @@ def payload_for_portal(ret: GstReturn, rows: list[PortalRow]) -> dict:
 def what_goes(ret: GstReturn) -> dict:
     """What an upload would carry, and what the portal already has: said before it is sent."""
     rows = going(ret)
+    tables = whole.names(ret, whole.due(ret, rows)) if ret.form in SALES else []
     on_portal = len(entries.rows(ret, SENT, EDITED, DELETING)) if ret.form in SALES else 0
     rule = rule_of(ret)
     replaces = bool(rule and rule.upload_replaces)
     saved_before = ret.requests.filter(direction=UPLOAD, dataset="MAIN", status=PROCESSED).exists()
     return {"new": sum(r.portal_state == NOT_SENT for r in rows), "changed": sum(r.portal_state == EDITED for r in rows), "delete": sum(r.portal_state == DELETING for r in rows), "on_portal": on_portal, "replaces": replaces,
-            "said": (REPLACES if replaces else ROW_BY_ROW) if (on_portal or saved_before or replaces) else "", "amendments": sum(amend.count(ret).values()) if ret.form in SALES else 0, "nothing": ret.form in SALES and not rows}
+            "said": (REPLACES if replaces else ROW_BY_ROW) if (on_portal or saved_before or replaces) else "", "amendments": sum(amend.count(ret).values()) if ret.form in SALES else 0, "nothing": ret.form in SALES and not rows and not tables, "tables": tables}
 
 
 def upload(ret: GstReturn, user, understood: bool = False) -> dict:
@@ -188,7 +192,7 @@ def upload(ret: GstReturn, user, understood: bool = False) -> dict:
     rule = rule_of(ret)
     if rule and rule.no_return_at == ALWAYS and not understood:  # GSTR-9C: there is no step after which it could still be mended
         raise BusinessRuleError(" ".join(rule.sentences), code="confirm", details={"words": rule.sentences, "step": "upload"})
-    if ret.form in SALES and not going(ret):
+    if what_goes(ret)["nothing"]:
         with transaction.atomic():
             ret = ret.take()
             set_state(ret, PROCESSED, "Nothing to send: the portal has every row as it is here, or it is a nil return")
@@ -206,13 +210,14 @@ def _by_hand(ret: GstReturn, user) -> dict:
     rows = going(ret)
     if ret.form == "GSTR9C":
         return _for_the_utility(ret, user)
-    data = payload_for_portal(ret, rows)
+    load, tables = whole.load(ret, rows) if ret.form in SALES else ([], {})
+    data = payload_for_portal(ret, load)
     reg, p = ret.registration, ret.period
     req = GstPortalRequest.objects.create(firm=reg.firm, portal=GST_PORTAL, registration=reg, ret=ret, form=ret.form, period_type=p.type, period_start=p.start, period_end=p.end, dataset="MAIN", direction=UPLOAD, transport=BY_HAND,
-                                          sent_rows=[{"table": r.TABLE, "id": r.pk, "key": r.key_text, "delete": r.portal_state == DELETING} for r in rows])
+                                          sent_rows=[{"table": r.TABLE, "id": r.pk, "key": r.key_text, "delete": r.portal_state == DELETING} for r in rows], whole=tables)
     GstPortalAttempt.objects.create(request=req, user=user, step="File made for the portal", status=QUEUED, note="To be uploaded on the portal by hand")
     raw = json.dumps(data, indent=1, default=str).encode()
-    lines = [x for r in rows for x in kept.lines_of(r)]
+    lines = [x for r in rows if r.TABLE not in tables for x in kept.lines_of(r)] + [x for t in tables for r in whole.rows(ret, t) for x in kept.lines_of(r)]
     k = kept.keep(reg, GstKeptFile.UPLOAD_FILE, f"File for the portal: {ret}", ret, req, raw=raw, raw_name=f"{ret.form}_{reg.gstin}_{p.portal_code}.json", raw_type="application/json", columns=kept.ROW_COLUMNS if lines else (), rows=lines,
                   message="Upload this file on the portal (Returns > Prepare offline > Upload), then enter here the reference id and the status the portal shows.",
                   notes=(what_goes(ret)["said"], "Written from the published layout of the portal's file. It has not been tried against the portal's own check yet: if the portal refuses the file, say so."))
@@ -286,16 +291,17 @@ def _keep_report(req: GstPortalRequest, got: Answer):
     ret, lines = req.ret, []
     for f in got.failures:
         row = entries.table(f.table).objects.filter(ret=ret, pk__in=[r["id"] for r in req.sent_rows if r["table"] == f.table and r["key"] == f.key]).first() if f.table and f.key else None
-        sched = next((s for s in forms.OF_FORM.get(ret.form, []) if row is not None and any(g.table == row.TABLE and _belongs(row, g) for g in s.grids)), None)
+        sched = forms.schedule(ret.form, f.table) if f.table in whole.TABLES else next((s for s in forms.OF_FORM.get(ret.form, []) if row is not None and any(g.table == row.TABLE and _belongs(row, g) for g in s.grids)), None)
         lines.append([forms.label(ret.form, sched.key, ret.period) if sched else f.table, entries.said_key(row) if row is not None else f.key, getattr(row, "counterparty_name", "") if row is not None else "", f.message])
     if not lines:
         lines.append(["", "", "", "The portal reported errors without saying in which rows. No row of this upload is counted as taken."])
-    taken = sum(1 for r in req.sent_rows) - len({(f.table, f.key) for f in got.failures if f.key})
+    refused = {f.table for f in got.failures if f.table in whole.TABLES and not f.key}  # the whole table
+    taken = sum(1 for r in req.sent_rows if r["table"] not in refused) - len({(f.table, f.key) for f in got.failures if f.key})
     raw = got.file if got.file is not None else json.dumps(got.document or {}, indent=1, default=str).encode()
     kept.keep(ret.registration, GstKeptFile.ERROR_REPORT, f"Error report of the portal: {ret}, {req.reference}", ret, req, columns=["Schedule", "Row", "Customer", "Error of the portal"], rows=lines, raw=raw,
               raw_name=(got.file_name or f"error-report-{req.reference}.zip") if got.file is not None else f"error-report-{req.reference}.json", raw_type="application/zip" if raw[:2] == b"PK" else "application/json",
               message=f"The portal processed upload {req.reference} with errors. The rows below were not taken and stay white; correct them and upload again.",
-              notes=(f"{max(taken, 0)} other row{'s' if taken != 1 else ''} of this upload {'were' if taken != 1 else 'was'} taken and {'are' if taken != 1 else 'is'} on the portal now." if all(f.key for f in got.failures) and got.failures else "",))
+              notes=(f"{max(taken, 0)} other row{'s' if taken != 1 else ''} of this upload {'were' if taken != 1 else 'was'} taken and {'are' if taken != 1 else 'is'} on the portal now." if all(f.key or f.table in refused for f in got.failures) and got.failures else "",))
 
 
 # ---------------------------------------------------------------- 3. summary, 4. ready
@@ -312,7 +318,7 @@ def make_summary(ret: GstReturn, user) -> GstKeptFile:
     elif ret.form == "GSTR3B":
         sheet = figures.Sheet(ret)
         out, n = figures.outward_values(sheet, figures._from_sales(ret)), figures.set_off(sheet)
-        lines = [[f"{key} {said}", "", *(out[key][v] for v in VALUES)] for key, said, _ in figures.OUT_ROWS]
+        lines = [[f"{key} {said}", "", *(out[key][v] for v in VALUES)] for key, said, _ in figures.rows_of(figures.OUT_ROWS, ret)]
         lines.append([f"{figures.INWARD_RC} Inward supplies with reverse charge", "", *(out[figures.INWARD_RC][v] for v in VALUES)])
         lines += [[said, "", "", *(of[h] for h in HEADS)] for said, of in (("4(C) Net ITC Available", figures.itc_net(sheet)), ("Tax paid by credit", {h: n["tax"][h] - n["after"][h] for h in HEADS}), ("Tax paid in cash", n["cash_tax"]),
                                                                           ("Interest", n["interest"]), ("Late fee", n["fee"]), ("Shortfall (make payment)", n["short"]))]
@@ -322,7 +328,7 @@ def make_summary(ret: GstReturn, user) -> GstKeptFile:
             of = held.get(s.key)
             if of:
                 lines.append([forms.label(ret.form, s.key, ret.period), of["count"], *(of[v] if of[v] is not None else "" for v in VALUES)])
-        sold = [of for key, of in held.items() if key not in ("HSN", "DOC")]
+        sold = [of for key, of in held.items() if key not in sums.NOT_IN_TOTAL]
         lines.append(["Total", sum(of["count"] for of in sold), *(sum((of[v] or ZERO for of in sold), ZERO) for v in VALUES)])
     lines = [[kept._plain(v) for v in line] for line in lines]
     k = kept.keep(ret.registration, GstKeptFile.SUMMARY_OF, f"Summary of {ret}", ret, columns=columns, rows=lines, message=f"{ret} as it stands now that the portal has taken it.",
@@ -340,6 +346,7 @@ def mark_ready(ret: GstReturn, user, note: str = "") -> GstReturn:
     ret = ret.take()
     _at(ret, SUMMARY, to="mark it ready to file")
     amend.refuse_incomplete(ret)
+    carried.refuse_blocked(ret)
     set_state(ret, READY, f"Reviewed: ready to file{'. ' + note.strip() if note.strip() else ''}", ready_at=timezone.now(), ready_by=user, ready_note=note.strip()[:300])
     return ret
 
@@ -386,6 +393,7 @@ def set_off(ret: GstReturn, user, data: dict) -> GstReturn:
         raise BusinessRuleError(f"The liability of {ret} was set off already.")
     _at(ret, READY, to="set off the liability")
     amend.refuse_open_correction(ret)
+    carried.refuse_blocked(ret)
     short = shortfall(ret)
     if any(short.values()):
         raise BusinessRuleError(f"Rs {rules.rupees(sum(short.values()))} is still to be paid in cash ({', '.join(f'{figures.NAMES[h]} Rs {rules.rupees(v)}' for h, v in short.items() if v)}). Make the payment first (e-Pay) and enter the challan here.",
@@ -428,6 +436,7 @@ def file(ret: GstReturn, user, day: dt.date, arn: str, understood: bool = False)
         raise BusinessRuleError(f"Set off the liability of {ret} first: {FORM_NAMES[ret.form]} is filed after the set-off.", code="set_off_first")
     amend.refuse_incomplete(ret)
     amend.refuse_open_correction(ret)
+    carried.refuse_barred(ret, day)
     if rule and rule.no_return_at in (AT_FILING, ALWAYS) and not understood:
         raise BusinessRuleError(" ".join(rule.sentences), code="confirm", details={"words": rule.sentences, "step": "file"})
     if not str(arn or "").strip():
@@ -591,7 +600,7 @@ def next_step(ret: GstReturn, last: GstPortalRequest | None = None) -> dict:
         if ret.form == "GSTR9C":
             return say("upload", "Upload", "Every figure by its table, for GSTN's offline utility. There the file is made and signed; then it is uploaded on the portal.")
         saves = ret.form in WITH_SET_OFF
-        return say("upload", "Save" if saves else "Upload", goes["said"] or (f"Saves {FORM_NAMES[ret.form]} on the portal." if saves else "Sends the return to the portal."))
+        return say("upload", "Save" if ret.form == "GSTR9" else "e-Return Upload", goes["said"] or (f"Saves {FORM_NAMES[ret.form]} on the portal." if saves else "Sends the return to the portal."))
     if state == WITH_ERROR:
         report = last.kept.filter(kind=GstKeptFile.ERROR_REPORT).order_by("-id").first() if last is not None else None
         return say("report", "Open the error report", "Correct the rows it names. Then validate and upload again.", kept=report.id if report else None)
@@ -604,8 +613,8 @@ def next_step(ret: GstReturn, last: GstPortalRequest | None = None) -> dict:
             short = shortfall(ret)
             if any(short.values()):
                 return say("epay", "e-Pay", f"Rs {rules.rupees(sum(short.values()))} is to be paid in cash before the liability can be set off.")
-            return say("setoff", "Set-off", "Sets the liability off against credit and cash. After this step the return cannot be changed.")
-        return say("file", "File", "The return is filed on the portal, and the acknowledgement number comes back.")
+            return say("setoff", "Set-off", " ".join(x for x in ("Sets the liability off against credit and cash. After this step the return cannot be changed.", carried.reminder(ret)) if x))
+        return say("file", "File", " ".join(x for x in ("The return is filed on the portal, and the acknowledgement number comes back.", carried.reminder(ret)) if x))
     if state == FILED:
         return say("copy", "Attach the filed return" if ret.arn else "Enter the acknowledgement number", "The return as it was filed (PDF) is kept with it, so nobody has to remember to keep a copy.")
     if state == COMPLETED:
@@ -643,7 +652,7 @@ def history(ret: GstReturn) -> list[dict]:
     out = []
     for r in ret.requests.filter(direction=UPLOAD).prefetch_related("attempts__user", "kept").order_by("-submitted_at", "-id"):
         files = {k.kind: k.id for k in sorted(r.kept.all(), key=lambda k: k.id)}
-        out.append({"id": r.id, "at": r.submitted_at, "reference": r.reference, "status": r.status, "status_label": r.standing, "by_hand": r.transport == BY_HAND, "outstanding": r.outstanding, "rows": len(r.sent_rows),
+        out.append({"id": r.id, "at": r.submitted_at, "reference": r.reference, "status": r.status, "status_label": r.standing, "by_hand": r.transport == BY_HAND, "outstanding": r.outstanding, "rows": len(r.sent_rows), "tables": whole.names(ret, r.whole),
                     "given_up": r.release_note if r.released_at else "", "completed_at": r.completed_at, "poll_after": r.poll_after, "due": bool(r.outstanding and r.transport != BY_HAND and (r.poll_after is None or r.poll_after <= timezone.now())),
                     "error_report": files.get(GstKeptFile.ERROR_REPORT), "file": files.get(GstKeptFile.UPLOAD_FILE), "report_state": {WITH_ERROR: "Failed: the report is not asked for yet", REPORT_ASKED: "Report requested", REPORT_READY: "Report ready"}.get(r.status, ""),
                     "attempts": [_attempt(a) for a in r.attempts.all()]})

@@ -12,7 +12,6 @@ const money = (v: string | null | undefined | boolean) => (v === null || v === u
 export default function GstAnnual({ ret, view, onClose }: { ret: number; view: string; onClose: () => void }) {
   if (view === "NEXT") return <NextYear ret={ret} onClose={onClose} />;
   if (view === "CERT") return <Certification ret={ret} onClose={onClose} />;
-  if (view === "R2A" || view === "R2B") return <Yearly key={view} ret={ret} which={view} onClose={onClose} />;
   return <Whole ret={ret} onClose={onClose} />;
 }
 
@@ -175,9 +174,10 @@ function PartyCard({ p, shut, busy, onPut, onAttach, onDetach }: { p: Party; shu
 
 // ---------------------------------------------------------------- the year against GSTR-2A and GSTR-2B
 
-function Yearly({ ret, which, onClose }: { ret: number; which: string; onClose: () => void }) {
+export function Yearly({ reg, which, on, part: first, onClose }: { reg: number; which: string; on: string; /** B2B, B2B RC or the notes */ part: string; onClose: () => void }) {
   const [view, setView] = useState("");
-  const q = useQuery({ queryKey: ["gst-yearly", ret, which, view], queryFn: () => gst.yearly(ret, which, view), gcTime: 0, staleTime: 0, placeholderData: (old) => old });
+  const [part, setPart] = useState(first);
+  const q = useQuery({ queryKey: ["gst-yearly", reg, which, on, part, view], queryFn: () => gst.yearly(reg, which, on, part, view), gcTime: 0, staleTime: 0, placeholderData: (old) => old });
   const d = q.data;
   const cols = d?.columns ?? [];
   return (
@@ -188,14 +188,15 @@ function Yearly({ ret, which, onClose }: { ret: number; which: string; onClose: 
         {d.missing.length > 0 && <div className="alert warn">{d.missing.join(" ")} Fetch it from the return screen first, or what is missing shows as a difference.</div>}
         <table className="list yearly-sum"><thead><tr><th />{cols.map((c) => <th key={c.name} className="num">{c.label}</th>)}</tr></thead>
           <tbody>{d.summary.map((s) => <tr key={s.label} className={s.strong ? "strong" : ""}><th scope="row">{s.label}</th>{cols.map((c) => <td key={c.name} className="num">{s[c.name] === null ? "" : money(s[c.name]) || "0"}</td>)}</tr>)}</tbody></table>
+        <div className="row"><span className="muted small">Documents</span><div className="seg" role="group" aria-label="Documents">{[...d.parts, { key: "", label: "All together", count: d.parts.reduce((n, p) => n + p.count, 0) }].map((p) => <button key={p.key} type="button" data-part={p.key || "ALL"} className={p.key === d.part ? "on" : ""} aria-pressed={p.key === d.part} onClick={() => { setPart(p.key); setView(""); }}>{p.label} <span className="small">{p.count}</span></button>)}</div></div>
         <div className="tabs" role="tablist">{d.views.map((v) => <button key={v.key} role="tab" className={`tab${v.key === d.view ? " on" : ""}`} aria-selected={v.key === d.view} onClick={() => setView(v.key)}>{v.label} <span className="muted small">{v.count}</span></button>)}</div>
         <div className="muted small">{d.remedy}</div>
         <div className="grid-scroll"><table className="list yearly-rows">
-          <thead><tr><th>From</th><th>Supplier</th><th>GSTIN</th><th>Document</th><th>Date</th><th>In</th>{cols.map((c) => <th key={c.name} className="num">{c.label}</th>)}<th>Credit taken in</th></tr></thead>
+          <thead><tr><th>From</th><th>Supplier</th><th>GSTIN</th><th>Document</th><th>Date</th><th>In</th>{d.with_rate && <th className="num">Tax Rate (%)</th>}{cols.map((c) => <th key={c.name} className="num">{c.label}</th>)}<th>Credit taken in</th></tr></thead>
           <tbody>{d.rows.flatMap((r) => r.sides.map((s, i) => <tr key={`${r.id}${s.origin}`} className={`${s.origin === "TWOB" ? "from-portal" : ""}${i === r.sides.length - 1 ? " pair-end" : ""}`}>
             <td className="nowrap">{s.of}</td><td>{s.supplier}{i === r.sides.length - 1 && r.notes.map((n) => <div key={n} className="muted small">{n}</div>)}</td><td>{s.gstin}</td><td className={r.differs.includes("doc_no") ? "differs" : ""}>{s.doc_no}<div className="muted small">{s.kind}</div></td><td className={`nowrap${r.differs.includes("doc_date") ? " differs" : ""}`}>{dmy(s.doc_date)}</td><td className="nowrap">{s.period}</td>
-            {cols.map((c) => <td key={c.name} className={`num${r.differs.includes(c.name) ? " differs" : ""}`}>{money(s[c.name as "igst"])}</td>)}<td>{i === 0 ? r.claimed_in.join(", ") || <span className="muted">not taken</span> : ""}</td></tr>))}
-            {!d.rows.length && <tr><td colSpan={7 + cols.length} className="muted">{d.none ? `No document of ${d.name} is kept for this year.` : "None."}</td></tr>}</tbody>
+            {d.with_rate && <td className="num">{s.rates}</td>}{cols.map((c) => <td key={c.name} className={`num${r.differs.includes(c.name) ? " differs" : ""}`}>{money(s[c.name as "igst"])}</td>)}<td>{i === 0 ? r.claimed_in.join(", ") || <span className="muted">not taken</span> : ""}</td></tr>))}
+            {!d.rows.length && <tr><td colSpan={7 + cols.length + (d.with_rate ? 1 : 0)} className="muted">{d.none ? `No document of ${d.name} is kept for this year.` : "None."}</td></tr>}</tbody>
         </table></div>
         {d.more > 0 && <div className="muted small">{d.more} more are not shown.</div>}
         <div className="muted small">{d.said} Differences of tax up to Rs {d.tolerance} are ignored ({d.tolerance_scope}).</div>

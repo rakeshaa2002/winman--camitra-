@@ -25,6 +25,8 @@ ASKED_FOR = {"GSTR4A_EXCEL": "GSTR4A", "GSTR2A_JSON": "GSTR2A", "GSTR2B_JSON": "
 
 def why_not(reg, form: str) -> str:
     """Why this cannot be asked of the portal from here, or ''."""
+    if form == "IMS":
+        return "Fetching from the Invoice Management System is not built yet. Download the file there (Services > Returns > IMS Dashboard > Offline > Download Json) and choose it here."
     form = "GSTR4A" if form == "GSTR4" else form
     try:
         way = adapter(transport_for(reg, form).transport)

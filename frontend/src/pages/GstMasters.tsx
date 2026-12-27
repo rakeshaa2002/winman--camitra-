@@ -51,7 +51,7 @@ export default function GstMasters() {
           {found.map((e) => (
             <tr key={e.id} className="clickable" onClick={() => setForm({ entry: e })}>
               {items ? <><td className="lead">{String(e.description)}</td><td>{e.is_service ? "Service" : "Goods"}</td><td>{String(e.hsn_code)}</td><td>{e.is_service ? <span className="muted">not needed</span> : named("units", e.uqc)}</td><td className="num">{String(e.gst_rate)}%</td><td>{cess(e)}</td></>
-                : <><td className="lead">{String(e.name)}</td><td>{String(e.gstin)}</td><td>{String(e.city)}</td><td>{named("states", e.state_code)}</td></>}
+                : <><td className="lead">{String(e.name)}</td><td>{String(e.gstin)}{e.kind ? <span className="badge" style={{ marginLeft: 8 }}>{e.kind === "UIN" ? "UIN holder" : "Composition"}</span> : null}</td><td>{String(e.city)}</td><td>{named("states", e.state_code)}</td></>}
               <td className="nowrap" onClick={(x) => x.stopPropagation()}><button className="btn sm" onClick={() => setForm({ entry: e })}>Change</button> <button className="btn sm danger" onClick={() => remove(e)}>Delete</button></td>
             </tr>
           ))}

@@ -55,7 +55,8 @@ def login(reg: GstRegistration, portal: str, user, purpose: str, period: str = "
     on record too; for that reason this cannot run inside a larger transaction. How it ended is added when it is over."""
     cred = GstCredential.objects.filter(registration=reg, portal=portal).first()
     if cred is None:
-        raise BusinessRuleError(f"No login is saved for {reg.gstin} on the {dict(PORTALS)[portal]}.", code="no_credentials")
+        where = " Add the GST portal user name under GSTIN details." if portal == GSP_PORTAL else ""
+        raise BusinessRuleError(f"No login is saved for {reg.gstin} on the {dict(PORTALS)[portal]}.{where}", code="no_credentials")
     with transaction.atomic(durable=True):
         use = GstCredentialUse.objects.create(registration=reg, portal=portal, user=user, purpose=purpose[:200], period=period[:30])
     outcome = "Failed"

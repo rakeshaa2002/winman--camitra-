@@ -14,7 +14,7 @@ from rest_framework.decorators import api_view
 from apps.core.exceptions import BusinessRuleError
 from apps.core.views import require_firm
 
-from . import amend, grid, kept, lifecycle, pay
+from . import amend, grid, kept, lifecycle, pay, undo
 from .models import GstChallan, GstKeptFile
 from .reading import reading
 from .views import _day, _outcome, _reg, _ret, reply, request_json
@@ -126,15 +126,18 @@ def delete_rows(request, ret_id, key):
     """{grid, rows: [ids]}: one confirmation for the set. What is only here is deleted and recorded; what the portal has is marked."""
     ret = _ret(request, ret_id)
     month = grid.month_of(ret, request.query_params.get("month"))
-    done = grid.take_away_many(ret, key, str(request.data.get("grid") or ""), request.data.get("rows") or [])
-    return reply({**grid.payload(ret, key, month), "done": done})
+    asked = request.data.get("rows") or []
+    with undo.step(ret, key, f"{len(asked)} rows deleted" if len(asked) > 1 else "Row deleted"):
+        done = grid.take_away_many(ret, key, str(request.data.get("grid") or ""), asked)
+    return reply({**grid.payload(ret, key, month), "steps": undo.standing(ret, key, request.user), "done": done})
 
 
 @api_view(["GET"])
 def originals(request, ret_id):
-    """?table=&q=: what was filed in earlier periods and can be amended in this return, and what cannot, with the reason."""
+    """?table=&schedule=&q=: what was filed in earlier periods and can be amended in this return, and what cannot, with the
+    reason."""
     q = request.query_params
-    return reply(amend.candidates(_ret(request, ret_id), str(q.get("table") or ""), str(q.get("q") or "")))
+    return reply(amend.candidates(_ret(request, ret_id), str(q.get("table") or ""), str(q.get("q") or ""), str(q.get("schedule") or "")))
 
 
 @api_view(["POST"])

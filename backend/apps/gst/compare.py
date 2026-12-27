@@ -16,7 +16,7 @@ from decimal import Decimal
 
 from django.db.models import Prefetch
 
-from . import figures, reconcile, rules, settings, sums
+from . import figures, ims_issued, reconcile, rules, settings, sums
 from .matching import CREDIT_NOTE, bare
 from .models import GstInwardDocument, GstInwardDocumentLine, GstReturn
 from .periods import Period, year_start
@@ -67,13 +67,13 @@ def _table(notice: str, title: str, first: str, second: str, rows: list, columns
 
 def _liability(ret: GstReturn, sheet, ignored) -> dict:
     corrected = figures.correction_of(ret)
-    sources = [*figures.sales_sources(ret), *([corrected] if corrected else [])]  # rule 88C: GSTR-1 as amended by GSTR-1A
-    declared = sums.outward(sources)
+    sources = [*figures.sales_sources(ret), *([corrected] if corrected and not figures.by_itself(ret) else [])]  # rule 88C: GSTR-1 as amended by GSTR-1A
+    declared = sums.outward(sources, extra=ims_issued.added_back(ret.registration, ret.period))
     paid = figures.outward_values(sheet, figures._from_sales(ret)) if sheet else {}
     rows = [_row(key, f"{key} {label}", declared[key], paid.get(key, {}), VALUES) for key, label in LIABILITY]
     first = figures.sales_of(ret)
     notes = ["" if first else f"GSTR-1 {ret.period.label} is not opened here yet, so it counts as nothing.", f"GSTR-1 {ret.period.label} is not recorded as filed: its figures are those entered so far." if first and first.filed_on is None else "", "" if sheet else f"GSTR-3B {ret.period.label} is not opened here yet, so it counts as nothing.",
-             "With IFF of the first months, if it was filed." if any(r.form == "IFF" for r in sources) else "", corrected and f"With {corrected}{'' if corrected.filed_on else ', which is not filed yet: its figures are those entered so far'}."]
+             "With IFF of the first months, if it was filed." if any(r.form == "IFF" for r in sources) else "", corrected and f"With {corrected}{'' if corrected.filed_on else ', which is not filed yet: its figures are those entered so far'}.", ims_issued.in_comparison(ret)]
 
     def says(more, off):
         if not more and not off:

@@ -50,21 +50,26 @@ ca-mitra/
     apps/gst/               GST: models.py (start there), periods.py, rules.py + seed_data.py (figures by date), registrations.py (type, scheme,
                             what is due), entries.py (rows and cells), history.py (over all periods), masters.py (goods, customers, suppliers),
                             forms.py (tables and columns of each form), grid.py (a schedule as a table), sums.py, hsn.py (HSN summary),
+                            series.py (documents issued against the numbers), links.py (a note and its invoice), whole.py (tables sent as a whole),
                             figures.py (forms with fixed rows), setoff.py (credit, cash, interest), screens.py (the return screen),
                             screen_views.py, reading.py (reads once per screen), services.py (work with the portal), adapters/, vault.py, settings.py,
                             einvoice.py (fetch first), drift.py (changed after it was sent),
                             matching.py (which purchase is which entry of GSTR-2B), reconcile.py (what is decided, what counts, what comes over from the
                             month before), recon_screen.py + recon_views.py, compare.py (GSTR-1, 2B and 3B before filing; only in GSTR-2A),
+                            ims.py (Invoice Management System: rules and answers), ims_screen.py + ims_views.py, ims_issued.py (what customers did),
+                            ims_file.py (answers for the portal),
                             lifecycle.py (the way of a return to the portal), validate.py (the checks before it), amend.py (amendments, GSTR-1A), kept.py
                             (records of what was deleted, refused or sent), pay.py (challans), filing_views.py,
                             annual.py (GSTR-9 and 9C as forms), yearend.py (a year across the returns it was declared in), annual_screen.py (their lines,
                             GSTR-9 -> GSTR-9C -> DRC-03), annual_checks.py, annual_recon.py (the year against GSTR-2A and 2B), annual_file.py,
-                            certify.py (who signs and files, DSC, documents), annual_views.py
+                            certify.py (who signs and files, DSC, documents), annual_views.py,
+                            menu.py (the menu "Forms" and the instructions) + menu_views.py, yearbook.py (the year's returns and statements in one list),
+                            paper.py + paper_files.py (copies to read: Excel and Word), tasks.py (forms filled in on the portal, as tasks)
     apps/gst/intake/        GST imports, on the staging of apps/imports: tally.py + mapping.py (columns of a register), portal_json.py (GSTR-1, 2A, 2B, 9),
                             gstr4a.py, workbook.py (Excel out and back), routing.py (which table a line goes to), board.py (what the lines come to),
                             targets.py (what is there already), formulas.py, base.py (commit and report), service.py (what the screen does), fetching.py,
                             typed.py (purchases typed into sheets)
-    tests/                  pytest suite (1032 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py; the deductions list: test_deductions.py; the salary screen: test_salary_part_b.py; the full salary lists: test_salary_part_c.py; the calculators: test_salary_part_d.py)
+    tests/                  pytest suite (1261 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py; the deductions list: test_deductions.py; the salary screen: test_salary_part_b.py; the full salary lists: test_salary_part_c.py; the calculators: test_salary_part_d.py)
   frontend/
     src/api.ts, types.ts    typed API client
     src/pages/              Login, Clients, ClientPage, Computations, Sheet, ItrInfo, Imports, ImportReview, PostFiling,
@@ -108,7 +113,7 @@ Demo clients: Meera Rao (the specimen Form 16 in `backend/apps/imports/tests_fix
 Checks:
 
 ```powershell
-cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 1032 tests
+cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 1261 tests
 cd frontend; npm run typecheck; npm run build
 ..\venv\Scripts\python.exe manage.py print_taxrules              # every rate and limit, for a CA to tick
 ```
@@ -570,14 +575,15 @@ Matched, with what differs; "Not the same invoice" takes them apart. What is com
 
 **ITC Availability** is Yes, No or Pending, or an amount for a part. Blank counts for a row of the books and does not count for a row that is only in
 GSTR-2B. A decision belongs to the document (GSTIN, number, date), so fetching or importing again changes figures and keeps decisions. Pending rows come
-over into the next period by themselves and keep the period they are pending since. "Complete" puts the result into GSTR-3B, and it follows every later
+over into the next period once, when it is opened for the first time, and keep the period they are pending since. "Complete" puts the result into GSTR-3B, and it follows every later
 change until GSTR-3B is recorded as filed; then the reconciliation is frozen.
 
 **Before filing.** "GSTR-1, 2B & 3B comparison" shows both differences the department sends notices for (DRC-01B, DRC-01C). They are also in the list on
 the return and in the window "Record as filed". GSTR-2B never changes after it was made: what a supplier declares later is only in GSTR-2A. "Only in
 GSTR-2A" (year screen) lists it once GSTR-2A of the year is fetched.
 
-**Room for IMS.** A row can carry an action taken before GSTR-2B and its date (`upstream_action`, `upstream_action_on`). Nothing fills them yet.
+**Room for IMS.** A row can carry an action taken before GSTR-2B and its date (`upstream_action`, `upstream_action_on`). The Invoice Management System
+(Part F) fills them.
 
 **What the portal has.** Every row knows whether it was sent. Then the columns that identify it are locked (each table names its own),
 a changed value marks it "to send again", and a deletion waits for the portal. This is decided in `save()` of the row, so an import
@@ -595,10 +601,133 @@ connection; the two browser ways are not built. The way is set per installation,
 is logged with person, period, purpose and outcome. When a captcha or a one-time password is needed, the work waits and goes on once
 somebody has typed it.
 
+### The working screen (Stage 6G, Part B)
+
+**Home page (`home.py`, `/gst/<id>/home`).** Year, kind of taxpayer, GSTIN, legal name, mobile number, the tick-box "GSTR-1, 3B - Quarterly
+Return & Monthly Payment", the forms of the year with how many are filed, and the lists of goods, customers and suppliers. Nothing is kept
+twice: the mobile number is that of the client, the tick-box changes the filing scheme of the GSTIN from the quarter that is chosen beside it.
+
+**The month (`screens.py`).** GSTR-3B, GSTR-1 (or IFF), GSTR-1A as a tick-box, GSTR-2B with its three lines of purchases, and last "Footnotes /
+Pending issues". Each line has its amounts, "…" and the filing stage: not sent, partly sent, on the portal, changed since, filed. The stage
+is worked out from the rows and is not kept. At first only B2B, HSN and Documents show; "{Click here to select items}" adds the others. A
+table with rows cannot be taken off the screen.
+
+**The sales of GSTR-3B from April 2026** come from GSTR-1, GSTR-1A and IFF by themselves (row `sales_fill_summary` of `gst_rate_param`; the day is
+data, not code). What is entered and not filed yet counts as well, and the table says so; such a GSTR-3B cannot be checked for upload until those
+are filed. Once it is checked or filed it keeps its figures. Before April 2026 the question is asked as before.
+
+**Undo and Redo (`undo.py`, table `gst_edit_step`).** Step by step for each table and person, for a day. A step is refused when somebody else changed
+the row since, when an import went over it, or when it went to the portal in between. Taking back is a change like any other: the record of changes
+has both. The purchases against GSTR-2B have their own undo in the browser, for the answers of the step that is open.
+
+**Excel of a form with fixed rows (`form_excel.py`).** Out with the figures or empty; back in, each figure that would change is shown with the old one
+before anything is entered, and all of them are one step to undo. A file of another GSTIN, table or period is refused. The purchases of a step go
+out as they stand on the screen (`recon_screen.workbook`).
+
+**Footnotes and pending issues (`remarks.py`, table `gst_remark`).** Numbered for each period; a number is not used again. A pending issue is cleared,
+with who and when, and can be opened again. A cleared one cannot be changed or deleted.
+
+### The tables of GSTR-3B (Stage 6G, Part C)
+
+**What can be typed (`figures.py`).** Every form lists its cells; a cell that is not in the list is blank on the screen and refused by the API. Totals
+and worked-out cells are refused as well. Table 3.1 has a "Total Tax" column. "ITC Reversed" has one row for rules 38, 42, 43 and s.17(5), as
+the portal has; the two rows of before were added together by migration `gst.0012`.
+
+**Inter-state supplies (`grid.py`, `figures._states`).** Three blocks: to unregistered persons, to composition taxable persons, to UIN holders. The
+kind comes from "Registered as" in the list of customers. A UIN is accepted there; its last character is not checked. From November 2025
+the table is read only and filled from GSTR-1, GSTR-1A and IFF: "Once GSTR-1 is filed: to change, file GSTR-1A."
+
+**Set-off (`setoff.py`, `figures.set_off`).** The use of the credit with the least cash is proposed. IGST credit goes first and has to be used up before
+the others; Central credit never pays State tax, nor the other way round; reverse-charge tax is paid in cash. A split that breaks one of these is
+refused with the reason. The cash available is kept by kind: tax, interest, late fee.
+
+**"Change..." on a worked-out cell (`figures.change`, POST `{change, reason}`).** For the current ITC, the outward tax payable, the negative liability and the
+use of the credit. A reason is needed and goes into the record of changes. "Back to what is worked out" removes the change. Net tax payable
+and the tax paid in cash are sums of these and are not changed themselves. A locked return has no "Change...".
+
+**Before filing (`carried.py`).** Tax below zero in an earlier month is taken off the tax of the next ones. The set-off and the filing are refused
+when more ITC is reclaimed than was reversed, when more reverse-charge ITC is taken than tax was paid, or when the return is more than three
+years past its due date. The balance of the two statements before this return is typed as the portal shows it, or comes from the return
+before if that was checked here. From February 2026 the screen reminds of the tab "Tax Liability Breakup" on the portal.
+
+### The tables of GSTR-1 (Stage 6G, Part D)
+
+**HSN-wise summary (`hsn.py`).** Two blocks from May 2025, "Registered Supplies" and "Unregistered Supplies / Exports"; before that one. A line is
+made from the invoices whose goods or service is chosen, and is grey: it is changed in the invoice. Under each block stands the taxable value of its
+tables, that of the summary and the difference for each rate; what is missing is entered there ("Add it here"). "HSN status" says for every line
+whether the portal will take it (in the list of the GST network, enough digits, unit). One that is not valid stops the upload.
+
+**Documents issued (`series.py`).** The series are read from the numbers of the return and entered with "Use it". Numbers that are missing in a series,
+outside every series or in two of them are named. From May 2025 a return with sales and nothing in this table cannot be checked for upload.
+
+**Credit and debit notes (`links.py`).** "Against Invoice No." offers the invoices of that customer, of earlier returns too. The link stays here: the
+portal has no field for it. A note above its invoice, or dated before it, is a warning.
+
+**Amendments.** Nine tick-boxes, one for each table; the old ticks were carried over by migration `gst.0013`. A tick shows the columns of the original
+at the end of its own table only, and "Amend a filed one..." offers what was filed in that table. The windows for amendments and for the
+tables each change their own half of the list.
+
+**What goes to the portal as a whole (`whole.py`).** Tables 12 and 13 are sent complete each time, with the lines made from the invoices. Until this
+part those lines were on the screen but not in the file. What was sent is kept with the request, so that a later change is seen.
+
+### Purchases and the reconciliation (Stage 6G, Part E)
+
+**B2B and B2B RC (`recon_screen.py`).** One screen for both, with the four steps and "Next". The columns stand in the order of the brief, with Total tax,
+Remarks, Mismatch Reason and Origin; the first three stay while the rest is scrolled (on a narrow screen only the first). "Others" has a list: credit not
+taken this month, all rows, the revised purchase register, pending rows. A remark belongs to the document, like its answer.
+
+**Credit and debit notes** have a table of their own without the steps. They are still counted, and found, in the four steps as well.
+
+**Reverse charge (`intake/typed.py`).** The sheet B2B refuses an invoice that GSTR-2B has under reverse charge, and a rate without tax; both are sent to
+the sheet B2B-RC. A register that is imported gets "Yes" where GSTR-2B says so, and a warning where a rate has no tax.
+
+**Pending rows (`reconcile.py`).** They come once. A row that is left pending after the next period was opened is announced there and comes with "Import
+pending rows from previous month". A row that is decided in its first period goes from the later ones at once, so that no credit is taken twice.
+
+### Invoice Management System (Stage 6G, Part F)
+
+Marked "CA to confirm" on the page. Open it with the button at GSTR-2B on the monthly screen.
+
+**Received (`ims.py`, `ims_screen.py`).** The documents the suppliers reported, each with Accept, Reject, Pending or No action. No action counts as accepted
+when GSTR-2B is made. A bill of entry cannot be rejected. A credit note can wait for one tax period, an invoice until the limit of s.16(4). Reverse-charge
+documents are not in IMS. "Accept what matches the books" answers only the rows the reconciliation calls Matched, and only on that click.
+
+**Accepting a credit note** asks how much ITC is given back: all, a part with a remark, or none.
+
+**GSTR-2B out of date.** An answer given after GSTR-2B was made marks it out of date. GSTR-3B is stopped until it is taken in again.
+
+**Issued (`ims_issued.py`).** What customers did to the client's documents. A rejected credit note is added back to 3.1 of GSTR-3B and shown there.
+
+**Files (`intake/ims_json.py`, `ims_file.py`).** The list comes from a file or, with a GSP, from the portal. The answers go out as a file. Nothing is filed
+from here.
+
+### The annual screen and the menu "Forms" (Stage 6G, Part G)
+
+**Annual.** The month picker on "Annual" shows the list of the year's data, GSTR-9, GSTR-9C, and the two yearly reconciliations with a line each for B2B,
+B2B RC and Credit / Debit notes (`annual_recon.py`). Only the tables of GSTR-2A have the column Tax Rate. While the year is not over, GSTR-9 says "Annual
+return filing is not yet started for current Financial Year".
+
+**The year's data (`yearbook.py`).** Every GSTR-1, GSTR-3B, 2A and 2B of the year: here or not, filed or not. With a GSP they are fetched one after the
+other. Without one, each file is downloaded on the portal and imported.
+
+**Forms (`menu.py`).** One menu for the GSTIN and the period on the screen. An item that cannot be used stays in the list and says why. The steps are those
+of the return screen (`lifecycle.py`); nothing is done a second way.
+
+**Copies on paper (`paper.py`, `paper_files.py`).** GSTR-1, GSTR-3B, the annual returns, the annual summary, the tax liability breakup, the data as per
+GSTR-1 and 2B, Table 8A. Each can be printed, saved as PDF by the browser, or downloaded for Excel and Word. They are for reading, not for the portal.
+
+**Forms filled in on the portal (`tasks.py`).** TDS & TCS credit, ITC-01, ITC-04, GSTR-10, and the replies to DRC-01B and DRC-01C are tasks: client,
+period, due date, status, ARN, documents. The forms themselves are not built. The list of the whole firm is at GST > Forms on the portal.
+
+**Table layouts.** A fixed row of GSTR-3B can name the dated rule it depends on (`figures.rows_of`), like the tables of GSTR-1. The rules proposed from the
+return of April 2027 are not built: they are proposals.
+
 ### GST points for the CA to confirm (`apps/gst/seed_data.py`)
 
-1. B2C Large limit: Rs 2,50,000 until 31-07-2024 and Rs 1,00,000 from 01-08-2024 (Notification 12/2024-CT). The brief had it from FY 2025-26.
-2. Rates of tax: 40% added from 22-09-2025. 0.1, 1, 1.5, 6 and 7.5 are in the list with no checked first day. 12% and 28% are still accepted.
+1. B2C Large limit: Rs 2,50,000 until 31-07-2024 and Rs 1,00,000 from 01-08-2024 (Notification 12/2024-CT). The corrected brief of 27-12-2026 says the same.
+2. Rates of tax: 40% added from 22-09-2025. 0.1, 1, 1.5, 6 and 7.5 are in the list with no checked first day. 12% and 28% are still accepted, with a
+   warning on documents dated from 22-09-2025: only a few notified items keep them, and which ones is for the CA to say. The rate goes by the date of the
+   invoice, so an old invoice amended later keeps its old rate.
 3. Fixed sum of PMT-06: 35% after a quarterly return, 100% of last month's cash tax after a monthly one.
 4. An uploaded invoice's date is locked, as in the brief. Winman lets it be changed and locks the customer's name.
 5. GSTR-3B: table 3.1 cannot be changed from July 2025 and table 3.2 from November 2025.
@@ -609,10 +738,15 @@ somebody has typed it.
 9. Which forms the GSP covers has to be asked of the provider.
 10. Sales on which the customer pays the tax (GSTR-1, table 4B) go into table 3.1(a) of GSTR-3B with their value and without tax.
 11. In the HSN summary by kind of customer (from May 2025) exports are counted with the unregistered.
-12. Credit is used in the order of s.49A, 49B and rule 88A: IGST first, then each tax for its own kind.
-13. Interest is divided by 365 days in leap years too. Money that was in the cash ledger since the due date bears none (rule 88B(1), proviso, from 10-07-2024).
+12. Credit is used in the order of s.49A, 49B and rule 88A: IGST first and fully, then each tax for its own kind. Central and State credit may pay IGST in
+    any split; the one with the least cash is proposed.
+13. Interest is divided by 365 days in leap years too. Money that was in the cash ledger since the due date bears none (rule 88B(1), proviso, from 10-07-2024). The
+    brief has it from January 2026, which is when the portal began to work it out so; the date of the rule was kept. The portal's own interest can be typed
+    beside ours and the difference is shown; the portal's is the final one.
 14. The fixed sum of PMT-06 is rounded up to the rupee. Interest on a self-assessed shortfall runs until the quarter's GSTR-3B is due.
-15. Table 14 of GSTR-1 (supplies through an e-commerce operator) is not included yet.
+15. Table 14 of GSTR-1 (supplies through an e-commerce operator) and its amendments are there from January 2024. Sales u/s 52 stay in B2B, B2CL and B2C
+    as well and are not counted twice; sales u/s 9(5) are entered there only and go to 3.1.1(ii) of GSTR-3B. The names of the fields in the portal's file
+    are not from an official layout: try one upload first. Table 15, for a client that is the operator itself, is not included.
 16. The B2C Large limit of an import goes by the date of the invoice, and only sales to another state are B2C Large. The brief names neither.
 17. Round off is put into the taxable value of the largest rate of the invoice, as in the brief. The tax is not worked out again for it.
 18. Purchases without a GSTIN and exempted purchases of a register are not taken into the table of purchases; the report counts them.
@@ -654,6 +788,41 @@ somebody has typed it.
 45. Tax paid is taken from the GSTR-3B kept here. If one of the year is missing, table 9 is called "not known", and it is not counted as still to be paid.
 46. Whether GSTR-9 and 9C are needed goes by the aggregate turnover (Rs 2 crore, Rs 5 crore) read from the portal. Without it, the preparer says so.
 47. DRC-03 is offered for tax by head. Interest is not worked out for it, and what table 16 has without a head is named to be added by hand.
+48. Negative liability is carried from 01-09-2024, only for sales below zero that were typed into GSTR-3B. A month whose credit notes are more than its sales
+    comes over from GSTR-1 as zero.
+49. The two statements (ITC reversed and reclaimed, from 01-08-2023; reverse-charge tax and ITC, from 01-08-2024) stop the filing here. By the advisory of
+    29-12-2025 the portal warns today and is to refuse "shortly"; it names no day.
+50. The limit of three years (s.39(11), from 01-10-2023) is held against GSTR-3B only. The law has it for GSTR-1, GSTR-4 and GSTR-9 too.
+51. The tab "Tax Liability Breakup" is reminded of from February 2026 (advisory of 16-03-2026).
+52. As 4(B)(1) of GSTR-3B is one row now, table 7 of GSTR-9 gets the whole of it in 7C with a warning. The preparer splits it between rules 38, 42, 43 and s.17(5).
+53. Tax paid in table 9 of GSTR-9 does not count negative liability that was used in the year.
+54. Table 15 of GSTR-1, for a client who is the e-commerce operator, is not built. Which details of the suppliers are needed is for the CA to say.
+55. The number of digits of the HSN code is asked of sales to consumers too. Up to Rs 5 crore of turnover the law leaves them free there.
+56. A code that is not in our copy of the list of HSN codes (27-12-2026) stops the upload. If the portal knows it, the list has to be renewed.
+57. Documents issued is needed from May 2025 in GSTR-1 when there are sales. In GSTR-1A its absence is a warning only.
+58. Tables 12 and 13 are sent as a whole, and one that was emptied is sent as deleted. This was not tried on the portal yet.
+59. "Revised Purchase register" is our reading, as the brief only names it: the books of the period with every correction, and the invoices that are only in
+    GSTR-2B and were set to Yes. A purchase of an earlier period that is still pending is not in it.
+60. The table of notes keeps the column ITC Availability, which the brief does not list. Without it a note could not be left pending or refused.
+61. A register that says "No" under Reverse Charge for a purchase with a rate and no tax is taken in with a warning. Typing it into B2B is refused.
+62. The Invoice Management System (Part F) is built from the portal's advisories and manual, not from a Winman screen. All of it needs a CA's approval.
+63. Its six rule rows and their dates: IMS from 01-10-2024; draft GSTR-2B on the 14th; a credit note may wait no period, and one period from 01-10-2025; the
+    reduction of ITC on accepting a credit note, and bills of entry, from 01-10-2025.
+64. A credit note rejected by a customer comes back into 3.1 of GSTR-3B in the period of the rejection, at the earliest the one after the note's own. Period and
+    amount can be changed. Amended credit notes are not added back by themselves.
+65. A bill of entry can wait without a limit of time here, because no limit was found for it.
+66. Giving back less ITC than the credit note has needs a remark.
+67. An answer given after GSTR-2B was made stops GSTR-3B here until GSTR-2B is taken in again.
+68. The layout of the IMS files, in and out, was not tried on the portal. E-commerce documents and bills of entry are not in the file; they are answered on the
+    portal. What customers did to the client's documents is typed in by hand.
+69. Due dates of the forms filled in on the portal (Part G), each with its first day: ITC-04 on the 25th of the month after the half-year or year, half-yearly
+    above Rs 5 crore of turnover in the year before (from 01-10-2021); ITC-01 within 30 days; GSTR-10 within three months; the replies to DRC-01B (from
+    26-12-2022) and DRC-01C (from 04-08-2023) within seven days. All can be changed on the task.
+70. TDS & TCS credit has no due date of its own. The due date of GSTR-3B is shown, because the credit has to be accepted before the tax is paid.
+71. ITC-04 for periods before 01-10-2021, when it was quarterly, is not followed.
+72. The tax liability breakup goes by the date of the invoice or note. An amendment counts with its difference in the month of what it amends. Tax on
+    reverse-charge purchases is not split, and interest on the tax of an earlier month is not worked out.
+73. "Annual return filing is not yet started" is shown until the last day of the year. The portal may open GSTR-9 later than that.
 
 ## Points for a CA to confirm (marked VERIFY in `apps/taxrules/seed_data.py`)
 
