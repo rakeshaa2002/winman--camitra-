@@ -42,7 +42,7 @@ def of_return(ret: TdsReturn):
 def as_json(c: TdsChallan, spent: Decimal, ret: TdsReturn | None = None) -> dict:
     mine = next((a for a in c.allocations.all() if ret and (a.purpose, a.fy, a.quarter) == (ret.purpose, ret.fy, ret.quarter)), None)
     codes = [{"code": x.code, "tax": x.tax} for x in c.codes.all()]
-    return {"id": c.id, "date": c.date, "section": c.section, "section_label": law.label_of(c.firm_id, c.section, c.date, c.purpose) if c.section else "", "codes": codes, "total": c.total, "serial_no": c.serial_no,
+    return {"id": c.id, "date": c.date, "section": c.section, "section_label": law.label_of(c.firm_id, c.section, law.challan_day(c), c.purpose) if c.section else "", "codes": codes, "total": c.total, "serial_no": c.serial_no,
             "bsr": c.bsr, "book_entry": c.book_entry, "minor_head": c.minor_head, "major_head": c.major_head, "check_state": c.check_state, "check_label": c.get_check_state_display(), "checked_at": c.checked_at,
             "check_differs": c.check_differs, "interest_here": mine.interest if mine else ZERO, "others_here": mine.others if mine else ZERO, "used": spent, "balance": c.tax_paid - spent, "deposited": c.tax_paid,
             "elsewhere": bool(ret) and (c.purpose, c.fy, c.quarter) != (ret.purpose, ret.fy, ret.quarter), "from": f"{law.form_of_year(c.purpose, c.fy).number}, Q{c.quarter} {c.fy}",
@@ -71,7 +71,7 @@ def save(tan: TanRegistration, fy: str, quarter: int, purpose: str, data: dict, 
     for f, param, label in (("bsr", "bsr_digits", "BSR code"), ("serial_no", "serial_digits", "Serial number")):
         if f in data:
             text = fields.text(data[f], 20, label)
-            most = int(law.need(param, c.date, tan.firm_id))
+            most = int(law.need(param, law.challan_day(c), tan.firm_id))
             if text and (not text.isdigit() or len(text) > most or (f == "bsr" and len(text) < most)):
                 raise BusinessRuleError(f"{label}: {'exactly' if f == 'bsr' else 'at most'} {most} digits.")
             setattr(c, f, text)
@@ -115,14 +115,15 @@ def _section(tan, c: TdsChallan, given) -> str:
     text = str(given or "").strip().upper().replace(" ", "")
     if not text:
         return ""
-    for s in law.sections(tan.firm_id, c.purpose, c.date):
+    day = law.challan_day(c)
+    for s in law.sections(tan.firm_id, c.purpose, day):
         if text in (s["code"], s["label"].upper(), s["section"].upper().replace(" ", "")):
             return s["code"]
-    raise BusinessRuleError(f"'{text[:20]}' is not a {law.on(c.date).words['code'].lower()} of this form.")
+    raise BusinessRuleError(f"'{text[:20]}' is not a {law.on(day).words['code'].lower()} of this form.")
 
 
 def _codes(c: TdsChallan, rows: list[dict]):
-    most = int(law.need("codes_per_challan", c.date, c.firm_id))
+    most = int(law.need("codes_per_challan", law.challan_day(c), c.firm_id))
     taken: dict[str, Decimal] = {}
     for r in rows:
         if not (r.get("code") or fields.amount(r.get("tax"), "Tax")):

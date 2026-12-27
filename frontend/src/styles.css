@@ -1170,3 +1170,17 @@ table.list tr.from-portal td, table.list tr.from-portal:hover td { background: #
   .tds-top > .field { flex: 1 1 40%; } .tds-top .select { width: 100%; }
   .sum-strip { position: static; } .tds-findings { max-height: 46vh; } .tds-findings .accept { flex-wrap: wrap; } .list-btn { margin-left: 0; }
 }
+/* TDS: files on their way into a return */
+.bring-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.bring-cards p { margin: 0; } .bring-cards .card { gap: 10px; } .plain-list.tight li { padding: 3px 0; border: 0; } ul.tight { margin: 0; padding-left: 18px; } ul.plain-list.tight { padding: 0; }
+.job-line { display: grid; gap: 8px; max-width: 560px; } .job-line progress { width: 100%; height: 10px; accent-color: var(--teal); }
+.import-choice { gap: 12px 24px; align-items: end; } .mode-pick { display: flex; gap: 18px; border: 1px solid var(--line); border-radius: 9px; background: #fff; padding: 6px 14px 9px; margin: 0; } .mode-pick legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.import-sums { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 0 0 4px auto; } .import-sums dt { font-size: 12px; color: var(--muted); } .import-sums dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.filter-chips { gap: 6px; } .chip-btn { border: 1px solid var(--line); border-radius: 14px; background: #fff; padding: 3px 11px; font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer; } .chip-btn .count { margin-left: 6px; font-variant-numeric: tabular-nums; }
+.chip-btn:hover { border-color: var(--teal); } .chip-btn.on { background: var(--indigo); border-color: var(--indigo); color: #fff; } .chip-btn.bad:not(.on) { color: var(--err); border-color: var(--err); } .chip-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.import-scroll { overflow: auto; max-height: max(320px, calc(100vh - 430px)); border: 1px solid var(--line); border-radius: 9px; background: #fff; } .import-table { min-width: 100%; } .import-table thead th { position: sticky; top: 0; z-index: 3; }
+.import-table td[role=button] { cursor: text; } .import-table td[role=button]:hover { background: var(--teal-soft); } .import-table td[role=button]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.grid-table tbody tr > td.wrong { background: var(--err-soft); box-shadow: inset 0 0 0 1px var(--err); } .grid-table tbody tr > td.moved { background: var(--indigo-soft); } .cell-text.was { font-size: 11.5px; color: var(--muted); text-decoration: line-through; }
+.import-table tr.detail-rows > td { background: #f8f9fd; padding: 8px 12px 12px 40px; white-space: normal; } .detail-block + .detail-block { margin-top: 10px; } .detail-block .grid-table { margin-top: 4px; border: 1px solid var(--line); } .row-remarks .link-btn { margin-right: 14px; }
+.tds-import .commit-bar { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -4px 14px rgba(20, 30, 70, .08); flex-wrap: wrap; }
+@media (max-width: 640px) { .import-sums { margin-left: 0; } .import-scroll { max-height: 60vh; } .mode-pick { flex-wrap: wrap; } .tds-import .commit-bar .btn { width: 100%; } }

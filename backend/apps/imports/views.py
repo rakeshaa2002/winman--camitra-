@@ -12,7 +12,9 @@ from apps.core.models import Client
 from apps.core.views import ay_param, require_firm
 
 from . import ais, comparison, form16, form26as, rollover, staging  # noqa: F401  (the importers register themselves)
-from .models import Form26ASEntry, StagedImport
+from .models import KINDS, Form26ASEntry, StagedImport
+
+OPEN_TO_ALL = ("", *(k for k, _ in KINDS))  # the files of GST and TDS have screens and rights of their own
 
 NOT_TRACES = ("This certificate was made by the employer's own software, not by TRACES. Such layouts differ, so some figures may have been read from the wrong line. "
               "Check every figure against the PDF.")
@@ -43,7 +45,7 @@ def import_json(imp: StagedImport, with_items=False) -> dict:
 
 
 def _get(request, pk) -> StagedImport:
-    return get_object_or_404(StagedImport.objects.select_related("client"), pk=pk, firm=require_firm(request), registration=None)
+    return get_object_or_404(StagedImport.objects.select_related("client"), pk=pk, firm=require_firm(request), registration=None, tds_tan=None, kind__in=OPEN_TO_ALL)
 
 
 def _client(request, client_id) -> Client:
@@ -64,7 +66,7 @@ def imports(request):
     """POST files (or pasted text) of any kind: what each one is, is found out from its contents unless `kind` says so."""
     firm = require_firm(request)
     if request.method == "GET":
-        qs = StagedImport.objects.filter(firm=firm, registration=None).select_related("client").prefetch_related("items")
+        qs = StagedImport.objects.filter(firm=firm, registration=None, tds_tan=None, kind__in=OPEN_TO_ALL).select_related("client").prefetch_related("items")
         asked = request.query_params
         qs = qs.filter(status=asked["status"]) if asked.get("status") else qs.exclude(status="discarded")
         for param, column in (("client", "client_id"), ("kind", "kind"), ("ay", "ay")):

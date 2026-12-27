@@ -14,7 +14,7 @@ from contextvars import ContextVar
 
 LAW = {"taxrules": ("TaxYear", "TaxYearParam", "HeadRule", "SectionRef"), "computation": ("SheetNode", "StatusHead"), "filing": ("ItrForm", "ItrField"), "documents": ("ValidationRule",),
        "gst": ("GstRateParam", "GstState", "GstFormRule", "GstDueDate"),
-       "tds": ("TdsLaw", "TdsForm", "TdsRule", "TdsParam", "TdsDueDate", "TdsCode", "TdsRight")}
+       "tds": ("TdsLaw", "TdsForm", "TdsRule", "TdsParam", "TdsDueDate", "TdsCode", "TdsRight", "TdsLayout")}
 
 _held: ContextVar[dict | None] = ContextVar("law_of_the_request", default=None)
 

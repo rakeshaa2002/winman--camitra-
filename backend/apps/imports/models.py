@@ -19,12 +19,13 @@ from apps.core.models import BaseModel, FirmScopedModel
 KINDS = [("FORM16", "Form 16"), ("26AS", "Form 26AS"), ("AIS", "AIS"), ("TIS", "TIS"), ("ROLLOVER", "Last year's data")]
 GST_KINDS = [("TALLY_SALES", "Tally sales register"), ("TALLY_PURCHASES", "Tally purchase register"), ("GSTR1_JSON", "GSTR-1 JSON"), ("GSTR1_TALLY", "GSTR-1 JSON of Tally"), ("GST_EXCEL", "Excel workbook of this software"),
              ("GSTR2A_JSON", "GSTR-2A JSON"), ("GSTR2B_JSON", "GSTR-2B JSON"), ("GSTR4A_EXCEL", "GSTR-4A Excel"), ("GSTR9_JSON", "GSTR-9 JSON"), ("GSTR9_HSN", "HSN summary of GSTR-9"), ("BOOKS_TYPED", "Purchases typed in"), ("IMS_JSON", "Invoice Management System (JSON)")]
+TDS_KINDS = [("TDS_BOOK", "TDS workbook"), ("TDS_OWN", "Excel of the client"), ("TDS_FILE", "Return file"), ("TDS_PAID", "Challans of the bank")]
 ORIGINS = [("FILE", "A file, or typed in"), ("PORTAL", "The portal")]
 IMPORT_STATUS = [
-    ("waiting", "Waiting for the portal"), ("columns", "Columns to be assigned"),
+    ("waiting", "Waiting for the portal"), ("reading", "Being read"), ("columns", "Columns to be assigned"),
     ("parsed", "Read - waiting for review"), ("needs_password", "Needs the file's password"),
     ("unmatched", "No client with this PAN"), ("refused", "Not for this return"), ("scanned", "Scanned - no text layer"),
-    ("failed", "Could not be read"), ("posted", "Committed"), ("discarded", "Discarded"),
+    ("failed", "Could not be read"), ("posted", "Committed"), ("discarded", "Discarded"), ("undone", "Taken back"),
 ]
 
 
@@ -33,7 +34,7 @@ def import_path(instance, filename):
 
 
 class StagedImport(FirmScopedModel):
-    kind = models.CharField(max_length=16, choices=KINDS + GST_KINDS, blank=True, default="", help_text="Blank until the file could be opened")
+    kind = models.CharField(max_length=16, choices=KINDS + GST_KINDS + TDS_KINDS, blank=True, default="", help_text="Blank until the file could be opened")
     file = models.FileField(upload_to=import_path, max_length=300, blank=True, default="", help_text="Blank for last year's data, which comes from a return")
     source_return = models.ForeignKey("computation.Computation", null=True, blank=True, on_delete=models.CASCADE, related_name="+", help_text="Last year's data: the return it is taken from")
     original_name = models.CharField(max_length=255)
@@ -64,6 +65,9 @@ class StagedImport(FirmScopedModel):
     layout = models.JSONField(default=dict, blank=True, help_text="Sheet, row of the headings, what each column is")
     ledger_map = models.ForeignKey("imports.LedgerMap", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     ret = models.ForeignKey("gst.GstReturn", null=True, blank=True, on_delete=models.SET_NULL, related_name="+", help_text="The return it went into")
+    # TDS: whose TAN and which return. Blank until a return file has said whose it is
+    tds_tan = models.ForeignKey("tds.TanRegistration", null=True, blank=True, on_delete=models.CASCADE, related_name="imports")
+    tds_ret = models.ForeignKey("tds.TdsReturn", null=True, blank=True, on_delete=models.SET_NULL, related_name="imports")
     outcome = models.JSONField(default=dict, blank=True, help_text="What the commit did: how many rows were new, replaced, kept")
 
     class Meta:
@@ -71,6 +75,11 @@ class StagedImport(FirmScopedModel):
 
     def __str__(self):
         return f"{self.get_kind_display() or 'Document'} {self.original_name} ({self.status})"
+
+    def _audit_entries(self, before, is_new, user):
+        """What was read from a TDS file stays out of the change log: it has PANs and TANs in it. What it did to the records is there."""
+        entries = super()._audit_entries(before, is_new, user)
+        return [e for e in entries if e.field not in ("layout", "outcome", "exceptions")] if self.kind.startswith("TDS_") else entries
 
 
 class StagedItem(BaseModel):

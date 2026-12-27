@@ -1,5 +1,6 @@
 """manage.py seed_tds -- the Acts, form numbers, rates, limits, due dates and code lists of TDS and TCS. Safe to run again: only what
 differs is written, and only on the common rows. A firm's own copies are never touched."""
+import datetime as dt
 import json
 from decimal import Decimal
 from pathlib import Path
@@ -9,7 +10,7 @@ from django.db import transaction
 
 from apps.gst.management.commands.seed_gst import _put
 from apps.tds import seed_data as data
-from apps.tds.models import TdsCode, TdsDueDate, TdsForm, TdsLaw, TdsParam, TdsRight, TdsRule
+from apps.tds.models import TdsCode, TdsDueDate, TdsForm, TdsLaw, TdsLayout, TdsParam, TdsRight, TdsRule
 
 OFFICIAL = Path(__file__).resolve().parents[2] / "official"
 NUMBERS = ("rate", "limit", "single_limit", "no_pan_rate")
@@ -36,6 +37,10 @@ def seed():
         for right, _ in TdsRight.RIGHTS:
             _put(TdsRight, {"firm": None, "role": role, "right": right}, {"allowed": right in data.RIGHTS[role]})
     _codes()
+    for row in json.loads((OFFICIAL / "layouts.json").read_text(encoding="utf-8")):
+        found_by = {k: row.pop(k) for k in ("law", "purpose", "part", "kind", "version")}
+        values = {**row, "valid_from": dt.date.fromisoformat(row["valid_from"]), "valid_to": dt.date.fromisoformat(row["valid_to"]) if row["valid_to"] else None}
+        _put(TdsLayout, found_by, values)
 
 
 def _codes():

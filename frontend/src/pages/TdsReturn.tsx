@@ -62,6 +62,7 @@ export default function TdsReturn() {
         <label className="field"><span>Year</span><select className="select" aria-label="Year" value={h.fy} onChange={(e) => move({ fy: e.target.value })}>{h.years.map((y) => <option key={y.fy} value={y.fy}>{y.label}</option>)}</select></label>
         <label className="field"><span>Form</span><select className="select" aria-label="Form" value={h.purpose} onChange={(e) => move({ purpose: e.target.value })}>{h.forms.map((f) => <option key={f.purpose} value={f.purpose} title={f.title}>{f.form}</option>)}</select></label>
         <label className="field"><span>Quarter</span><select className="select" aria-label="Quarter" value={h.quarter} onChange={(e) => move({ quarter: Number(e.target.value) })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+        <Link className="btn sm" to={`/tds/returns/${h.id}/import`} title="Excel, old return files and challans of the bank" onClick={(e) => { if (!leave()) e.preventDefault(); }}>Import and export</Link>
         <div className="stands"><Status code={h.status} label={h.status_label} />{h.due_date && <span className={`small${h.late ? " minus" : " muted"}`}>Due {dmy(h.due_date)}</span>}</div>
       </header>
       <div className="muted small">Form {h.form}: {h.title}. {h.period.label}. {h.act}.{h.chain.length > 1 && <> {h.chain.map((c) => (c.id === h.id ? <b key={c.id}> {c.label}</b> : <Link key={c.id} to={`/tds/returns/${c.id}`}> {c.label}</Link>))}</>}</div>

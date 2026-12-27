@@ -109,7 +109,7 @@ def deposited_and_used(ret: TdsReturn) -> list[dict]:
         used = spent.get(c.pk, ZERO)
         short = used - c.tax_paid
         codes = [c.section] if c.section else [x.code for x in c.codes.all()]
-        out.append({"id": c.id, "no": n, "date": c.date, "serial_no": c.serial_no, "bsr": c.bsr, "code": ", ".join(law.label_of(ret.firm_id, x, c.date, c.purpose) for x in codes if x), "deposited": c.tax_paid, "used": used, "short": short,
+        out.append({"id": c.id, "no": n, "date": c.date, "serial_no": c.serial_no, "bsr": c.bsr, "code": ", ".join(law.label_of(ret.firm_id, x, law.challan_day(c), c.purpose) for x in codes if x), "deposited": c.tax_paid, "used": used, "short": short,
                     "result": SHORT if short > 0 else EXCESS if short < 0 else RIGHT, "check_state": c.check_state, "check_label": c.get_check_state_display(), "checked_at": c.checked_at, "differs": c.check_differs})
     return out
 

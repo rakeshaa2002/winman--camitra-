@@ -38,6 +38,15 @@ def of_year(fy: str) -> TdsLaw:
     return on(start_of(fy))
 
 
+def challan_day(c) -> dt.date:
+    """
+    The day whose sections, codes and limits hold for a challan: one inside its own year.
+    The tax of March is deposited in April, and the day of deposit does not decide the Act.
+    """
+    year = Period.year(c.fy)
+    return min(max(c.date, year.start), year.end)
+
+
 def get(code: str) -> TdsLaw:
     return next(row for row in laws() if row.code == code)
 

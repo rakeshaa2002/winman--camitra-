@@ -323,7 +323,7 @@ def remarks(ret: TdsReturn, row: TdsDeduction, spent: dict[int, Decimal], codes:
         c = row.challan
         allowed = codes.get(c.pk, set())
         if allowed and row.code not in allowed:
-            labels = ", ".join(sorted(law.label_of(ret.firm_id, x, c.date, c.purpose) for x in allowed))
+            labels = ", ".join(sorted(law.label_of(ret.firm_id, x, law.challan_day(c), c.purpose) for x in allowed))
             say("warning", "code", f"The challan is for {words['code'].lower()} {labels}.")
         if spent.get(c.pk, ZERO) > c.tax_paid:
             say("warning", "challan", f"The challan is used for {rupees(spent[c.pk] - c.tax_paid)} more than was deposited.")

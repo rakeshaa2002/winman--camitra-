@@ -10,7 +10,7 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 | 2T | The four main screens | Done |
 | 3T | Salary return (24Q / 138) | Done |
 | 4T | Checks, interest, late fee, error list | Done. Whole test suite with it: 1,443 passed (27-12-2026). 0T to 4T installed on the office PC the same day, client data unchanged |
-| 5T | Imports | In work |
+| 5T | Imports | Done. Whole test suite with it: 1,485 passed (27-12-2026). Installed on the office PC the same day, client data unchanged |
 | 6T to 11T | | Not begun |
 
 ## Where the code is
@@ -74,6 +74,17 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 - **Error list** at the foot of every screen of the return. It stays open; a click opens the exact cell. Errors have to be corrected. A warning can stay with a reason and a name; when its text changes, it asks again.
 - Tests: all figures of 6.7 are in `test_tds_stage4.py` and pass. The row "Faijas M I" of the video is not used, as the prompt says.
 
+## Stage 5T
+
+- One road for every import: upload, look through, save. Nothing is written before "Save" is pressed. Each row says add, change, same, error or skip, with counts and totals. The last import can be undone, as long as nothing was changed after it.
+- **Excel** (.xlsx, no macros): blank format, format with my data, data only (quarter or year). ADD, or REPLACE ALL, which says how many rows go and has Cancel as the default. The file comes back with wrong cells in red and a column of reasons. Own Excel files: columns are matched once and remembered for the client. For Quarter 4 also the salary sheets.
+- **Old return files** (.txt, .fvu, .tds, also inside a ZIP with a password the user types): TAN, form, year and quarter come from the file; a file of another TAN is refused. The section of a challan is filled from its deductions. Many files at once run in the background and can create the missing TANs.
+- **Challans**: receipts (PDF) and lists of payments. Matched by BSR, date and serial number; other years are left out with the reason.
+- The layouts of all 18 official formats are rows (`TdsLayout`, from `official/layouts.json`), used for reading here and for writing in 6T.
+- Tests: `test_tds_stage5.py`, `test_tds_stage5_salary.py`; the four published samples of Protean are read and compared (`tests/tds_samples/`). Export and import again gives no change; a bad row saves nothing from that row and names the cell; another TAN is refused. In the browser: four scripts (Excel, own Excel, return file with undo, many files).
+- Found and corrected on the way: the year of an old-law challan was taken from the wrong day (`law.challan_day`); two sheets with nearly the same name ("Deduction", "Deductions") were both read as TDS rows, so the Chapter VI-A sheet is now called "Deductions from income"; the list did not refresh after a cell was corrected.
+- 7.4 (from the client's books) is **left out**: CA Mitra has no books module.
+
 ### Not tried with real files
 
 | What | Why | What is needed |
@@ -81,6 +92,7 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 | Result file of the PAN check | No public description of the file was found. The reader goes by the headings and words in it | One real file |
 | Challan receipt (PDF) | Written from the known wording of the receipt | One real receipt |
 | CSI file | The layout is not published. The file is refused with a message | One real file, or the layout |
+| Consolidated file (.tds) of TRACES | Its layout is published nowhere. It is read by the positions of the regular format; a line that does not fit is refused, not guessed at | One real file with its password |
 | PAN service | No contract yet | Name and papers of the provider |
 
 ## Decisions (tell me if one should be different)

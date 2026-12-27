@@ -248,6 +248,24 @@ class TdsCode(BaseModel):
         constraints = [models.UniqueConstraint(fields=["law", "kind", "purpose", "code"], name="tds_code_once")]
 
 
+class TdsLayout(BaseModel):
+    """One official file format: every record with its fields in order. A return remembers the version it was made with."""
+    law = models.CharField(max_length=4)
+    purpose = models.CharField(max_length=12, choices=QUARTERLY)
+    part = models.CharField(max_length=2, blank=True, default="")      # Q4: the salary return of the fourth quarter has its own
+    kind = models.CharField(max_length=10, choices=RETURN_KINDS, default=REGULAR)
+    version = models.CharField(max_length=10)
+    valid_from = models.DateField()
+    valid_to = models.DateField(null=True, blank=True)
+    records = models.JSONField()  # record -> [[our name of the field, what the format calls it, type, length, M or O], ...]
+    source = models.CharField(max_length=200, blank=True, default="")
+    audit_exclude = ("records",)
+
+    class Meta:
+        ordering = ["law", "purpose", "part", "kind", "-valid_from"]
+        constraints = [models.UniqueConstraint(fields=["law", "purpose", "part", "kind", "version"], name="tds_layout_once")]
+
+
 # ---------------------------------------------------------------- who deducts
 
 class TanRegistration(NumbersMasked, FirmScopedModel):
@@ -678,6 +696,34 @@ class TdsCertificate(BaseModel):
     class Meta:
         ordering = ["deductee__name", "id"]
         constraints = [models.UniqueConstraint(fields=["ret", "deductee", "form"], name="tds_certificate_once")]
+
+
+class TdsJob(models.Model):
+    """A large file that is being gone through beside the web request. Its lines are written on a connection of their own, so that the
+    screen sees how far it is while nothing of the work itself is saved yet."""
+    RUNNING, DONE, FAILED = "RUNNING", "DONE", "FAILED"
+    staged = models.ForeignKey("imports.StagedImport", on_delete=models.CASCADE, related_name="tds_jobs")
+    what = models.CharField(max_length=10)          # REVIEW or SAVE
+    state = models.CharField(max_length=8, default=RUNNING)
+    doing = models.CharField(max_length=80, blank=True, default="")
+    done = models.PositiveIntegerField(default=0)
+    total = models.PositiveIntegerField(default=0)
+    error = models.CharField(max_length=500, blank=True, default="")
+    details = models.JSONField(default=dict)
+    by = models.ForeignKey("core.User", null=True, on_delete=models.SET_NULL, related_name="+")
+    started_at = models.DateTimeField(default=timezone.now)
+    beat_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+
+
+class TdsUndo(models.Model):
+    """What an import changed, so that the last one can be taken back: the records it made, and those it changed or deleted as they were."""
+    staged = models.OneToOneField("imports.StagedImport", on_delete=models.CASCADE, related_name="tds_undo")
+    data = models.JSONField(default=dict)
+    undone_at = models.DateTimeField(null=True, blank=True)
+    undone_by = models.ForeignKey("core.User", null=True, on_delete=models.SET_NULL, related_name="+")
 
 
 # ---------------------------------------------------------------- who may do what

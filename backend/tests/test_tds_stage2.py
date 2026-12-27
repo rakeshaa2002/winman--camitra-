@@ -145,6 +145,21 @@ def test_d_an_old_challan_has_one_section(api, tan):
     assert "The challan is for section 194C" in remarks_of(rows_of(api, ret)[0])
 
 
+def test_the_day_of_deposit_does_not_decide_the_act(api, tan):
+    """Tax of March 2026 deposited in April 2026 stays under the 1961 Act; the same day in a return of the new year is the new Act."""
+    for purpose, label, code in (("RESIDENT", "194C", "94C"), ("SALARY", "192", "92B")):
+        old = ret_of(tan, purpose, fy="2025-26", quarter=4)
+        url = f"/api/tds/returns/{old.id}/challans"
+        got = ok(api.post(url, {"date": "30-04-2026", "tax": "3000", "code": code, "bsr": "0510032", "serial_no": "7" if purpose == "SALARY" else "8"}, format="json"), 201)["saved"][0]
+        assert TdsChallan.objects.get(pk=got).section == code
+        assert rows_of(api, old, "challans")[0]["values"]["code"] == label
+        refused(api.post(url, {"date": "30-04-2026", "tax": "3000", "code": "1023"}, format="json"), "'1023' is not a section of this form")
+    new = ret_of(tan)
+    url = f"/api/tds/returns/{new.id}/challans"
+    ok(api.post(url, {"date": "30-04-2026", "tax": "3000", "code": "1023"}, format="json"), 201)
+    refused(api.post(url, {"date": "30-04-2026", "tax": "3000", "code": "94C"}, format="json"), "'94C' is not a payment code of this form")
+
+
 # ---------------------------------------------------------------- 4.5: what is pointed out while typing
 
 def test_warnings_of_dates(api, tan):

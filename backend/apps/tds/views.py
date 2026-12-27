@@ -303,8 +303,8 @@ def one_challan(request, ret_id: int, challan_id: int):
 def challan_use(request, challan_id: int):
     c = _challan(request, challan_id)
     with reading():
-        return reply({"id": c.id, "date": c.date, "serial_no": c.serial_no, "bsr": c.bsr, "tax": c.tax, "codes": [{"code": x.code, "tax": x.tax, "label": law.label_of(c.firm_id, x.code, c.date, c.purpose)} for x in c.codes.all()],
-                      "most": int(law.need("codes_per_challan", c.date, c.firm_id)), **challans.where_used(c)})
+        return reply({"id": c.id, "date": c.date, "serial_no": c.serial_no, "bsr": c.bsr, "tax": c.tax, "codes": [{"code": x.code, "tax": x.tax, "label": law.label_of(c.firm_id, x.code, law.challan_day(c), c.purpose)} for x in c.codes.all()],
+                      "most": int(law.need("codes_per_challan", law.challan_day(c), c.firm_id)), **challans.where_used(c)})
 
 
 # ---------------------------------------------------------------- deductions

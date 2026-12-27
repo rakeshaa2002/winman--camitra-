@@ -31,7 +31,7 @@ from .models import StagedImport, StagedItem
 from .parser import PasswordNeeded, open_pdf
 
 MAX_BYTES = 10 * 1024 * 1024
-CLOSED = ("posted", "discarded")
+CLOSED = ("posted", "discarded", "undone")
 
 # Why a figure of the document did not go into the return
 REASONS = {
@@ -237,7 +237,7 @@ def _stored(imp: StagedImport) -> bytes:
 
 def _refuse_closed(imp: StagedImport):
     if imp.status in CLOSED:
-        raise BusinessRuleError("Already committed." if imp.status == "posted" else "This import was discarded.")
+        raise BusinessRuleError({"posted": "Already committed.", "undone": "This import was taken back. Upload the file again."}.get(imp.status, "This import was discarded."))
 
 
 def _only_documents(imp: StagedImport):

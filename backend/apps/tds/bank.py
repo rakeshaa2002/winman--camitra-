@@ -45,6 +45,7 @@ class Paid:
     tan: str = ""
     parts: dict = field(default_factory=dict)  # tax, surcharge, cess, interest, fee, other
     source: str = ""
+    fy: str = ""  # the year the receipt itself names
 
     def says(self) -> dict:
         out = {k: v for k, v in (("bsr", self.bsr), ("date", self.date), ("serial_no", self.serial_no), ("total", self.total), ("code", self.code), ("minor_head", self.minor_head)) if v not in ("", None)}
@@ -87,7 +88,16 @@ def of_text(text: str, source: str = "") -> Paid | None:
     if parts and total is not None and sum(parts.values(), ZERO) != total:
         parts = {}  # not read rightly: the sum alone is compared then
     return Paid(found["bsr"], _day(found["date"]), found["serial_no"].zfill(5), total if total is not None else sum(parts.values(), ZERO) if parts else None, found.get("code", "").upper(), found.get("minor", ""),
-                found.get("tan", "").upper(), parts, source)
+                found.get("tan", "").upper(), parts, source, _year(text))
+
+
+def _year(text: str) -> str:
+    """2025-26, from "Financial Year: 2025-26", "Tax Year 2026-27" or "Assessment Year 2026-27"."""
+    m = re.search(r"(financial|tax|assessment)\s*year\s*[:\-]?\s*(20\d\d)\s*[-/]\s*(\d{2,4})", text, re.I)
+    if not m or int(m[3][-2:]) != (int(m[2]) + 1) % 100:
+        return ""
+    first = int(m[2]) - (m[1].lower() == "assessment")
+    return f"{first}-{(first + 1) % 100:02d}"
 
 
 def _receipts(name: str, raw: bytes) -> list[Paid]:
@@ -184,7 +194,7 @@ def differences(c: TdsChallan, paid: Paid) -> dict:
 def _code(c: TdsChallan, text: str) -> str:
     """94C and 194C are one section."""
     t = str(text).upper().replace(" ", "")
-    return next((s["code"] for s in law.sections(c.firm_id, c.purpose, c.date) if t in (s["code"], s["label"].upper())), t)
+    return next((s["code"] for s in law.sections(c.firm_id, c.purpose, law.challan_day(c)) if t in (s["code"], s["label"].upper())), t)
 
 
 def pair(held: list[TdsChallan], paid: list[Paid]) -> list[tuple[TdsChallan, Paid]]:

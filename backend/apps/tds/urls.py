@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import check_views, views
+from . import check_views, intake_views, views
 
 urlpatterns = [
     path("tds/tans", views.tans),
@@ -40,6 +40,14 @@ urlpatterns = [
     path("tds/returns/<int:ret_id>/challans/<int:challan_id>/check", check_views.mark_challan),
     path("tds/payees/<int:payee_id>/check", check_views.mark_pan),
     path("tds/files/<int:pk>", check_views.one_file),
+    path("tds/returns/<int:ret_id>/workbook/<str:what>", intake_views.workbook),
+    path("tds/returns/<int:ret_id>/imports", intake_views.of_return),
+    path("tds/imports", intake_views.of_firm),
+    path("tds/imports/save", intake_views.save_many),
+    path("tds/imports/<int:pk>", intake_views.one),
+    path("tds/imports/<int:pk>/rows", intake_views.rows),
+    path("tds/imports/<int:pk>/marked", intake_views.marked),
+    path("tds/imports/<int:pk>/<str:what>", intake_views.step),
     path("tds/reveal", views.reveal),
     path("tds/rates", views.rate_book),
     path("tds/rates/<str:kind>", views.add_rate),
