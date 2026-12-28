@@ -47,7 +47,7 @@ export interface Rule extends LawRow {
 export interface Param extends LawRow { parameter: string; option: string; value: string; unit: string; description: string }
 export interface Due extends LawRow { what: string; what_label: string; purpose: string; purpose_label: string; group: string; quarter: number; month: number; months_later: number; day: number; days_later: number; only_for: string | null; date: string | null; description: string }
 export interface RateBook { fy: string; act: string; words: Record<string, string>; years: YearOf[]; rules: Rule[]; params: Param[]; dues: Due[]; to_confirm: number; count: number; limit_types: Choice2[]; payees: Choice2[]; forms: Choice2[]; can: Rights }
-export type Revealed = "tan" | "payee" | "deductor" | "person" | "party";
+export type Revealed = "tan" | "payee" | "deductor" | "person" | "party" | "payer" | "buyer";
 export interface RightTable { roles: Choice2[]; rights: Choice2[]; given: { role: string; right: string }[]; partner: boolean }
 
 export interface SalaryTable extends TableOf { not_loaded: string; note: string }
@@ -94,6 +94,9 @@ export interface BankFile { rows: { id: number; date: string; serial_no: string;
 /** A file, and whether what is in it is saved or only shown. */
 const sent = (file: File, save: boolean) => { const f = new FormData(); f.append("file", file); if (save) f.append("save", "1"); return f; };
 const at = (ret: number) => `/tds/returns/${ret}`;
+/** A text about tax deducted, in the words of the return: collected, collector and collectee for TCS. All of them have the same stem. */
+export const told = (of: { purpose: string }, text: string) => of.purpose === "TCS" ? text.replace(/Deduct/g, "Collect").replace(/deduct/g, "collect") : text;
+
 export const tds = {
   tans: () => http.get<TanList>("/tds/tans"),
   addTan: (data: Values) => http.post<Tan>("/tds/tans", data),

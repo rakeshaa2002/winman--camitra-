@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../api";
 import { dmy, dmyTime, errorText, inr, today } from "../format";
-import { tds } from "../tdsApi";
+import { tds, told } from "../tdsApi";
 import type { Header } from "../tdsApi";
 import { certs } from "../tdsCertsApi";
 import type { CertLine, CertPage, CertState, Found, FoundAction, FoundFile } from "../tdsCertsApi";
@@ -31,7 +31,7 @@ export default function TdsCertificates({ head }: { head: Header }) {
       <Failed error={error} />
       <section className="card stack">
         <div className="row wrap"><h3>Form {d.form}, {d.salary ? `for ${head.fy}` : `Q${head.quarter} ${head.fy}`}</h3><span className="grow" />{d.links.TRACES && <a className="btn" href={d.links.TRACES.url} target="_blank" rel="noreferrer">Open TRACES</a>}</div>
-        {none ? <p>No tax was deducted in this return, so nobody gets a certificate.</p> : <dl className="file-totals">
+        {none ? <p>{told(head, "No tax was deducted in this return, so nobody gets a certificate.")}</p> : <dl className="file-totals">
           <div><dt>To give</dt><dd data-needed>{d.needed}</dd></div><div><dt>Given</dt><dd>{d.counts.SENT ?? 0}</dd></div>
           {d.due && <div className={d.overdue ? "minus" : ""}><dt>Last day</dt><dd>{dmy(d.due)}</dd></div>}{d.overdue > 0 && <div className="minus"><dt>Overdue</dt><dd data-overdue>{d.overdue}</dd></div>}</dl>}
         {d.correction && <p className="muted small">{d.correction} counts here. Ask TRACES again for the payees it changed.</p>}

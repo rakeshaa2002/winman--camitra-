@@ -17,7 +17,7 @@ from apps.gst.paper import AMOUNT, COUNT, DATE, NUMBER, TEXT, Paper, Table
 
 from . import checks, draft, interest, law, returns
 from .correct.paper import changes
-from .models import SALARY, TdsFile, TdsReturn
+from .models import SALARY, TCS, TdsFile, TdsReturn
 from .rights import masked
 
 ZERO = Decimal(0)
@@ -85,7 +85,17 @@ WITH_NUMBERS = ("draft", "changes")  # these can be asked for with the whole PAN
 def make(ret: TdsReturn, kind: str, full: bool = False) -> Paper:
     if kind not in PAPERS:
         raise BusinessRuleError("There is no such report.", status_code=404)
-    return PAPERS[kind](ret, full=True) if full and kind in WITH_NUMBERS else PAPERS[kind](ret)
+    return _told(ret.purpose, PAPERS[kind](ret, full=True) if full and kind in WITH_NUMBERS else PAPERS[kind](ret))
+
+
+def _told(purpose: str, paper: Paper) -> Paper:
+    """The headings and notes in the words of a TCS return. Names and other figures of the rows stay as they are."""
+    if purpose == TCS:
+        said = lambda text: law.told(TCS, text)
+        paper.title, paper.sub, paper.notes = said(paper.title), [paper.sub[0], *map(said, paper.sub[1:])], [said(n) for n in paper.notes]
+        for t in paper.tables:
+            t.title, t.note, t.columns = said(t.title), said(t.note), [(said(c[0]), *c[1:]) for c in t.columns]
+    return paper
 
 
 FILES = {**paper_files.FILES, "pdf": (paper_pdf.CONTENT, paper_pdf.pdf)}  # the papers of GST come as Excel and Word only

@@ -130,4 +130,4 @@ def test_the_tables_are_seeded_twice_without_a_trace():
 def test_the_triggers_are_there():
     with connection.cursor() as cur:
         cur.execute("select tgname from pg_trigger where tgname like 'tds_%'")
-        assert {r[0] for r in cur.fetchall()} == {"tds_deduction_locked", "tds_return_locked"}
+        assert {r[0] for r in cur.fetchall()} == {"tds_deduction_locked", "tds_return_locked", "tds_pan_form_locked", "tds_pan_row_locked", "tds_pan_buyer_locked"}

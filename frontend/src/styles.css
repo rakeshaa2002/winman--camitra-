@@ -1205,6 +1205,8 @@ table.list tr.from-portal td, table.list tr.from-portal:hover td { background: #
 .default-line { display: grid; gap: 7px; padding: 12px 0; } .default-line + .default-line { border-top: 1px solid var(--line); } .default-line:first-child { padding-top: 0; } .default-line.settled > :not(:last-child) { color: var(--muted); }
 .change-table td { vertical-align: top; } .change-table tbody + tbody { border-top: 2px solid var(--line); } .change-table td.was { color: var(--muted); } .change-table td.is { font-weight: 500; } .change-table .badge { flex: none; }
 .tds-filing summary, .tds-changes summary { cursor: pointer; font-weight: 500; }
+.pan-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(430px, 100%), 1fr)); gap: 14px; align-items: start; } .pan-sections td { overflow-wrap: anywhere; } .pan-sections td.acts { width: 60px; }
+ol.tight { margin: 0; padding-left: 20px; } ol.tight li { padding: 2px 0; } .pan-form .field em.small, .drawer .field em.small { font-style: normal; color: var(--muted); } .input.share { width: 84px; } .pan-form > .sum-strip .input { padding: 4px 8px; }
 @media (max-width: 640px) { .way > li { padding-left: 34px; } .way .btn, .default-line .btn.primary { max-width: 100%; white-space: normal; } .tds-status .page-head .btn { flex: 1 1 40%; } }
 .tds-filing .acts .btn + .btn, .tds-changes .acts .btn + .btn, .tds-status .acts .btn + .btn { margin-left: 6px; }
 /* TDS: certificates */

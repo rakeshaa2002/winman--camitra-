@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api";
 import { dmy, dmyTime, errorText, inr } from "../format";
-import { tds } from "../tdsApi";
+import { tds, told } from "../tdsApi";
 import type { Header, Screen } from "../tdsApi";
 import { out } from "../tdsFileApi";
 import type { FileTotals, FileWindow, Make, OpenChallan } from "../tdsFileApi";
@@ -42,22 +42,22 @@ export default function TdsMake({ head, onGo, onList }: { head: Header; onGo: Go
       {d.nil ? <section className="card stack" data-part="nil"><h3>Declared nil</h3><div>{d.nil_reason}</div><p className="muted small">No return file is made for this quarter. Declare it on the portal, so that no reminder follows: {d.links.TRACES && <a href={d.links.TRACES.url} target="_blank" rel="noopener noreferrer">open {d.links.TRACES.label}</a>}.</p>
         {can && <div><button className="btn" disabled={busy} onClick={() => work(() => out.notNil(ret))}>Take the declaration back</button></div>}</section>
         : <>
-          <Questions key={`${ret}|${d.answers.earlier_token}|${d.csi[0]?.id ?? ""}`} d={d} can={can} busy={busy || !!running} unused={error?.code === "unused" ? error.open : null} onGo={onGo} onMake={(data, csi) => work(() => out.make(ret, data, csi))} />
+          <Questions key={`${ret}|${d.answers.earlier_token}|${d.csi[0]?.id ?? ""}`} d={d} head={head} can={can} busy={busy || !!running} unused={error?.code === "unused" ? error.open : null} onGo={onGo} onMake={(data, csi) => work(() => out.make(ret, data, csi))} />
           {last && <Outcome m={last} d={d} can={can} busy={busy} onGo={onGo} onGet={get} onResults={(files) => work(() => out.results(last.id, files))} />}
           {d.makes.length > 1 && <details className="card"><summary>Made earlier ({d.makes.length - 1})</summary><table className="list tight"><tbody>{d.makes.slice(1).map((m) => <tr key={m.id}><td className="nowrap">{dmyTime(m.at)}</td><td>{m.by}</td><td><span className={`badge ${TONE[m.state]}`}>{m.state_label}</span></td><td><Files m={m} can={head.can.PAN} onGet={get} /></td></tr>)}</tbody></table></details>}
-          {can && !head.totals.rows && !d.totals?.salaries && !head.number && <Nil d={d} busy={busy} onNil={(reason, note) => work(() => out.nil(ret, reason, note))} />}
+          {can && !head.totals.rows && !d.totals?.salaries && !head.number && <Nil d={d} head={head} busy={busy} onNil={(reason, note) => work(() => out.nil(ret, reason, note))} />}
         </>}
     </div>
   );
 }
 
-const Totals = ({ t }: { t: FileTotals }) => (
-  <dl className="file-totals" data-totals>{([["Challans", String(t.challans)], ["Rows", String(t.rows)], ...(t.salaries ? [["Salaries", String(t.salaries)]] : []), ["Amount paid", money(t.amount)], ["Tax deducted", money(t.deducted)], ["Tax deposited", money(t.deposited)],
+const Totals = ({ t, head }: { t: FileTotals; head: Header }) => (
+  <dl className="file-totals" data-totals>{([["Challans", String(t.challans)], ["Rows", String(t.rows)], ...(t.salaries ? [["Salaries", String(t.salaries)]] : []), ["Amount paid", money(t.amount)], [told(head, "Tax deducted"), money(t.deducted)], ["Tax deposited", money(t.deposited)],
     ...(some(t.interest) ? [["Interest", money(t.interest)]] : []), ...(some(t.fee) ? [["Fee", money(t.fee)]] : []), ...(some(t.elsewhere) ? [["Used in other returns", money(t.elsewhere)]] : []), ["Not used", money(t.unused)]] as [string, string][])
     .map(([k, v]) => <div key={k} className={k === "Not used" && some(t.unused) ? "minus" : ""}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
 );
 
-function Questions({ d, can, busy, unused, onGo, onMake }: { d: FileWindow; can: boolean; busy: boolean; unused: OpenChallan[] | null; onGo: Go; onMake: (data: Record<string, string>, csi: File | null) => void }) {
+function Questions({ d, head, can, busy, unused, onGo, onMake }: { d: FileWindow; head: Header; can: boolean; busy: boolean; unused: OpenChallan[] | null; onGo: Go; onMake: (data: Record<string, string>, csi: File | null) => void }) {
   const [earlier, setEarlier] = useState(d.answers.earlier_filed), [token, setToken] = useState(d.answers.earlier_token);
   const [kept, setKept] = useState(d.csi[0] ? String(d.csi[0].id) : NEW), [csi, setCsi] = useState<File | null>(null);
   const [interest, setInterest] = useState(false), [check, setCheck] = useState(false);
@@ -67,7 +67,7 @@ function Questions({ d, can, busy, unused, onGo, onMake }: { d: FileWindow; can:
     <section className="card stack" data-part="make">
       <div className="row wrap"><h3>Return file, Form {d.form}</h3><span className="grow" /><span className="muted small">Official format {d.layout}, checking utility FVU {d.checker}</span></div>
       {d.correction && <div data-correction={d.correction.types.map((t) => t.type).join(",")}>{d.correction.types.length > 0 && <>A correction of type {d.correction.types.map((t) => `${t.type} (${t.label})`).join(", ")}. </>}It starts from the consolidated file {d.correction.conso.name}. Only what was changed is in it.</div>}
-      {d.totals && <Totals t={d.totals} />}
+      {d.totals && <Totals t={d.totals} head={head} />}
       {d.notes.map((n) => <div key={n} className="muted small">{n}</div>)}
       {can && <form className="stack" onSubmit={(e) => { e.preventDefault(); make(false); }}>
         {!d.correction && <fieldset className="ask"><legend>Was a regular return in Form {d.form} filed for an earlier quarter?</legend>
@@ -77,8 +77,8 @@ function Questions({ d, can, busy, unused, onGo, onMake }: { d: FileWindow; can:
           {d.csi.length > 0 && <label className="field"><span>File</span><select className="select" aria-label="Challan file" value={kept} onChange={(e) => setKept(e.target.value)}>{d.csi.map((f) => <option key={f.id} value={f.id}>{f.name}, added {dmyTime(f.at)}</option>)}<option value={NEW}>Another file…</option></select></label>}
           {kept === NEW && <label className="field"><span>{d.csi.length ? "Another file" : "File from the portal"}</span><input className="input" type="file" name="csi" accept=".csi,.txt" onChange={(e) => setCsi(e.target.files?.[0] ?? null)} /></label>}
           <span className="muted small">The utility compares the challans with it. On the portal: e-Pay Tax, Payment History, Challan Status Inquiry file.</span></fieldset>}
-        <div className="row wrap"><label className="row small nowrap"><input type="checkbox" checked={interest} onChange={(e) => setInterest(e.target.checked)} />Also the interest report</label><label className="row small nowrap"><input type="checkbox" checked={check} onChange={(e) => setCheck(e.target.checked)} />Also the report of short deductions</label></div>
-        {unused && <div className="alert warn stack" data-unused><div role="alert"><b>More was deposited than was deducted.</b> These challans are not used up. Is a deduction missing, or does it belong to another challan?</div>
+        <div className="row wrap"><label className="row small nowrap"><input type="checkbox" checked={interest} onChange={(e) => setInterest(e.target.checked)} />Also the interest report</label><label className="row small nowrap"><input type="checkbox" checked={check} onChange={(e) => setCheck(e.target.checked)} />{told(head, "Also the report of short deductions")}</label></div>
+        {unused && <div className="alert warn stack" data-unused><div role="alert"><b>{told(head, "More was deposited than was deducted.")}</b> {told(head, "These challans are not used up. Is a deduction missing, or does it belong to another challan?")}</div>
           <table className="list tight"><thead><tr><th>Date</th><th>BSR code</th><th>Serial no.</th><th className="num">Deposited</th><th className="num">Used</th><th className="num">Not used</th><th /></tr></thead><tbody>{unused.map((c) => <tr key={c.id}><td>{dmy(c.date)}</td><td>{c.bsr}</td><td>{c.serial_no}</td><td className="num">{money(c.deposited)}</td><td className="num">{money(c.used)}</td><td className="num"><b>{money(c.balance)}</b></td><td className="acts"><button type="button" className="btn sm" onClick={() => onGo("challans", c.id, "tax")}>Open</button></td></tr>)}</tbody></table>
           <div><button type="button" className="btn" disabled={busy} onClick={() => make(true)}>Continue: the return is right as it is</button></div></div>}
         <div className="row"><button className="btn primary" disabled={busy}>{busy ? "Working…" : "Make the return file"}</button>{d.checker_missing && <span className="muted small">{d.checker_missing}</span>}</div>
@@ -112,11 +112,11 @@ function Outcome({ m, d, can, busy, onGo, onGet, onResults }: { m: Make; d: File
   );
 }
 
-function Nil({ d, busy, onNil }: { d: FileWindow; busy: boolean; onNil: (reason: string, note: string) => void }) {
+function Nil({ d, head, busy, onNil }: { d: FileWindow; head: Header; busy: boolean; onNil: (reason: string, note: string) => void }) {
   return (
-    <section className="card stack" data-part="nil"><h3>Nothing deducted in this quarter?</h3><p className="muted small">Then no return is filed. The reason is noted here, and the quarter counts as done.</p>
+    <section className="card stack" data-part="nil"><h3>{told(head, "Nothing deducted in this quarter?")}</h3><p className="muted small">Then no return is filed. The reason is noted here, and the quarter counts as done.</p>
       <form className="row wrap ends" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); onNil(String(f.get("reason")), String(f.get("note") ?? "")); }}>
-        <label className="field"><span>Reason</span><select className="select" name="reason" required defaultValue=""><option value="" disabled>Choose</option>{d.nil_reasons.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select></label>
+        <label className="field"><span>Reason</span><select className="select" name="reason" required defaultValue=""><option value="" disabled>Choose</option>{d.nil_reasons.map((r) => <option key={r.value} value={r.value}>{told(head, r.label)}</option>)}</select></label>
         <label className="field grow"><span>Note</span><input className="input" name="note" maxLength={180} /></label><button className="btn" disabled={busy}>Declare nil</button></form></section>
   );
 }

@@ -12,7 +12,7 @@ from apps.core.exceptions import BusinessRuleError
 from apps.core.reading import law as held
 from apps.gst.periods import Period, day_of, financial_year, month_start, start_of
 
-from .models import SALARY, TdsCode, TdsDueDate, TdsForm, TdsLaw, TdsParam, TdsRule
+from .models import SALARY, TCS, TdsCode, TdsDueDate, TdsForm, TdsLaw, TdsParam, TdsRule
 
 
 def laws() -> list[TdsLaw]:
@@ -36,6 +36,21 @@ def earlier_of(paid: dt.date | None, credited: dt.date | None) -> dt.date:
 
 def of_year(fy: str) -> TdsLaw:
     return on(start_of(fy))
+
+
+def told(purpose: str, text: str) -> str:
+    """
+    A text about tax deducted, for a return of tax collected: collector, collectee, collection, collected. Every one of these words has the
+    same stem. What the buyer deducts by himself stays TDS, so a text about the buyer is left alone.
+    """
+    if purpose != TCS or "buyer" in text.lower():
+        return text
+    return text.replace("Deduct", "Collect").replace("deduct", "collect")
+
+
+def words(fy: str, purpose: str) -> dict:
+    """The words of the Act for one kind of return."""
+    return {k: told(purpose, v) for k, v in of_year(fy).words.items()}
 
 
 def challan_day(c) -> dt.date:

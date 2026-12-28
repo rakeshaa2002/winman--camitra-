@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { dmy, errorText, inr } from "../format";
-import { tds } from "../tdsApi";
+import { tds, told } from "../tdsApi";
 import type { BankFile, Header, PanFile, PanSummary } from "../tdsApi";
 import { SidePanel } from "./GstForms";
 import { PaperPanel } from "./GstPaper";
@@ -43,7 +43,7 @@ export function PanPanel({ head, service, summary, onClose, onChanged }: { head:
   const up = useUpload((f, save) => tds.panFile<PanFile & { done: number; kept: number }>(head.id, f, save));
   const [far, setFar] = useState<{ done: number; all: number } | null>(null), [note, setNote] = useState(""), [error, setError] = useState("");
   const stop = useRef(false);
-  const saved = (done: number, kept: number) => `${done} PAN${done === 1 ? "" : "s"} checked.${kept ? ` ${kept} ${kept === 1 ? "deduction keeps the tax that was" : "deductions keep the tax that was"} deducted; more is due now without a valid PAN, and the check shows it.` : ""}`;
+  const saved = (done: number, kept: number) => `${done} PAN${done === 1 ? "" : "s"} checked.${kept ? ` ${kept} ${told(head, kept === 1 ? "deduction keeps the tax that was deducted" : "deductions keep the tax that was deducted")}; more is due now without a valid PAN, and the check shows it.` : ""}`;
   const ask = async () => {
     setError(""); setNote(""); stop.current = false;
     let done = 0;

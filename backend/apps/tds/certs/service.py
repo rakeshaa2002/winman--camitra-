@@ -142,7 +142,7 @@ class Quarter:
         if f.get("who") and f["who"] != read.who(p.pan):
             line.note("The PAN of this payee was changed since. This certificate has the old one, so it is not sent. Ask TRACES for a new one.", "error")
         if f.get("tax") is not None and Decimal(f["tax"]) != line.tax:
-            line.note(f"The certificate says Rs {rupees(f['tax'])} was deducted, the return says Rs {rupees(line.tax)}.")
+            line.note(f"The certificate says Rs {rupees(f['tax'])} was {law.told(self.now.purpose, 'deducted')}, the return says Rs {rupees(line.tax)}.")
         if f.get("tax") is not None and f.get("deposited") is not None and Decimal(f["deposited"]) < Decimal(f["tax"]):
             line.note(f"Only Rs {rupees(f['deposited'])} of Rs {rupees(f['tax'])} is shown as deposited.")
         if f.get("seal") == "part":
@@ -283,11 +283,11 @@ def _placed(q: Quarter, name: str, cert: read.Certificate, by_pan: dict) -> Foun
     if cert.why:
         return out(BAD, cert.why)
     if cert.tans != {q.ret.tan.tan}:
-        return out(BAD, "No TAN was found in it, so it is not sure who deducted the tax." if not cert.tans else "It is of another TAN." if q.ret.tan.tan not in cert.tans else "It names more than one TAN.")
+        return out(BAD, f"No TAN was found in it, so it is not sure who {law.told(q.ret.purpose, 'deducted')} the tax." if not cert.tans else "It is of another TAN." if q.ret.tan.tan not in cert.tans else "It names more than one TAN.")
     line = by_pan.get(cert.pan)
     if line is None:
         known = Deductee.objects.filter(client=q.ret.tan.client_id, pan=cert.pan).first()
-        return out(NOBODY, f"No tax was deducted from {known.name} in this {'year' if q.salary else 'quarter'}." if known else f"No payee of this return has the PAN {masked(cert.pan)}.")
+        return out(NOBODY, f"No tax was {law.told(q.ret.purpose, 'deducted')} from {known.name} in this {'year' if q.salary else 'quarter'}." if known else f"No payee of this return has the PAN {masked(cert.pan)}.")
     if cert.form and cert.form != q.form.upper():
         return out(BAD, f"This is Form {cert.form}, not {q.form}.", line)
     since, until = period(q.now)

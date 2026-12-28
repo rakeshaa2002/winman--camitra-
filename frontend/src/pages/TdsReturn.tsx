@@ -15,17 +15,18 @@ import TdsFindings, { counted, useFindings } from "../components/TdsFindings";
 import TdsSalary from "../components/TdsSalary";
 import TdsTable from "../components/TdsTable";
 import { dmy, errorText, today } from "../format";
-import { tds } from "../tdsApi";
+import { tds, told } from "../tdsApi";
 import type { Header, Screen, TableName } from "../tdsApi";
 
 interface Tab { key: string; label: string; count?: number }
 const tabsOf = (h: Header): Tab[] => [
-  { key: "deductor", label: h.words.deductor }, { key: "payees", label: h.purpose === "SALARY" ? "Employees" : h.purpose === "TCS" ? "Buyers" : `${h.words.deductee}s` },
-  { key: "challans", label: "Challans", count: h.totals.challans }, { key: "deductions", label: h.purpose === "TCS" ? "Collections" : "Deductions", count: h.totals.rows },
+  { key: "deductor", label: h.words.deductor }, { key: "payees", label: h.purpose === "SALARY" ? "Employees" : `${h.words.deductee}s` },
+  { key: "challans", label: "Challans", count: h.totals.challans }, { key: "deductions", label: told(h, "Deductions"), count: h.totals.rows },
   ...(h.purpose === "SALARY" ? [{ key: "salary", label: "Salary" }] : []), ...(h.kind === "CORRECTION" ? [{ key: "changes", label: "Changes" }] : []), { key: "check", label: "Check" },
   { key: "file", label: h.nil ? "Declared nil" : "Return file" }, ...(h.nil ? [] : [{ key: "filing", label: "Filing" }]), ...(h.locked && !h.nil && h.status !== "REJECTED" ? [{ key: "defaults", label: "Defaults" }] : []),
   ...(h.locked && !h.nil && h.status !== "REJECTED" && (h.purpose !== "SALARY" || h.quarter === 4) ? [{ key: "certificates", label: "Certificates" }] : []),
 ];
+const ALWAYS = ["deductor", "payees", "challans", "deductions", "check", "file", "filing", "defaults", "certificates"]; // can be opened by a link even while their tab is not shown
 /** The month of the quarter to begin with: this one, or the last of a quarter that is over. */
 const monthOf = (p: Header["period"]) => { const now = today(); return (now < p.start ? p.start : now > p.end ? p.end : now).slice(0, 7); };
 const LIST_OPEN = "tds-list"; // whether the list of what is to correct is open, for as long as the browser tab lives
@@ -40,7 +41,7 @@ export default function TdsReturn() {
   const [list, setList] = useState(() => sessionStorage.getItem(LIST_OPEN) === "1");
   const show = (on: boolean) => { setList(on); sessionStorage.setItem(LIST_OPEN, on ? "1" : ""); };
   const found = useFindings(id, !!q.data && !q.data.locked);
-  const h = q.data?.id === id ? q.data : undefined, tab = at.get("tab") ?? "deductions";
+  const h = q.data?.id === id ? q.data : undefined, asked = at.get("tab") ?? "", tab = ALWAYS.includes(asked) || (h && tabsOf(h).some((t) => t.key === asked)) ? asked : "deductions";
   const leave = () => !dirty || window.confirm("What you typed is not saved. Leave it?");
   const go = (key: string) => { if (key !== tab && leave()) { setAim(null); setAt({ tab: key }); } };
   /** To the row and the field that something is about. */

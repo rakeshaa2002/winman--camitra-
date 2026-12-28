@@ -70,7 +70,7 @@ def payees(ret: TdsReturn) -> dict:
         if p.check_state in ("INVALID", "INOPERATIVE"):
             notes.append({"level": "warning", "text": f"This PAN is {p.get_check_state_display().lower()}: the rate without a PAN applies ({words['no_pan']})."})
         rows.append(_row(p.id, values, editable, remarks=notes))
-    said = {SALARY: "Employees", TCS: "Buyers"}.get(ret.purpose, "Deductees")
+    said = "Employees" if ret.purpose == SALARY else law.told(ret.purpose, "Deductees")
     return {"block": _block("payees", said, columns, rows, can=can, start={"pan_state": "GIVEN", **({"kind": "", "senior": False} if ret.purpose not in (SALARY, TCS) else {})}), "lists": {}}
 
 

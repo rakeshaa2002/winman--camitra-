@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import check_views, intake_views, views
+from .bypan import views as bypan
 from .certs import views as certs
 from .filing import views as filing
 from .making import views as making
@@ -78,6 +79,14 @@ urlpatterns = [
     path("tds/returns/<int:ret_id>/certificates/send", certs.send),
     path("tds/returns/<int:ret_id>/certificates/given", certs.given),
     path("tds/returns/<int:ret_id>/certificates/<int:payee_id>", certs.one),
+    path("tds/by-pan", bypan.forms),
+    path("tds/by-pan/<int:form_id>", bypan.one),
+    path("tds/by-pan/<int:form_id>/buyers", bypan.buyers),
+    path("tds/by-pan/<int:form_id>/rows", bypan.rows),
+    path("tds/by-pan/<int:form_id>/rows/<int:row_id>", bypan.one_row),
+    path("tds/by-pan/<int:form_id>/worksheet", bypan.the_worksheet),
+    path("tds/by-pan/<int:form_id>/certificates/<int:payee_id>", bypan.certificate),
+    path("tds/by-pan/<int:form_id>/<str:what>", bypan.step),
     path("tds/reveal", views.reveal),
     path("tds/rates", views.rate_book),
     path("tds/rates/<str:kind>", views.add_rate),

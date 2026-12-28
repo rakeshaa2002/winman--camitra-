@@ -14,7 +14,8 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 | 6T | Payment sheet, draft, return file, FVU | Done. Whole test suite with it: 1,521 passed (27-12-2026). Installed on the office PC the same day |
 | 7T | Filing, status, defaults, corrections | Done. Whole test suite with it: 1,558 passed (28-12-2026). Installed on the office PC the same day |
 | 8T | Certificates | Done. Whole test suite with it: 1,589 tests, 1,587 passed at once (28-12-2026). Two failed: GST papers had begun to accept PDF (put right, GST keeps Excel and Word), and one test called the new sending address without ending each request (test put right). Their files and all files that use papers were run again and pass. Installed on the office PC the same day |
-| 9T to 11T | | Not begun |
+| 9T | Form 141 by PAN, TCS | Done. Whole test suite with it: 1,630 tests, all passed (28-12-2026). Installed on this PC on 28-12-2026. |
+| 10T, 11T | | Not begun |
 
 ## Where the code is
 
@@ -209,6 +210,40 @@ Files: `backend/apps/tds/certs/`, `backend/apps/core/paper_pdf.py`, migration `t
 
 - Since F.Y. 2018-19 the department asks employers to take Part B of Form 16 from TRACES too (notification 09/2019 of the DGIT (Systems)). The prompt wants Part B from here. Both work: a Part B or a whole Form 16 of TRACES is taken in and used instead. A CA should say whether the one made here may be given.
 - The lines of Part B of Form 130, and the number of the statement of perquisites under the 2025 Act.
+
+## Stage 9T
+
+### Built
+
+- Page **Forms by PAN** (`/tds/by-pan`, button on the TDS page): one form for one payer, one schedule and one month of deduction, as the portal has it. Schedules A rent, B property, C contractor, professional or agent, D virtual digital asset, E property from a non-resident (from 1-10-2026). The day of payment or credit decides the Act: before 1-4-2026 it is 26QC, 26QB, 26QD, 26QE. All of that is data.
+- **Details**: the boxes of the schedule, all joint payers with their shares, and who was paid. The tax is worked out by the server while a payee is typed, and says how. Property: on the higher of price and stamp duty value; instalments go from form to form, and the last one takes what is left of the stamp duty value. Rent: once, in the last month of the year or of the tenancy. "Make their form" makes the form of a joint buyer for their own share, "Next instalment" the next form.
+- **Worksheet**: every value in the order of the portal, each with Copy (the PAN is copied in full, and that is logged), "Open portal", and the sheet as PDF, Excel or Word. A person logs in, submits and pays there.
+- **Filing**: acknowledgement number, challan and amounts are typed from the receipt; what does not agree is said and needs a tick. Then the form is locked, in the database too. A receipt PDF and the worksheet as it was filed are kept. Interest and late fee are worked out for the day of payment.
+- **Form 132** (16B to 16E before): needed, requested, ready, downloaded, given, late. The PDF from TRACES is taken only if both PANs in it are the right ones.
+- **TCS (27EQ, 143)**: the same screens with Collector, Collectee and Collection, also in the messages, the error list and the papers. Extra columns: amount received, reason, resident, permanent establishment, the buyer's own TDS. Certificate 27D / 133.
+
+Files: `backend/apps/tds/bypan/`, `law.words()` and `law.told()`, migrations `tds.0009` and `tds.0010`; `frontend/src/tdsByPanApi.ts`, `pages/TdsByPan.tsx`, `pages/TdsPanForm.tsx`, `components/Pan*.tsx`.
+
+### Tests
+
+- `tests/test_tds_stage9.py`, 41 tests. The figures of the prompt: property 60,00,000 with stamp duty value 65,00,000 gives 65,000; car 12,00,000 gives 12,000; money sent abroad 15,00,000 gives 1,00,000.
+- In the browser, at 1366 x 768 and 390 wide: a flat bought by two, worksheet, PDF, filing by a reviewer, Form 132; rent; three-part payment; a seller outside India; an old Form 26QB; a TCS return typed by pasting from Excel.
+- `tests/test_tds_stage0.py` has a list of the locks in the database. The three new ones were added to it.
+
+### Assumed, or not known
+
+- The boxes come from the portal's own manual of Form 141, read on 28-12-2026. The form itself was not opened: that needs a login. The details of Schedule D (paid in kind) and the names of the boxes of the old forms 26QB to 26QE are not checked against the portal.
+- The payment codes of Form 141 are not published. The boxes for them do not exist here.
+- No real receipt of Form 141 and no real Form 132 was seen. The numbers of a receipt are typed, not read.
+- A filed form is never changed here. If it was not filed after all, it is marked so and a new draft is made. Corrections of a filed Form 141 are made at TRACES.
+- Form 132 is not mailed by CA Mitra: how it was given is noted by hand.
+
+### CA to confirm
+
+- Property: the limit of 50,00,000 is tested on the whole property, not on a share, and "50,00,000 or more" is liable. The manual says "exceeds" in one place.
+- Rent: the limit is tested on the payer's own share of the rent of a month. Without a PAN the tax is not more than the rent of the last month.
+- The rate for a non-resident seller, with surcharge and cess, is typed. None is loaded.
+- Money sent abroad from an education loan: no TCS. The user types the rate 0 with a reason, or picks the official letter. Which letter is right (K or another) is for a CA to say.
 
 ## Decisions (tell me if one should be different)
 

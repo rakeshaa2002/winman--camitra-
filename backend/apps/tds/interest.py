@@ -160,6 +160,12 @@ def of_challans(report_: dict) -> dict[int, dict]:
     return out
 
 
+def fee_for(firm_id, due: dt.date | None, day: dt.date, tax: Decimal) -> dict:
+    days = max((day - due).days, 0) if due else 0
+    per_day = (law.param("late_fee_per_day", due, firm_id) or ZERO) if due else ZERO
+    return {"days": days, "per_day": per_day, "by_days": per_day * days, "fee": min(per_day * days, tax)}
+
+
 def late_fee(ret: TdsReturn, on: dt.date | None = None, tax: Decimal | None = None) -> dict:
     """The fee for the days after the last day for the statement, never more than the tax in it. on: the day it is meant to be filed."""
     due, day = returns.due_date(ret), ret.filed_on or on or clock.today()
@@ -170,8 +176,6 @@ def late_fee(ret: TdsReturn, on: dt.date | None = None, tax: Decimal | None = No
         return out | {"note": "The fee goes by the day on which the regular return was filed. A correction has none of its own."}
     if due is None:
         return out | {"note": "No last day for this statement is loaded. Add it under Rates and dates."}
-    days = max((day - due).days, 0)
-    per_day = law.param("late_fee_per_day", due, ret.firm_id) or ZERO
-    fee = min(per_day * days, tax)
-    note = "The fee is never more than the tax in the statement." if fee < per_day * days else ""
-    return out | {"days": days, "per_day": per_day, "by_days": per_day * days, "fee": fee, "left": max(fee - paid, ZERO), "note": note}
+    got = fee_for(ret.firm_id, due, day, tax)
+    note = "The fee is never more than the tax in the statement." if got["fee"] < got["by_days"] else ""
+    return out | got | {"left": max(got["fee"] - paid, ZERO), "note": note}

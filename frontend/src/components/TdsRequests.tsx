@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { dmy, errorText, inr, today } from "../format";
+import { told } from "../tdsApi";
 import type { Header } from "../tdsApi";
 import { filing } from "../tdsFilingApi";
 import type { Asked, FilingPage } from "../tdsFilingApi";
@@ -32,7 +33,7 @@ export default function TdsRequests({ d, head, busy, run, what }: { d: Pick<Fili
         <label className="field"><span>Request number</span><input className="input" name="reference" maxLength={60} placeholder="TRACES shows it at once" /></label>
         <label className="field"><span>On</span><input className="input" type="date" name="on" required defaultValue={today()} max={today()} min={d.filed_on ?? undefined} /></label>
         <button className="btn primary" disabled={busy}>Save</button><button type="button" className="btn" onClick={() => setAsking(false)}>Cancel</button></form>}
-      {proof && <Proof ret={d.id} can={head.can.PAN} />}
+      {proof && <Proof ret={d.id} head={head} can={head.can.PAN} />}
       {d.requests.length ? <div className="grid-scroll"><table className="list tight"><thead><tr><th>What</th><th>Request number</th><th>Asked on</th><th>How far</th><th /></tr></thead><tbody>{d.requests.map(line)}</tbody></table></div>
         : what ? <p className="muted small">Not asked for yet. Ask for the {what} on TRACES, then note it here: CA Mitra says when to look again.</p> : <p className="muted small">Nothing was asked for yet. A Justification Report says why there are defaults, a consolidated file is needed for a correction, and the certificates come from there too.</p>}
     </section>
@@ -45,7 +46,7 @@ function NumberBox({ r, busy, run }: { r: Asked; busy: boolean; run: Run }) {
     <input className="input" aria-label={`Request number, ${r.source_label}`} style={{ width: 130 }} value={v} maxLength={60} onChange={(e) => setV(e.target.value)} />{v !== r.reference ? <button className="btn sm" disabled={busy}>Save</button> : v && <Copy value={v} what="request number" />}</form>;
 }
 
-function Proof({ ret, can }: { ret: number; can: boolean }) {
+function Proof({ ret, head, can }: { ret: number; head: Header; can: boolean }) {
   const [challan, setChallan] = useState<number | null>(null), [full, setFull] = useState(false);
   const q = useQuery({ queryKey: ["tds-proof", ret, challan, full], queryFn: () => filing.proof(ret, challan, full), staleTime: 0, gcTime: 0, placeholderData: (old) => old });
   const p = q.data, c = p?.challan;
@@ -58,7 +59,7 @@ function Proof({ ret, can }: { ret: number; can: boolean }) {
       <div className="row wrap"><span className="muted small">Exactly as in Form {p.form}, Q{p.quarter} {p.fy}. Every value can be copied into the page of TRACES.</span><span className="grow" />
         {p.others.length > 1 && <label className="row small nowrap">Challan <select className="select" aria-label="Challan of the proof" value={c.id} onChange={(e) => setChallan(Number(e.target.value))}>{p.others.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>}</div>
       <dl className="file-totals">{[...(p.token_no ? [value("Token number", p.token_no)] : []), value("BSR code", c.bsr), value("Date of deposit", dmy(c.date)), value("Challan serial number", c.serial_no), value("Challan amount", c.total, inr(c.total, { paise: true }))]}</dl>
-      <table className="list tight"><thead><tr><th>Name</th><th>PAN</th><th className="num">Tax deducted</th></tr></thead><tbody>{c.pairs.map((x) => <tr key={x.pan}><td>{x.name}{x.rows > 1 && <span className="muted small"> ({x.rows} payments under this challan, this is the first)</span>}</td>
+      <table className="list tight"><thead><tr><th>Name</th><th>PAN</th><th className="num">{told(head, "Tax deducted")}</th></tr></thead><tbody>{c.pairs.map((x) => <tr key={x.pan}><td>{x.name}{x.rows > 1 && <span className="muted small"> ({x.rows} payments under this challan, this is the first)</span>}</td>
         <td><span className="copy-pair">{x.pan}{p.full && <Copy value={x.pan} what={`PAN of ${x.name}`} />}</span></td><td className="num"><span className="copy-pair">{inr(x.amount, { paise: true })}<Copy value={x.amount} what={`amount of ${x.name}`} /></span></td></tr>)}</tbody></table>
       {p.note && <div className="small">{p.note}</div>}
       {!p.full && <div>{can ? <button className="btn sm" onClick={() => setFull(true)}>Show the full PANs, to copy them</button> : <span className="muted small">Your role may not see full PANs.</span>}</div>}

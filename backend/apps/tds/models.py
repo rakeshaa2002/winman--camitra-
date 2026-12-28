@@ -7,6 +7,7 @@ TDS and TCS beside income tax and GST: one client, one or more TANs, a return fo
   From whom            Deductee, LowerCertificate, Declaration
   What was paid        TdsChallan with its TdsChallanCode (new law) and TdsChallanAllocation (interest and others by quarter)
   What is reported     TdsReturn, TdsDeduction
+  By PAN, without TAN  PanForm with its PanFormBuyer and PanFormRow: Form 141, and 26QB to 26QE before it (bypan/)
   What came of it      TdsFile, TdsStep, TdsStatusEvent, TdsBase (what a correction starts from), TdsDefault, TdsCertificate
   Who may do what      TdsRight
 
@@ -626,6 +627,116 @@ class TdsDeduction(BaseModel):
         return super().delete(*args, **kwargs)
 
 
+# ---------------------------------------------------------------- by PAN, without a TAN
+
+class PanForm(FirmScopedModel):
+    """One Form 141 (26QB, 26QC, 26QD or 26QE before it): one payer, one schedule, one month of deduction. It is challan and statement in one."""
+    DRAFT, FILED, NOT_FILED = "DRAFT", "FILED", "NOT_FILED"
+    STATUSES = [(DRAFT, "Draft"), (FILED, "Filed"), (NOT_FILED, "Not filed after all")]
+    client = models.ForeignKey("core.Client", on_delete=models.PROTECT, related_name="pan_forms")
+    purpose = models.CharField(max_length=12, choices=BY_PAN)
+    law = models.CharField(max_length=4)
+    fy = models.CharField(max_length=7)
+    day = models.DateField()                 # of payment or credit, the earlier: it decides the Act and the year
+    month = models.DateField()               # the first day of the month in which the tax is deducted
+    status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT)
+    share = models.DecimalField(max_digits=7, decimal_places=4, default=100)  # of the client among the joint payers, in %
+    data = models.JSONField(default=dict)    # the boxes of the schedule: bypan/boxes.py. No PAN stands in here
+    previous = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="next_forms")  # the instalment before this one
+    pay_on = models.DateField(null=True, blank=True)
+    ack_no = models.CharField(max_length=40, blank=True, default="")
+    filed_on = models.DateField(null=True, blank=True)
+    paid = models.JSONField(default=dict)    # as the receipt has it: BSR code, serial number, tax, interest, fee
+    remarks = models.CharField(max_length=300, blank=True, default="")
+    locked = models.BooleanField(default=False)
+    demo = models.BooleanField(default=False)
+
+    AFTER_FILING = ("status", "ack_no", "filed_on", "paid", "remarks", "updated_at", "updated_by_id")
+
+    class Meta:
+        ordering = ["-month", "-id"]
+        indexes = [models.Index(fields=["firm", "month"]), models.Index(fields=["client", "purpose", "fy"])]
+        constraints = [models.CheckConstraint(condition=Q(share__gt=0, share__lte=100), name="tds_pan_form_share")]
+
+    def save(self, *args, **kwargs):
+        if self.pk and not self._state.adding:
+            old = type(self).objects.filter(pk=self.pk).values().first()
+            if old and old["locked"] and any(old[f.attname] != getattr(self, f.attname) for f in self._meta.concrete_fields if f.attname not in self.AFTER_FILING):
+                raise pan_form_locked()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        if type(self).objects.filter(pk=self.pk, locked=True).exists():
+            raise pan_form_locked()
+        return super().delete(*args, **kwargs)
+
+
+def pan_form_locked() -> BusinessRuleError:
+    return BusinessRuleError("This form is filed, so it cannot be changed here. A filed form is corrected at TRACES.", code="locked", status_code=409)
+
+
+class PartOfPanForm(BaseModel):
+    class Meta:
+        abstract = True
+
+    def _open(self):
+        if PanForm.objects.filter(pk=self.form_id, locked=True).exists():
+            raise pan_form_locked()
+
+    def save(self, *args, **kwargs):
+        self._open()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        self._open()
+        return super().delete(*args, **kwargs)
+
+
+class PanFormBuyer(NumbersMasked, PartOfPanForm):
+    """Another tenant or buyer beside the client. Each of them files a form of their own."""
+    masked_fields = ("pan",)
+    form = models.ForeignKey(PanForm, on_delete=models.CASCADE, related_name="buyers")
+    name = models.CharField(max_length=75)
+    pan = models.CharField(max_length=10, blank=True, default="")
+    share = models.DecimalField(max_digits=7, decimal_places=4)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.CheckConstraint(condition=Q(share__gt=0, share__lt=100), name="tds_pan_buyer_share")]
+
+
+class PanFormRow(PartOfPanForm):
+    """One payee of the form: a landlord, a seller, a contractor."""
+    form = models.ForeignKey(PanForm, on_delete=models.CASCADE, related_name="rows")
+    deductee = models.ForeignKey(Deductee, on_delete=models.PROTECT, related_name="pan_rows")
+    share = models.DecimalField(max_digits=7, decimal_places=4, null=True, blank=True)
+    paid_on = models.DateField()
+    deducted_on = models.DateField(null=True, blank=True)
+    amount = money(default=0)
+    before = money(default=0)                   # paid in earlier instalments
+    in_year = money(null=True, blank=True)      # paid since 1 April with this payment, where it was typed
+    typed_base = money(null=True, blank=True)
+    typed_rate = models.DecimalField(max_digits=8, decimal_places=4, null=True, blank=True)
+    taxed_on = money(default=0)
+    rate = models.DecimalField(max_digits=8, decimal_places=4, default=0)
+    tax = money(default=0)
+    surcharge = money(default=0)
+    cess = money(default=0)
+    total = money(default=0)
+    why = models.CharField(max_length=300, blank=True, default="")
+    reason = models.CharField(max_length=5, blank=True, default="")
+    certificate_no = models.CharField(max_length=15, blank=True, default="")
+    extra = models.JSONField(default=dict)      # what only one schedule asks for
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.CheckConstraint(condition=Q(amount__gte=0, before__gte=0, tax__gte=0, surcharge__gte=0, cess__gte=0), name="tds_pan_row_not_negative")]
+
+    def save(self, *args, **kwargs):
+        self.total = self.tax + self.surcharge + self.cess
+        super().save(*args, **kwargs)
+
+
 # ---------------------------------------------------------------- what came of it
 
 class TdsFile(FirmScopedModel):
@@ -633,8 +744,9 @@ class TdsFile(FirmScopedModel):
     KINDS = [("INPUT", "Return file"), ("FVU", "Checked file (.fvu)"), ("CSI", "Challan file (.csi)"), ("CONTROL", "Control totals"), ("STATS", "Statistics"), ("ERRORS", "Errors of the checking utility"),
              ("RECEIPT", "Acknowledgement"), ("DRAFT", "Draft"), ("REPORT", "Report"), ("CONSO", "Consolidated file"), ("JUSTIFICATION", "Justification report"), ("CERTIFICATE", "Certificate"),
              ("IMPORT", "Imported file"), ("PAN", "PAN check result"), ("STATUS", "Status list"), ("OTHER", "Other")]
-    tan = models.ForeignKey(TanRegistration, on_delete=models.PROTECT, related_name="files")
+    tan = models.ForeignKey(TanRegistration, null=True, blank=True, on_delete=models.PROTECT, related_name="files")
     ret = models.ForeignKey(TdsReturn, null=True, blank=True, on_delete=models.PROTECT, related_name="files")
+    pan_form = models.ForeignKey(PanForm, null=True, blank=True, on_delete=models.PROTECT, related_name="files")  # of a form without a TAN
     kind = models.CharField(max_length=14, choices=KINDS)
     name = models.CharField(max_length=160)
     content = models.BinaryField()
@@ -647,6 +759,7 @@ class TdsFile(FirmScopedModel):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        constraints = [models.CheckConstraint(condition=Q(tan__isnull=False) | Q(pan_form__isnull=False), name="tds_file_of_something")]
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
@@ -791,10 +904,11 @@ class TdsDefault(BaseModel):
 
 
 class TdsCertificate(BaseModel):
-    """The certificate one payee has to get for one quarter (for a salary: for the year)."""
+    """The certificate one payee has to get for one quarter (for a salary: for the year; without a TAN: for one form)."""
     WANTED, ASKED, READY_THERE, HERE, SIGNED, SENT = "NEEDED", "REQUESTED", "READY", "DOWNLOADED", "SIGNED", "SENT"
     STATES = [(WANTED, "Needed"), (ASKED, "Requested"), (READY_THERE, "Ready to download"), (HERE, "Downloaded"), (SIGNED, "Signed"), (SENT, "Sent")]
-    ret = models.ForeignKey(TdsReturn, on_delete=models.PROTECT, related_name="certificates")
+    ret = models.ForeignKey(TdsReturn, null=True, blank=True, on_delete=models.PROTECT, related_name="certificates")
+    pan_form = models.ForeignKey(PanForm, null=True, blank=True, on_delete=models.PROTECT, related_name="certificates")
     deductee = models.ForeignKey(Deductee, on_delete=models.PROTECT, related_name="certificates")
     form = models.CharField(max_length=8)
     state = models.CharField(max_length=10, choices=STATES, default=WANTED)
@@ -808,7 +922,8 @@ class TdsCertificate(BaseModel):
 
     class Meta:
         ordering = ["deductee__name", "id"]
-        constraints = [models.UniqueConstraint(fields=["ret", "deductee", "form"], name="tds_certificate_once")]
+        constraints = [models.UniqueConstraint(fields=["ret", "deductee", "form"], name="tds_certificate_once"), models.UniqueConstraint(fields=["pan_form", "deductee"], name="tds_pan_certificate_once"),
+                       models.CheckConstraint(condition=Q(ret__isnull=False, pan_form__isnull=True) | Q(ret__isnull=True, pan_form__isnull=False), name="tds_certificate_of_one")]
 
 
 class TdsSending(BaseModel):

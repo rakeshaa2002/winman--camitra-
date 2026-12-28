@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorText } from "../format";
-import { tds } from "../tdsApi";
+import { tds, told } from "../tdsApi";
 import type { Box, BoxValues, Header } from "../tdsApi";
 import type { Aim } from "./GstGrid";
 import { Masked } from "./TdsBits";
@@ -58,18 +58,18 @@ export default function TdsDeductor({ head, aim, onDirty }: { head: Header; aim:
       {d.missing.length > 0 && <div className="alert warn">Still needed for the return: {d.missing.map((m) => m.label).join(", ")}.</div>}
       {note && <div className={`alert ${note.ok ? "info" : "err"}`} role={note.ok ? "status" : "alert"}>{note.text}</div>}
       <section className="card stack">
-        <div className="row"><h2 className="grow">Deductor</h2>{can && Object.keys(d.client_has).length > 0 && <button type="button" className="btn sm" onClick={() => (d.differs.length ? setAsking(d.differs) : take([]))}>Fill from the client record</button>}</div>
+        <div className="row"><h2 className="grow">{head.words.deductor}</h2>{can && Object.keys(d.client_has).length > 0 && <button type="button" className="btn sm" onClick={() => (d.differs.length ? setAsking(d.differs) : take([]))}>Fill from the client record</button>}</div>
         {asking && <div className="alert warn stack"><b>These boxes have something else already. Which should be written over?</b>
           {d.differs.map((k) => <label key={k} className="row"><input type="checkbox" checked={asking.includes(k)} onChange={(e) => setAsking(e.target.checked ? [...asking, k] : asking.filter((x) => x !== k))} />{labelOf(k)}: {shown(k, d.data[k])} → {shown(k, d.client_has[k])}</label>)}
           <div className="row"><button type="button" className="btn sm primary" onClick={() => take(asking)}>Take over</button><button type="button" className="btn sm" onClick={() => setAsking(null)}>Cancel</button></div></div>}
         <div className="boxes">
           <div className="field-shown"><span>TAN</span><b><Masked number={head.tan} what="tan" id={head.tan_id} can={head.can.PAN} /></b></div>
-          <label className="field"><span>Deductor type<i className="must">*</i></span><select className="select" name="deductor_type" disabled={!can} value={type ?? d.deductor_type} onChange={async (e) => { setType(e.target.value); try { await tds.saveDeductor(head.id, { data: draft, deductor_type: e.target.value }); await after("Saved. The boxes below are those of this type."); } catch (x) { setNote({ ok: false, text: errorText(x) }); } setType(null); }}><option value="" />{d.types.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+          <label className="field"><span>{head.words.deductor} type<i className="must">*</i></span><select className="select" name="deductor_type" disabled={!can} value={type ?? d.deductor_type} onChange={async (e) => { setType(e.target.value); try { await tds.saveDeductor(head.id, { data: draft, deductor_type: e.target.value }); await after("Saved. The boxes below are those of this type."); } catch (x) { setNote({ ok: false, text: errorText(x) }); } setType(null); }}><option value="" />{d.types.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
           {d.deductor.map(field)}
         </div>
       </section>
       <section className="card stack">
-        <div className="row"><h2 className="grow">Responsible person</h2>{can && <button type="button" className="btn sm" onClick={copyAddress}>Copy deductor's address</button>}</div>
+        <div className="row"><h2 className="grow">Responsible person</h2>{can && <button type="button" className="btn sm" onClick={copyAddress}>{told(head, "Copy deductor's address")}</button>}</div>
         <div className="boxes">{d.person.map(field)}</div>
       </section>
       {d.since_last.length > 0 && <section className="card stack"><h2>For this return</h2><div className="boxes">{d.since_last.map((b) => <label key={b.key} className="field two"><span>{b.label}<i className="must">*</i></span><select className="select" name={b.key} disabled={!can} value={answers[b.key] ?? d.answers[b.key] ?? ""} onChange={(e) => setAnswers((x) => ({ ...x, [b.key]: e.target.value }))}><option value="" />{b.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>)}</div></section>}

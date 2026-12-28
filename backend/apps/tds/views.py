@@ -16,7 +16,7 @@ from apps.gst.reading import reading
 from apps.gst.views import reply
 
 from . import challans, deductions, deductor, fields, grids, law, people, ratebook, rates, returns, rights, salary
-from .models import NEW_LAW, SALARY, Declaration, Deductee, LowerCertificate, TanRegistration, TdsChallan, TdsConsent, TdsDeduction, TdsReturn, TdsRight, TdsSalaryParty
+from .models import NEW_LAW, SALARY, Declaration, Deductee, LowerCertificate, PanForm, PanFormBuyer, TanRegistration, TdsChallan, TdsConsent, TdsDeduction, TdsReturn, TdsRight, TdsSalaryParty
 
 
 def _tan(request, pk, right="VIEW") -> TanRegistration:
@@ -468,6 +468,12 @@ def reveal(request):
     if what == "party":
         party = get_object_or_404(TdsSalaryParty, pk=pk, salary__firm=rights.need(request, "PAN"))
         return reply({"number": rights.reveal(party, party.pan, f"PAN of the {party.get_kind_display().lower()}")})
+    if what == "payer":
+        form = get_object_or_404(PanForm.objects.select_related("client"), pk=pk, firm=rights.need(request, "PAN"))
+        return reply({"number": rights.reveal(form, form.client.pan, "PAN of the payer")})
+    if what == "buyer":
+        buyer = get_object_or_404(PanFormBuyer, pk=pk, form__firm=rights.need(request, "PAN"))
+        return reply({"number": rights.reveal(buyer, buyer.pan, "PAN of a joint payer")})
     if what in ("deductor", "person"):
         ret = _ret(request, pk, "PAN")
         held = deductor.profile(ret.tan, ret.fy)

@@ -7,12 +7,12 @@ from apps.core.exceptions import BusinessRuleError
 from apps.core.models import Client
 
 from . import fields, pan_check, rates
-from .models import EMPLOYEE_TYPES, KINDS, PAN_GIVEN, PAN_MISSING, PAN_STATES, UNCHECKED, Deductee, TdsDeduction, TdsReturn, locked_error
+from .models import EMPLOYEE_TYPES, KINDS, PAN_GIVEN, PAN_MISSING, PAN_STATES, UNCHECKED, Deductee, PanFormRow, TdsDeduction, TdsReturn, locked_error
 from .rights import masked
 
 TEXTS = {"email": 75, "phone": 20, "address": 200, "country": 4, "tin": 25, "status_code": 2, "employee_id": 30, "designation": 40}
 HIDDEN = "•"  # of a masked number: such a one is as it was
-MOVED = ("deductions", "lower_certificates", "declarations", "certificates", "salaries")
+MOVED = ("deductions", "lower_certificates", "declarations", "certificates", "salaries", "pan_rows")
 
 
 def as_json(p: Deductee, full: bool = False) -> dict:
@@ -69,14 +69,18 @@ def save(client: Client, data: dict, p: Deductee | None = None) -> Deductee:
     return p
 
 
+def _filed(p: Deductee) -> bool:
+    return TdsDeduction.objects.filter(deductee=p, ret__locked=True).exists() or PanFormRow.objects.filter(deductee=p, form__locked=True).exists()
+
+
 def join(keep: Deductee, other: Deductee) -> Deductee:
     """Two records of one person become one: everything of the second goes over to the first."""
     if keep.client_id != other.client_id or keep.pk == other.pk:
         raise BusinessRuleError("Pick two different records of one client.")
     if keep.pan and other.pan and keep.pan != other.pan:
         raise BusinessRuleError("These two have different PANs, so they are two persons.")
-    if TdsDeduction.objects.filter(deductee=other, ret__locked=True).exists():
-        if TdsDeduction.objects.filter(deductee=keep, ret__locked=True).exists():
+    if _filed(other):
+        if _filed(keep):
             raise BusinessRuleError("Both are in returns that are filed, so neither can be taken away.", code="locked", status_code=409)
         keep, other = other, keep
     pan, name = keep.pan or other.pan, keep.name
@@ -102,8 +106,10 @@ def join(keep: Deductee, other: Deductee) -> Deductee:
 
 
 def remove(p: Deductee):
-    if p.deductions.filter(ret__locked=True).exists():
+    if _filed(p):
         raise locked_error()
+    if p.pan_rows.exists():
+        raise BusinessRuleError(f"{p.name} is in a form by PAN. Take them out there first.", code="in_use", status_code=409)
     n = p.deductions.count()
     if n:
         raise BusinessRuleError(f"{p.name} has {n} deduction{'' if n == 1 else 's'}. Delete those first.", code="in_use", status_code=409)

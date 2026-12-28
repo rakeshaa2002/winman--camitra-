@@ -146,7 +146,7 @@ def _settled(ret: TdsReturn, made: writer.Made, go_on: bool):
     if warnings:
         raise BusinessRuleError(f"{len(warnings)} warning{' is' if len(warnings) == 1 else 's are'} open. Put {'it' if len(warnings) == 1 else 'them'} right, or write why it may stay.", code="warnings", status_code=409)
     if made.totals["unused"] > 0 and not go_on:
-        raise BusinessRuleError("More was deposited than was deducted. Look at the challans that are not used up, and say that the return is right as it is.", code="unused", status_code=409, details={"open": _plain(made.totals)["open"]})
+        raise BusinessRuleError(f"More was deposited than was {law.told(ret.purpose, 'deducted')}. Look at the challans that are not used up, and say that the return is right as it is.", code="unused", status_code=409, details={"open": _plain(made.totals)["open"]})
 
 
 def _csi(ret: TdsReturn, data: dict, given: tuple[str, bytes] | None) -> TdsFile | None:

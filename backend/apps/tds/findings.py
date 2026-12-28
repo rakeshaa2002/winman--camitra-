@@ -31,18 +31,20 @@ FIELD_WORDS = {"kind": "What it is", "country": "Country", "pan": "PAN", "name":
 
 
 class _List:
-    def __init__(self):
+    def __init__(self, purpose: str):
         self.rows: list[dict] = []
+        self.purpose = purpose
 
     def say(self, level: str, code: str, screen: str, text: str, row=None, field: str = "", where: str = "", column: str = ""):
         """row: of the table on that screen. where: how a person finds it. column: what the field is called, if FIELD_WORDS does not know."""
         mark = hashlib.sha1(text.encode()).hexdigest()[:10]
+        text, where, column = (law.told(self.purpose, x) for x in (text, where, column))
         self.rows.append({"level": level, "code": code, "screen": screen, "row": row, "field": field, "where": where, "text": text, "key": f"{screen}|{code}|{row or ''}|{field}|{mark}"[:120], "accepted": None, "column": column})
 
 
 def of(ret: TdsReturn, made: writer.Made | None = None) -> dict:
     """made: the return file, if it was put together already."""
-    out = _List()
+    out = _List(ret.purpose)
     if ret.kind == NIL_RETURN:
         out.say(NOTE, "nil", "deductions", f"Declared nil: {ret.nil_reason}. No return is filed for this quarter.")
         return {"findings": out.rows, "count": {"errors": 0, "warnings": 0, "accepted": 0, "notes": 1}, "ready": True}
@@ -94,7 +96,7 @@ def _correction(ret: TdsReturn, rows, held, checked: dict, made: writer.Made | N
     _deductions(ret, mine, {**checked, "deductions": of("deductions", sent["deductions"])}, out, whole=False)
     if sent["salary"]:
         _salary(ret, of("employees", sent["salary"]), out, sent["salary"])
-    late = _List()
+    late = _List(ret.purpose)
     _late(ret, rows, late)
     for x in late.rows:
         out.say(NOTE, x["code"], x["screen"], x["text"], x["row"], x["field"], x["where"], x["column"])

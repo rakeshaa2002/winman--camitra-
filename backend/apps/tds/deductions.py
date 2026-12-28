@@ -312,7 +312,7 @@ def remarks(ret: TdsReturn, row: TdsDeduction, spent: dict[int, Decimal], codes:
     period, words = period_of(ret), law.of_year(ret.fy).words
 
     def say(level, field, text):
-        out.append({"level": level, "field": field, "text": text})
+        out.append({"level": level, "field": field, "text": law.told(ret.purpose, text)})
     if not period.holds(row.paid_on):
         if financial_year(row.paid_on) != ret.fy:
             other = law.on(row.paid_on)

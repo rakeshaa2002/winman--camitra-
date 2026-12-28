@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { dmy, errorText, inr, parseTyped } from "../format";
 import type { ListEntry, Values } from "../gstApi";
-import { tds } from "../tdsApi";
+import { tds, told } from "../tdsApi";
 import type { Header } from "../tdsApi";
 import { SidePanel } from "./GstForms";
 import { Masked } from "./TdsBits";
@@ -32,7 +32,7 @@ export function PayeePanel({ head, id, onClose, onChanged }: { head: Header; id:
           <div className="field-shown"><span>Name in the records</span><b>{p.check_name || "-"}</b></div>
         </div>
         {can && p.has_pan && !head.locked && <MarkPan key={`${p.id}${p.check_name}`} payee={p} onDone={async (n) => { setKept(n); await q.refetch(); await onChanged(); }} />}
-        {kept > 0 && <div className="alert warn" role="status">{kept} deduction{kept === 1 ? " keeps" : "s keep"} the tax that was deducted. Without a valid PAN more is due; the check shows the difference.</div>}
+        {kept > 0 && <div className="alert warn" role="status">{kept} {told(head, `deduction${kept === 1 ? " keeps" : "s keep"} the tax that was deducted`)}. Without a valid PAN more is due; the check shows the difference.</div>}
         <form className="grid-3" key={`${p.email}${p.phone}${p.address}`} onSubmit={(e) => { e.preventDefault(); const data = text(e.currentTarget); run(() => tds.changePayee(id, data)); }}>
           <label className="field"><span>Email</span><input className="input" name="email" type="email" defaultValue={p.email} disabled={!can} /></label>
           <label className="field"><span>Phone</span><input className="input" name="phone" defaultValue={p.phone} disabled={!can} /></label>

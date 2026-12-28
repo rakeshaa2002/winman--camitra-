@@ -111,7 +111,7 @@ def _codes(ret: TdsReturn, c) -> str:
 
 def _annexure(ret: TdsReturn, n: int, c, rows: list, number, words: dict) -> Table:
     apart = ret.purpose in deductions.WITH_SURCHARGE[ret.law]
-    who = "buyer" if ret.purpose == TCS else "employee" if ret.purpose == SALARY else "payee"
+    who = "collectee" if ret.purpose == TCS else "employee" if ret.purpose == SALARY else "payee"
     columns = [("No.", COUNT), ("PAN", TEXT), (f"Name of the {who}", TEXT), *([("Company", TEXT)] if ret.purpose != SALARY else []), (words["code"], TEXT), ("Paid or credited", DATE), ("Amount", AMOUNT), ("Tax", AMOUNT), *([("Surcharge", AMOUNT), ("Cess", AMOUNT)] if apart else []),
                ("Total tax", AMOUNT), ("Deducted" if ret.purpose != TCS else "Collected", DATE), ("Rate %", NUMBER), ("Reason", TEXT), ("Certificate or UIN", TEXT)]
     if ret.purpose == NON_RESIDENT:

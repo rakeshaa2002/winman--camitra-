@@ -184,7 +184,7 @@ def not_nil(ret: TdsReturn) -> TdsReturn:
 
 
 def header(ret: TdsReturn, user) -> dict:
-    tan, words, form, period = ret.tan, law.of_year(ret.fy).words, law.form_of_year(ret.purpose, ret.fy), period_of(ret.fy, ret.quarter)
+    tan, words, form, period = ret.tan, law.words(ret.fy, ret.purpose), law.form_of_year(ret.purpose, ret.fy), period_of(ret.fy, ret.quarter)
     due = due_date(ret)
     sums = ret.deductions.aggregate(n=Count("id"), amount=Sum("amount"), tax=Sum("total"), loose=Count("id", filter=Q(challan=None, total__gt=0)))
     held = list(challans.of_return(ret))

@@ -98,7 +98,7 @@ def one_paper(request, ret_id: int, kind: str):
 @api_view(["GET"])
 def one_file(request, pk: int):
     f = get_object_or_404(TdsFile, pk=pk, firm=rights.need(request))
-    if f.kind in WITH_PANS:
+    if f.kind in WITH_PANS or f.pan_form_id:
         rights.need(request, "PAN")
         audit_event(f, "downloaded", f"{f.get_kind_display()}: {f.name}")
     return _sent(f.name, "application/octet-stream", bytes(f.content))
