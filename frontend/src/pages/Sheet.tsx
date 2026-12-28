@@ -479,7 +479,7 @@ export default function Sheet({ of }: { of?: InReturn }) {
   const comp = payload.computation;
 
   return (
-    <div className="sheet-page">
+    <div className={`sheet-page${of ? " of-employee" : ""}`}>
       <div className="sheet-main">
         {of ? of.top : <SheetHeader payload={payload} onSheet={setPayload} />}
         {!of && <FormLine payload={payload} onTool={openTool} onCarry={comp.superseded_by_id || comp.filing_section === "DISCARDED" ? undefined : carryForward} />}

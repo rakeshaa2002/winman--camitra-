@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../api";
 import { SidePanel } from "../components/GstForms";
 import ScheduleDrawer from "../components/ScheduleDrawer";
-import { Masked } from "../components/TdsBits";
+import { Demo, Masked } from "../components/TdsBits";
 import { dmy, errorText, inr, today } from "../format";
 import type { Values } from "../gstApi";
 import { tds } from "../tdsApi";
@@ -38,7 +38,7 @@ export default function TdsEmployee() {
   const top = (
     <div className="employee-top">
       <div className="who"><div className="crumb-line"><Link to="/tds">TDS and TCS</Link><span>/</span><Link to={back}>{head ? `Form ${head.form}, ${head.fy}` : "The return"}</Link></div>
-        <h1>{s.name} {s.employee_id && <span className="muted small">{s.employee_id}</span>}</h1></div>
+        <h1>{s.name} {s.employee_id && <span className="muted small">{s.employee_id}</span>} {head?.demo && <Demo />}</h1></div>
       <div className="row">
         {can && <button className="btn sm" title="From the totals of a Form 16 to every allowance, perquisite and its calculator" onClick={async () => { setError(""); try { setPart((await tds.salaryByParts(ret, who)).row); await refresh(); } catch (x) { setError(errorText(x)); } }}>Enter every part of the salary</button>}
         <button className="btn sm" disabled={at < 1} onClick={() => step(-1)}>Previous</button><button className="btn sm" disabled={at < 0 || at >= list.length - 1} onClick={() => step(1)}>Next employee</button>

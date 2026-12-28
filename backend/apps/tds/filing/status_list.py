@@ -22,6 +22,7 @@ from apps.gst.paper import DATE, TEXT, Paper, Table
 from apps.imports.staging import Unreadable
 
 from .. import bank, law, returns
+from ..demo import named, stamp
 from ..models import ACCEPTED, CORRECTED, CORRECTION, FILED, PROCESSED, REGULAR, REJECTED, STATUSES, WITH_DEFAULTS, TdsReturn
 from ..rights import masked
 from . import service
@@ -241,8 +242,7 @@ def paper(firm: Firm, given: dict) -> Paper:
                                 ("Accepted", TEXT), ("Processed", TEXT), ("Defaults", TEXT), ("Remarks", TEXT)])
     for x in got["rows"]:
         f = x["facts"]
-        t.add(x["client_name"] + (f", {x['branch']}" if x["branch"] else ""), x["tan"], x["form"], x["fy"], f"Q{x['quarter']}", x["called"], x["filed_on"], x["token_no"], x["status_label"], x["on"], YES[f["accepted"]],
+        t.add(named(x["client_name"] + (f", {x['branch']}" if x["branch"] else ""), x["demo"]), x["tan"], x["form"], x["fy"], f"Q{x['quarter']}", x["called"], x["filed_on"], x["token_no"], x["status_label"], x["on"], YES[f["accepted"]],
               YES[f["processed"]], YES[f["defaults"]], x["note"])
     picked = [str(given[k]) for k in ("fy", "search") if given.get(k)] + ([f"Q{given['quarter']}"] if given.get("quarter") else [])
-    return Paper("Status of the TDS and TCS returns", [str(firm), *([f"Only: {', '.join(picked)}"] if picked else [])], [t], [f"As on {clock.today():%d-%m-%Y}. {len(got['rows'])} filed returns."],
-                 flag="Demo" if any(x["demo"] for x in got["rows"]) else "")
+    return stamp(Paper("Status of the TDS and TCS returns", [str(firm), *([f"Only: {', '.join(picked)}"] if picked else [])], [t], [f"As on {clock.today():%d-%m-%Y}. {len(got['rows'])} filed returns."]), (x["demo"] for x in got["rows"]))

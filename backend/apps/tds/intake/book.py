@@ -17,7 +17,7 @@ from apps.gst.intake import sheets
 from apps.imports.models import StagedImport
 from apps.imports.staging import Reading, Unreadable
 
-from .. import challans, deductions, law, people
+from .. import challans, deductions, demo, law, people
 from ..models import SALARY, TdsReturn
 from ..rights import masked
 from . import columns
@@ -110,6 +110,9 @@ def make(ret: TdsReturn, what: str, *, full: bool = False, year: bool = False) -
             _write(book.create_sheet(s.title), s, words, lists)
         lists.write(book.create_sheet(LISTS))
         name = f"{form} {ret.fy} Q{ret.quarter} - {'format' if what == 'blank' else 'with data'}"
+    if ret.tan.demo:
+        for s in book:
+            s.oddHeader.center.text = demo.SAID
     mark = book.create_sheet(MARK)
     for k, v in (("Form", form), ("TAN", ret.tan.tan if full else masked(ret.tan.tan)), ("Year", ret.fy), ("Quarter", "Year" if year else str(ret.quarter)), ("Return", str(ret.pk)), ("Made", "CA Mitra")):
         mark.append([k, v])
@@ -118,7 +121,7 @@ def make(ret: TdsReturn, what: str, *, full: bool = False, year: bool = False) -
         book[LISTS].sheet_state = "hidden"
     out = io.BytesIO()
     book.save(out)
-    return f"{name}.xlsx", out.getvalue()
+    return demo.called(f"{name}.xlsx", ret.tan.demo), out.getvalue()
 
 
 def _put(sheet, row: int, column: int, value, bold=False, fill=""):

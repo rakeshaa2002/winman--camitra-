@@ -27,7 +27,7 @@ from .intake import fetching, service as intake
 from .models import (COMPOSITION, DELETING, EDITED, FORM_NAMES, NOT_SENT, PAYMENT, QRMP, REGULAR, STATEMENT, GstExport, GstFigure, GstInvoice, GstInwardDocument, GstInwardDocumentLine, GstLargeSale, GstNote, GstNoteUnregistered, GstPayment, GstRegistration, GstReturn, GstTypeSpan,
                      PortalRow)
 from .periods import MONTH, QUARTER, YEAR, Period
-from .reading import reading
+from .reading import once, reading
 from .sums import HEADS, VALUES, ZERO
 
 ONE_DAY = dt.timedelta(days=1)
@@ -74,7 +74,7 @@ def navigator(reg: GstRegistration, fy: str) -> list[dict]:
 # ---------------------------------------------------------------- one form on the screen
 
 def _find(reg, d) -> GstReturn | None:
-    return reg.returns.filter(form=d.form, period_start=d.period.start, period_end=d.period.end).first()
+    return figures.at(reg, d.form, d.period.start, d.period.end)
 
 
 def _why_not_sent(reg, form, ret) -> str:
@@ -190,9 +190,14 @@ def _coming(reg, key: str, period: Period) -> dict:
     return {**out, **({"count": len(rows)} if key == "IST" else {})} if any(out.values()) else {}
 
 
+def _sheet(ret: GstReturn) -> figures.Sheet:
+    """What is typed in a form. Four lines of the screen and its remarks ask for the same one, and nothing is written in between."""
+    return once(("sheet of the screen", ret.pk), lambda: figures.Sheet(ret)) if ret.pk else figures.Sheet(ret)
+
+
 def _of_form(ret: GstReturn, key: str) -> dict:
     """Totals of a form with fixed rows, for its line on the screen."""
-    sheet = figures.Sheet(ret)
+    sheet = _sheet(ret)
     if key == "OUT":
         held = figures.outward_values(sheet, figures._from_sales(ret))
         return {v: sum((of[v] for of in held.values()), ZERO) for v in VALUES}
@@ -473,7 +478,7 @@ def _sold_through_operators(ret) -> bool:
 
 def _of_summary(ret) -> list[dict]:
     out, first = [], figures.sales_of(ret)
-    sheet = figures.Sheet(ret)
+    sheet = _sheet(ret)
     n = figures.set_off(sheet)
     if not ret.autofill and first and first.filed_on:
         out.append(_said("note", "GSTR-1 is filed. Turn on auto-fill to take the outward supplies from it.", "OUT"))
@@ -528,7 +533,7 @@ def _of_summary(ret) -> list[dict]:
 
 
 def _of_statement(ret) -> list[dict]:
-    n = figures.cmp08_values(figures.Sheet(ret))
+    n = figures.cmp08_values(_sheet(ret))
     if ret.nil:
         return []
     rest = sum(n["total"].values()) - sum(n["paid"].values())

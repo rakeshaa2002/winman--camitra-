@@ -11,7 +11,7 @@ import InvoicePick from "./InvoicePick";
 import { LONG, nearRows, useNear } from "./useNear";
 
 const NUMBERS = new Set(["amount", "quantity", "number", "percent", "balance"]);
-const WIDTH: Record<string, number> = { text: 112, gstin: 152, date: 122, amount: 106, quantity: 84, number: 84, rate: 74, state: 160, yesno: 84, item: 176, customer: 184, supplier: 184, hsn: 112, choice: 168, span: 118, unit: 150, period: 128, invoice: 168, status: 108, pan: 112, payee: 190, code: 100, known: 98, listed: 196, link: 66, balance: 106, percent: 70, digits: 84 };
+const WIDTH: Record<string, number> = { text: 112, gstin: 152, date: 122, amount: 106, quantity: 84, number: 84, rate: 74, state: 160, yesno: 84, item: 176, customer: 184, supplier: 184, hsn: 112, choice: 168, span: 118, unit: 150, period: 128, invoice: 168, status: 108, pan: 130, payee: 190, code: 100, known: 98, listed: 196, link: 66, balance: 106, percent: 84, digits: 84 };
 const widthOf = (c: Column) => (c.wide ? 240 : c.name === "igst_same_state" ? 196 : WIDTH[c.kind ?? "text"] ?? 110); // that one has a long name
 const LIST: Record<string, string> = { state: "states", unit: "units", rate: "rates", span: "spans", item: "items", customer: "customers", supplier: "suppliers", period: "periods" };
 const PICK = 28; // the column of the tick boxes
@@ -41,6 +41,9 @@ function shownText(c: Column, v: Value, lists: Lists): string {
     default: return String(v);
   }
 }
+
+/** The whole text of a cell that may be too narrow for it. */
+const inFull = (c: Column, t: string) => (c.wide || ["listed", "choice", "payee"].includes(c.kind ?? "") || (c.kind ?? "text") === "text" && t.length > 12 ? t || undefined : undefined);
 
 /** What is wrong with a row, under it: refused just now, by the portal, or not valid as it stands. */
 const wrongWith = (r: GridRow) => (r.error ? `The portal did not take it: ${r.error}` : r.invalid ? String(r.values.hsn_status ?? "") : "");
@@ -187,7 +190,7 @@ const TextRow = memo(function TextRow({ row, columns, lists, onCell, onOpen, onR
       <Pick row={row} picked={picked} onPick={onPick} />
       {columns.map((c) => {
         const repeated = row.line_no > 1 && !c.of_line;
-        return <td key={c.name} data-col={c.name} className={`${NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""}${repeated ? " repeated" : ""}`} onMouseDown={(e) => { if (can) { e.preventDefault(); onOpen(c.name); } }}>{c.kind === "status" ? <Status row={row} /> : opens(c) ? <Opens column={c} row={row} lists={lists} onCell={onCell} /> : <span className="cell-text" title={c.wide ? shownText(c, row.values[c.name], lists) : undefined}>{shownText(c, row.values[c.name], lists)}</span>}<Dots column={c} row={row} onCell={onCell} /></td>;
+        return <td key={c.name} data-col={c.name} className={`${NUMBERS.has(c.kind ?? "") || c.kind === "rate" ? "num" : ""}${repeated ? " repeated" : ""}`} onMouseDown={(e) => { if (can) { e.preventDefault(); onOpen(c.name); } }}>{c.kind === "status" ? <Status row={row} /> : opens(c) ? <Opens column={c} row={row} lists={lists} onCell={onCell} /> : <span className="cell-text" title={inFull(c, shownText(c, row.values[c.name], lists))}>{shownText(c, row.values[c.name], lists)}</span>}<Dots column={c} row={row} onCell={onCell} /></td>;
       })}
       <td className="act"><Buttons row={row} onRemove={onRemove} onKeep={onKeep} /></td>
     </tr>

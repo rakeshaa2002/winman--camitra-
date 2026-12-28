@@ -17,7 +17,7 @@ from apps.gst.periods import start_of
 from apps.gst.rules import rupees
 from apps.imports.parser import PERQUISITES
 
-from .. import fields, law
+from .. import demo, fields, law
 from ..filing.service import as_filed
 from ..models import TdsForm, TdsReturn
 
@@ -61,6 +61,7 @@ class OwnPart:
         out = self.papers(payee_id, tax, draft)
         for p in out:
             p.mark = DRAFT if draft else ""
+            demo.stamp(p, [self.ret.tan.demo])
         return paper_pdf.pdf(*out, foot=FOOT)
 
     def _head(self, s: dict) -> list[str]:

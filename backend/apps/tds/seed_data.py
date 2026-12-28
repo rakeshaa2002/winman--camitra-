@@ -24,11 +24,11 @@ LAWS = [  # code, name, from, to, words
     (OLD_LAW, "Income-tax Act, 1961", LONG_AGO, OLD_END, {
         "year": "Financial Year", "code": "Section", "challan": "ITNS 281", "late_interest": "201(1A)", "late_fee": "234E", "no_pan": "206AA", "lower": "197", "declaration": "15G / 15H",
         "deductor": "Deductor", "deductee": "Deductee", "statement": "26AS", "portal_act": "Income Tax Act 1961", "demand_interest": "220(2)",
-        "audit": "3CD", "audit_deducted": "34(a)", "audit_returns": "34(b)", "audit_interest": "34(c)", "audit_not_deducted": "21(b)"}),
+        "remittance_form": "15CA", "book_form": "24G", "audit": "3CD", "audit_deducted": "34(a)", "audit_returns": "34(b)", "audit_interest": "34(c)", "audit_not_deducted": "21(b)"}),
     (NEW_LAW, "Income-tax Act, 2025", NEW, None, {
         "year": "Tax Year", "code": "Payment code", "challan": "ITNS 281N", "late_interest": "398(3)", "late_fee": "427", "no_pan": "397(2)", "lower": "395", "declaration": "121",
         "deductor": "Deductor", "deductee": "Deductee", "statement": "168", "portal_act": "Income Tax Act 2025", "demand_interest": "",  # CA: the section is still to be named
-        "audit": "26", "audit_deducted": "", "audit_returns": "", "audit_interest": "", "audit_not_deducted": ""}),  # CA: the clause numbers of Form 26 are still to be entered
+        "remittance_form": "145", "book_form": "24G", "audit": "26", "audit_deducted": "", "audit_returns": "", "audit_interest": "", "audit_not_deducted": ""}),  # CA: the clause numbers of Form 26 are still to be entered
 ]
 
 FORMS = [  # law, purpose, number, title, certificate, schedule, identified by, control sheet
@@ -259,6 +259,7 @@ PARAMS = [  # parameter, option, from, to, value, unit, description, source
     ("remind_request_after", "", LONG_AGO, None, "1", "day", "After a request at TRACES: when to look whether the file is ready", "Setting"),
     *[(f"remind_before_{what}", str(i), LONG_AGO, None, days, "days", f"Reminder {i}, before the last day for {name}. 0: none", "Setting")
       for what, name, all_days in (("deposit", "the deposit of the tax", ("5", "1")), ("statement", "the return", ("15", "7", "1")), ("certificate", "the certificates", ("7", "1"))) for i, days in enumerate(all_days, 1)],
+    ("usual_minor_head", "", LONG_AGO, None, "200", "code", "Type of payment when the deductor pays the tax of a month", "Challan ITNS 281"),
     ("demand_minor_head", "", LONG_AGO, None, "400", "code", "Type of payment when the department has raised a demand", "Challan ITNS 281"),
     ("proof_pairs", "", LONG_AGO, None, "3", "pairs", "How many PANs with their amounts TRACES asks for as a proof", "TRACES"),
     ("demand_unit", "", LONG_AGO, None, "10", "rupees", "What is payable on a demand is rounded to the nearest of this", "s.288B"),

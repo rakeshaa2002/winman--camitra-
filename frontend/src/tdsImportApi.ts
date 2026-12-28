@@ -14,7 +14,7 @@ export interface Outcome {
 }
 export interface ImportHead {
   id: number; kind: "TDS_BOOK" | "TDS_OWN" | "TDS_FILE" | "TDS_PAID"; kind_label: string; name: string; status: ImportState; status_label: string; error: string; at: string; by: string;
-  tan_id: number | null; tan: string; client_name: string; ret: number | null; period: { purpose: string; fy: string; quarter: number; form: string; words: Record<string, string> } | null; outcome: Outcome; job: Job | null;
+  tan_id: number | null; tan: string; client_name: string; demo: boolean; ret: number | null; period: { purpose: string; fy: string; quarter: number; form: string; words: Record<string, string> } | null; outcome: Outcome; job: Job | null;
 }
 export interface FileColumn { key: string; label: string; kind: string; width: number; options?: Choice2[] }
 export interface Offers { move?: { tan: number; client_name: string }; client?: { id: number; name: string }; new?: { name: string; pan: string; statuses: { value: string; label: string; fits: boolean; born: boolean }[] } }

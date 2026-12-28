@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageHead from "../components/PageHead";
+import { Demo } from "../components/TdsBits";
 import { Progress, StateOf, count } from "../components/TdsImportBits";
 import { Columns, Done, NotIn, Password, Place, Sure, listed } from "../components/TdsImportParts";
 import TdsImportRows, { useTab } from "../components/TdsImportRows";
@@ -40,7 +41,7 @@ export default function TdsImport() {
   const back = imp.ret ? `/tds/returns/${imp.ret}/import` : "/tds/import";
   return (
     <div className="stack tds-import">
-      <PageHead title={imp.name} way={<><Link to="/tds">TDS and TCS</Link> / <Link to={back}>{imp.ret ? "Import and export" : "Import return files"}</Link></>} said={<>{imp.kind_label}{imp.client_name && `. ${imp.client_name}, ${imp.tan}`}{where && `. ${where}`}. <StateOf i={imp} /></>}>
+      <PageHead title={<>{imp.name} {imp.demo && <Demo />}</>} way={<><Link to="/tds">TDS and TCS</Link> / <Link to={back}>{imp.ret ? "Import and export" : "Import return files"}</Link></>} said={<>{imp.kind_label}{imp.client_name && `. ${imp.client_name}, ${imp.tan}`}{where && `. ${where}`}. <StateOf i={imp} /></>}>
         {open && may && !works && <button className="btn" disabled={busy} onClick={discard}>Discard</button>}<Link className="btn" to={back}>Back</Link>
       </PageHead>
       {error && <div className="alert err" role="alert">{error}</div>}

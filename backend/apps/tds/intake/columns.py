@@ -69,7 +69,7 @@ def for_deductions(ret: TdsReturn) -> list[Col]:
         out.append(Col("uin", "UIN of the declaration", "text", 22, 26))
     if ret.purpose == NON_RESIDENT:
         out += [Col("remittance", "Nature of remittance", "listed", 26, list="REMITTANCE"), Col("grossing_up", "Grossing up", "choice", 12, options=YES_NO), Col("rate_basis", "Rate from Act or treaty", "choice", 14, options=(("A", "Act"), ("B", "Treaty"))),
-                Col("ack_15ca", "15CA acknowledgement no.", "digits", 18, 15), Col("country", "Country", "listed", 20, list="COUNTRY"), Col("tin", "TIN", "text", 18, 25), Col("address", "Address", "text", 34, 150), Col("email", "Email", "text", 24, 75),
+                Col("ack_15ca", f"Form {words['remittance_form']} acknowledgement no.", "digits", 18, 15, also=("15CA acknowledgement no.", "15CA acknowledgement")), Col("country", "Country", "listed", 20, list="COUNTRY"), Col("tin", "TIN", "text", 18, 25), Col("address", "Address", "text", 34, 150), Col("email", "Email", "text", 24, 75),
                 Col("phone", "Phone", "text", 15, 20)]
     if tcs:
         out += [Col("received", "Amount received", "amount"), Col("resident", "Resident", "choice", 11, options=YES_NO), Col("pe", "Permanent establishment in India", "choice", 14, options=YES_NO),

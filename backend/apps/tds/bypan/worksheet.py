@@ -13,6 +13,7 @@ from apps.gst.paper import TEXT, Paper, Table
 from apps.gst.rules import rupees
 
 from .. import law, rates, reports
+from ..demo import stamp
 from ..models import COMPANY, CONTRACT, NEW_LAW, PROPERTY, PROPERTY_NR, RENT, VDA, PanForm, masked
 from . import boxes, service, tax
 from .boxes import KIND, LAST, NEXT, PARTS, SHARED
@@ -80,7 +81,7 @@ def _row(form: PanForm, r, full: bool) -> Lines:
     out.put("Certificate number", r.certificate_no)
     if form.purpose == PROPERTY_NR:
         out.put(f"Certificate number, section {words['lower']}(2)", x.get("certificate_2"))
-        out.put("Acknowledgement number of Form 145", x.get("ack_145"))
+        out.put(f"Acknowledgement number of Form {words['remittance_form']}", x.get("ack_145"))
     out.put("Rate of tax", rates.percent(r.rate), copy=f"{r.rate.normalize():f}")
     out.put("Tax deducted" + (", with surcharge and cess" if r.surcharge or r.cess else ""), r.total)
     out.put("Date of deduction", r.deducted_on)
@@ -156,8 +157,8 @@ def paper(form: PanForm, full: bool = False) -> Paper:
             t.add(x["label"], x["value"])
         tables.append(t)
     receipt = [f"Acknowledgement number {form.ack_no}, paid on {form.filed_on:%d-%m-%Y}."] if form.ack_no and form.filed_on else []
-    return Paper(f"Form {f.number}{f', Schedule {f.schedule}' if f.schedule else ''}: worksheet", [form.client.name, f"{f.title}, {form.month:%B %Y}", *receipt], tables,
-                 ["A list to fill the form on the portal from. It is not the form, and nothing was sent."], "Demo: made-up data" if form.demo else "")
+    return stamp(Paper(f"Form {f.number}{f', Schedule {f.schedule}' if f.schedule else ''}: worksheet", [form.client.name, f"{f.title}, {form.month:%B %Y}", *receipt], tables,
+                 ["A list to fill the form on the portal from. It is not the form, and nothing was sent."]), [form.demo])
 
 
 def as_file(form: PanForm, ending: str, full: bool = False) -> tuple[str, str, bytes]:

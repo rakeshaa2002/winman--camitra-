@@ -37,7 +37,7 @@ OF_CHALLAN = {"date": ("date", "Date"), "bsr": ("bsr", "BSR code"), "serial_no":
               "total": ("total", "Total")}
 OF_ROW = {"code": ("code", ""), "amount": ("amount", "Amount"), "value": ("amount", "Amount"), "paid_on": ("paid_on", "Date paid"), "deducted_on": ("deducted_on", "Date deducted"), "rate": ("rate", "Rate %"), "total": ("tax", "Tax"),
           "reason": ("reason", "Reason"), "certificate_no": ("certificate_no", "Certificate no."), "uin": ("uin", "UIN"), "remittance": ("remittance", "Nature of remittance"), "country": ("country", "Country"),
-          "ack_15ca": ("ack_15ca", "15CA acknowledgement no."), "rate_basis": ("rate_basis", "Rate from the Act or the treaty"), "grossing_up": ("grossing_up", "Grossing up"), "opting_out": ("opting_out", "Opting out of the new regime"),
+          "ack_15ca": ("ack_15ca", "Acknowledgement no. of the remittance form"), "rate_basis": ("rate_basis", "Rate from the Act or the treaty"), "grossing_up": ("grossing_up", "Grossing up"), "opting_out": ("opting_out", "Opting out of the new regime"),
           "pe": ("pe", "Permanent establishment in India"), "non_resident": ("resident", "Resident"), "liable_to_tds": ("liable_to_tds", "TDS was deducted from the payment"), "paid_serial": ("paid_serial", "Challan no. of that TDS"),
           "paid_to_government": ("paid_to_government", "Date of deposit of that TDS"), **{f"cash{i}": ("cash_excess", "Cash withdrawn above the limit") for i in range(1, 7)}}
 OF_SALARY = {"pan": ("pan", "PAN"), "name": ("name", "Name"), "from": ("employed_from", "Employed from"), "to": ("employed_to", "Employed to"), "category": ("employee_type", "Type"), "fund_from": ("fund", "Superannuation fund: from"),

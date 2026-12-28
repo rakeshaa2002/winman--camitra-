@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import PageHead, { EmptyRow } from "../components/PageHead";
+import { Demo } from "../components/TdsBits";
 import { FileDrop, StateOf, summed } from "../components/TdsImportBits";
 import { dmyTime, errorText } from "../format";
 import { tds } from "../tdsApi";
@@ -35,7 +36,7 @@ export default function TdsBring() {
   const get = (what: "blank" | "mine" | "only", year = false) => run(what + year, () => intake.workbook(id, what, year));
   return (
     <div className="stack mid tds-bring">
-      <PageHead title="Import and export" way={<><Link to="/tds">TDS and TCS</Link> / <Link to={back}>{h.client_name}, Form {h.form}, Q{h.quarter} {h.fy}</Link></>} said="Bring a file in, check every row, then save. Until you save, nothing in the return changes.">
+      <PageHead title={<>Import and export {h.demo && <Demo />}</>} way={<><Link to="/tds">TDS and TCS</Link> / <Link to={back}>{h.client_name}, Form {h.form}, Q{h.quarter} {h.fy}</Link></>} said="Bring a file in, check every row, then save. Until you save, nothing in the return changes.">
         <Link className="btn" to={back}>Back to the return</Link>
       </PageHead>
       {error && <div className="alert err" role="alert">{error}</div>}

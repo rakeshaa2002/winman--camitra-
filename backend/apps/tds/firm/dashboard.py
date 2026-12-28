@@ -11,6 +11,7 @@ from apps.gst.paper import AMOUNT, COUNT, DATE, TEXT, Paper, Table
 from apps.gst.periods import financial_year
 
 from .. import law
+from ..demo import named, stamp
 from ..models import FILED, PAN_GIVEN, PAN_INVALID, STATUSES, UNCHECKED, WITH_DEFAULTS, TdsChallan, TdsDeduction, TdsDefault, TdsReturn
 from ..rights import masked
 from .dues import NOT_BEGUN, Due, Office
@@ -98,12 +99,11 @@ def paper(firm, given: dict) -> Paper:
                                    ("Challans not matched", COUNT), ("Not checked", COUNT), ("PANs to correct", COUNT), ("Defaults", AMOUNT), ("Certificates to give", COUNT)])
     for r in got["rows"]:
         dep, ret, cert = r["deposit"], r["statement"], r["certificates"]
-        t.add(r["client_name"] + (f", {r['branch']}" if r["branch"] else ""), r["tan"], r["in_charge_name"], dep["amount"] if dep else ZERO, dep["day"] if dep else None,
+        t.add(named(r["client_name"] + (f", {r['branch']}" if r["branch"] else ""), r["demo"]), r["tan"], r["in_charge_name"], dep["amount"] if dep else ZERO, dep["day"] if dep else None,
               f"Form {ret['form']}, {ret['period']}" + (f" and {ret['number'] - 1} more" if ret["number"] > 1 else "") if ret else "", ret["day"] if ret else None, *(_cell(q) for q in r["quarters"]),
               r["challans"]["wrong"], r["challans"]["unchecked"], r["pans"], r["defaults"]["amount"], cert["count"] if cert else 0)
     picked = [str(given["search"])] if given.get("search") else []
     picked += [label for k, label in SHOW if k == given.get("show")]
     if given.get("who"):
         picked.append("without a person in charge" if given["who"] == "none" else next((r["in_charge_name"] for r in got["rows"]), "one person in charge"))
-    return Paper(f"TDS and TCS work {got['fy']}", [str(firm), *([f"Only: {', '.join(picked)}"] if picked else [])], [t.total()], [f"As on {clock.today():%d-%m-%Y}. Tax, returns and certificates that are due are of all years; the rest is of {got['fy']}."],
-                 flag="Demo" if any(r["demo"] for r in got["rows"]) else "")
+    return stamp(Paper(f"TDS and TCS work {got['fy']}", [str(firm), *([f"Only: {', '.join(picked)}"] if picked else [])], [t.total()], [f"As on {clock.today():%d-%m-%Y}. Tax, returns and certificates that are due are of all years; the rest is of {got['fy']}."]), (r["demo"] for r in got["rows"]))

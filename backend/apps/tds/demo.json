@@ -1,0 +1,72 @@
+{
+  "firm": "Demo TDS Office (made-up data)",
+  "users": [["tds-preparer", "preparer", "Tara"], ["tds-reviewer", "reviewer", "Rohan"]],
+  "last_day": "2026-12-15",
+  "company": {
+    "name": "Demo Works Private Limited", "pan": "AAACD1234E", "assessee_status": "domestic_company", "date_of_birth": "2010-04-01",
+    "address": "12 Market Road, Bengaluru", "email": "office@example.com", "mobile": "9800000001"
+  },
+  "tans": {
+    "blr": {"tan": "BLRD12345E", "branch": "Bengaluru head office", "deductor_type": "K", "bsr": "0510308", "in_charge": "tds-preparer"},
+    "mum": {"tan": "MUMD54321B", "branch": "Mumbai branch", "deductor_type": "K", "bsr": "0510412", "in_charge": "tds-preparer"}
+  },
+  "years": ["2025-26", "2026-27"],
+  "deductor": {
+    "pan": "AAACD1234E", "name": "DEMO WORKS PRIVATE LIMITED", "door": "12", "road": "MARKET ROAD", "area": "OLD TOWN", "city": "BENGALURU", "district": "BENGALURU",
+    "state": "15", "pincode": "560001", "country": "INDIA", "mobile_code": "91", "mobile": "9800000001", "email": "office@example.com",
+    "p_name": "ASHA DEMO", "p_designation": "DIRECTOR", "p_pan": "ABCPA5678L", "p_door": "12", "p_road": "MARKET ROAD", "p_area": "OLD TOWN", "p_city": "BENGALURU",
+    "p_district": "BENGALURU", "p_state": "15", "p_pincode": "560001", "p_country": "INDIA", "p_mobile_code": "91", "p_mobile": "9800000002", "p_email": "asha@example.com"
+  },
+  "people": {
+    "ravi": {"name": "Ravi Contractor", "pan": "ABCPR1234K", "email": "ravi@example.com"},
+    "build": {"name": "Demo Builders Limited", "pan": "AABCB1234K", "email": "build@example.com"},
+    "asha": {"name": "Asha Consultant", "pan": "ABCPC5678L", "email": "consultant@example.com"},
+    "dev": {"name": "Dev Adviser", "pan": "ABCPD5687L"},
+    "lata": {"name": "Lata Landlord", "pan": "ABCPL1234K", "email": "lata@example.com"},
+    "kiran": {"name": "Kiran Broker", "pan": "", "pan_state": "NOT_AVAILABLE"},
+    "esha": {"name": "Esha Nair", "pan": "ABCPN1111A", "employee_id": "E01", "designation": "Manager"},
+    "farhan": {"name": "Farhan Ali", "pan": "ABCPA2222B", "employee_id": "E02", "designation": "Accountant"},
+    "gita": {"name": "Gita Pillai", "pan": "ABCPP3333C", "employee_id": "E03", "designation": "Director"},
+    "hari": {"name": "Hari Menon", "pan": "ABCPM4444D", "employee_id": "E04", "designation": "Engineer"},
+    "indu": {"name": "Indu Shah", "pan": "ABCPS5555E", "employee_id": "E05", "designation": "Assistant"},
+    "overseas": {"name": "Demo Overseas Limited", "pan": "AABCD4321M", "country": "221", "status_code": "1", "tin": "T1234567A", "address": "1 Demo Street, Singapore", "email": "tax@example.com", "phone": "6561234567"},
+    "scrap": {"name": "Demo Scrap Traders", "pan": "AABFD4321M", "status_code": "7"}
+  },
+  "returns": [
+    {"tan": "blr", "purpose": "SALARY", "fy": "2025-26", "quarters": [1, 2, 3, 4],
+     "every_month": [["esha", "92B", 131250, 9100], ["farhan", "92B", 106250, 0], ["gita", "92B", 206250, 26000], ["hari", "92B", 100000, 9750], ["indu", "92B", 75000, 4550]],
+     "salaries": {"esha": {"regime": "new", "s17_1": 1575000}, "farhan": {"regime": "new", "s17_1": 1275000}, "gita": {"regime": "new", "s17_1": 2475000},
+                  "hari": {"regime": "old", "s17_1": 1200000, "c80": 150000}, "indu": {"regime": "old", "s17_1": 900000, "c80": 150000}},
+     "filed": [["900000000000011", "2025-07-28", "PROCESSED"], ["900000000000022", "2025-10-29", "PROCESSED"], ["900000000000033", "2026-01-29", "PROCESSED"], ["900000000000044", "2026-05-28", "PROCESSED"]]},
+    {"tan": "blr", "purpose": "RESIDENT", "fy": "2025-26", "quarters": [4],
+     "rows": [["ravi", "94C", 200000, "2026-01-12"], ["asha", "4JB", 90000, "2026-02-10"], ["build", "94C", 450000, "2026-03-18"]],
+     "filed": [["900000000000055", "2026-05-29", "PROCESSED"]]},
+    {"tan": "blr", "purpose": "RESIDENT", "fy": "2026-27", "quarters": [1],
+     "rows": [["ravi", "1023", 150000, "2026-04-12"], ["dev", "1027", 60000, "2026-05-11"], ["build", "1024", 485750, "2026-05-20"], ["lata", "1009", 80000, "2026-06-05"], ["asha", "1027", 120000, "2026-06-18"]],
+     "filed": [["900000000000066", "2026-07-28", "PROCESSED"]],
+     "correction": {"who": "dev", "pan": "ABCPD5678L"}},
+    {"tan": "blr", "purpose": "RESIDENT", "fy": "2026-27", "quarters": [2],
+     "rows": [["ravi", "1023", 90000, "2026-07-14"], ["lata", "1009", 80000, "2026-07-05"], ["build", "1024", 610000, "2026-08-19"], ["asha", "1027", 75000, "2026-09-09"]],
+     "late": {"2026-08": "2026-10-06"},
+     "filed": [["900000000000077", "2026-10-29", "DEFAULTS"]],
+     "defaults": [["PAY_LATE", "2026-08", 366]]},
+    {"tan": "blr", "purpose": "RESIDENT", "fy": "2026-27", "quarters": [3],
+     "rows": [["ravi", "1023", 175000, "2026-10-13"], ["lata", "1009", 80000, "2026-10-05"], ["asha", "1027", 110000, "2026-11-12", 2200], ["kiran", "1006", 40000, "2026-11-20"], ["build", "1024", 320000, "2026-12-09"]],
+     "late": {"2026-11": "2026-12-10"}, "open_months": ["2026-12"]},
+    {"tan": "blr", "purpose": "SALARY", "fy": "2026-27", "quarters": [1, 2],
+     "every_month": [["esha", "1002", 131250, 9100], ["farhan", "1002", 106250, 0], ["gita", "1002", 206250, 26000], ["hari", "1002", 100000, 9750], ["indu", "1002", 75000, 4550]],
+     "filed": [["900000000000088", "2026-07-29", "PROCESSED"], ["900000000000099", "2026-10-30", "ACCEPTED"]]},
+    {"tan": "mum", "purpose": "NON_RESIDENT", "fy": "2026-27", "quarters": [3],
+     "rows": [["overseas", "1057", 100000, "2026-10-10", 20800, 20.8, {"remittance": "21", "rate_basis": "A", "grossing_up": "N"}]]},
+    {"tan": "mum", "purpose": "TCS", "fy": "2026-27", "quarters": [3],
+     "rows": [["scrap", "1073", 100000, "2026-10-10", null, null, {"resident": "Y"}]]}
+  ],
+  "tasks": {"fy": "2026-27", "quarter": 3},
+  "by_pan": {
+    "client": {"name": "Anil Demo", "pan": "ABCPB1234L", "assessee_status": "individual", "date_of_birth": "1980-04-01", "address": "7 Hill Street, Bengaluru", "email": "anil@example.com"},
+    "purpose": "PROPERTY", "day": "2026-11-10",
+    "data": {"kind_of": "BUILDING", "door": "12", "city": "Bengaluru", "state": "29", "pincode": "560001", "agreed_on": "2026-09-01", "value": 6000000, "stamp": 6500000},
+    "payee": {"name": "Sunil Seller", "pan": "ABCPS1234K", "address": "4 Lake Road, Bengaluru"},
+    "filed": {"ack_no": "900000000000100", "filed_on": "2026-12-05", "bsr": "0510308", "serial_no": "00900"}
+  }
+}

@@ -141,7 +141,7 @@ def _challans(ret: TdsReturn, held, table: list[dict], out: _List):
     for c, line in zip(held, table, strict=True):
         where = f"Challan {line['no']}"
         if (c.purpose, c.fy, c.quarter) == (ret.purpose, ret.fy, ret.quarter):
-            for f, label in (("serial_no", "DDO serial number" if c.book_entry else "Serial number"), ("bsr", "Receipt number of Form 24G" if c.book_entry else "BSR code"), ("minor_head", "Type of payment")):
+            for f, label in (("serial_no", "DDO serial number" if c.book_entry else "Serial number"), ("bsr", f"Receipt number of Form {words['book_form']}" if c.book_entry else "BSR code"), ("minor_head", "Type of payment")):
                 if not getattr(c, f) and c.total and not (f == "minor_head" and c.book_entry):
                     out.say(ERROR, "missing", "challans", f"{label} is missing.", c.id, f, where)
             if not (c.section or c.codes.all()):

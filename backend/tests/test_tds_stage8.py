@@ -382,6 +382,9 @@ def test_a_correction_does_not_lose_the_certificates(api, boss, filed):  # noqa:
     assert "filed and accepted" not in page(api, new)["why"]
     got = page(api, new)
     assert [x["state"] for x in got["lines"]] == ["SIGNED"] * 3 and any("PAN of this payee was changed" in n["text"] for n in got["lines"][2]["notes"])
+    # one that is still made out to the PAN that was filed is not taken for the payee, and it is said why; one with the new PAN is
+    seen = bring(api, filed, ("old.pdf", sign(paper(RAVI))), ("new.pdf", sign(paper("ABCPR9999K"))))["files"]
+    assert (seen[0]["action"], "Ravi Contractor was filed with this PAN and has another one now" in seen[0]["why"]) == ("nobody", True) and seen[1]["payee_name"] == "Ravi Contractor" and RAVI not in str(seen)
 
 
 def test_no_pan_in_the_log_and_in_no_list(api, boss, filed, post):  # noqa: F811

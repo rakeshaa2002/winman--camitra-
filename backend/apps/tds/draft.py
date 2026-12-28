@@ -115,7 +115,7 @@ def _annexure(ret: TdsReturn, n: int, c, rows: list, number, words: dict) -> Tab
     columns = [("No.", COUNT), ("PAN", TEXT), (f"Name of the {who}", TEXT), *([("Company", TEXT)] if ret.purpose != SALARY else []), (words["code"], TEXT), ("Paid or credited", DATE), ("Amount", AMOUNT), ("Tax", AMOUNT), *([("Surcharge", AMOUNT), ("Cess", AMOUNT)] if apart else []),
                ("Total tax", AMOUNT), ("Deducted" if ret.purpose != TCS else "Collected", DATE), ("Rate %", NUMBER), ("Reason", TEXT), ("Certificate or UIN", TEXT)]
     if ret.purpose == NON_RESIDENT:
-        columns += [("Country", TEXT), ("Nature of remittance", TEXT), ("15CA acknowledgement", TEXT)]
+        columns += [("Country", TEXT), ("Nature of remittance", TEXT), (f"Form {words['remittance_form']} acknowledgement", TEXT)]
     title = f"5.{n} Annexure for challan {n}: " + (f"{c.date:%d-%m-%Y}, BSR code {c.bsr or '____'}, serial no. {c.serial_no or '____'}, {_codes(ret, c)}" if c else "payments without a challan")
     t = Table(title, columns)
     names: dict[str, str] = {}

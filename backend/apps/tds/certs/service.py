@@ -28,9 +28,9 @@ from apps.gst.rules import rupees
 from apps.imports.staging import PasswordNeeded, Unreadable
 from apps.portal.models import OF_TDS
 
-from .. import fields, law, reports, returns
+from .. import demo, fields, law, reports, returns
 from ..filing import asked
-from ..filing.service import yearly
+from ..filing.service import as_filed, yearly
 from ..models import FILED, REJECTED, SALARY, Deductee, TdsCertificate, TdsDeduction, TdsDueDate, TdsReturn
 from ..rights import masked
 from . import joining, read
@@ -106,8 +106,16 @@ class Quarter:
         self.home = returns.regular(ret) if self.now else None
         self.form, self.due = form_of(ret), due(ret)
         self.lines: list[Line] = []
+        self._then: dict | None = None  # PAN -> payee, as it was filed
         if self.now:
             self._read()
+
+    def filed_with(self, pan: str) -> str:
+        """The payee who had this PAN on the day of filing, and has another one now."""
+        if self._then is None:
+            was = as_filed(self.now)
+            self._then = {p["pan"]: int(p["id"]) for p in [*was["payees"].values(), *(s["payee"] for s in was.get("salaries") or [])]}
+        return next((x.person.name for x in self.lines if x.person.pk == self._then.get(pan)), "")
 
     def _read(self):
         taxed = {r["deductee"]: r for r in TdsDeduction.objects.filter(ret__in=_counted(self.now), total__gt=0).order_by().values("deductee").annotate(tax=Sum("total"), amount=Sum("amount"))}
@@ -286,6 +294,8 @@ def _placed(q: Quarter, name: str, cert: read.Certificate, by_pan: dict) -> Foun
         return out(BAD, f"No TAN was found in it, so it is not sure who {law.told(q.ret.purpose, 'deducted')} the tax." if not cert.tans else "It is of another TAN." if q.ret.tan.tan not in cert.tans else "It names more than one TAN.")
     line = by_pan.get(cert.pan)
     if line is None:
+        if was := q.filed_with(cert.pan):
+            return out(NOBODY, f"{was} was filed with this PAN and has another one now. It is not taken for that payee: get the certificate again from TRACES when the correction is processed.")
         known = Deductee.objects.filter(client=q.ret.tan.client_id, pan=cert.pan).first()
         return out(NOBODY, f"No tax was {law.told(q.ret.purpose, 'deducted')} from {known.name} in this {'year' if q.salary else 'quarter'}." if known else f"No payee of this return has the PAN {masked(cert.pan)}.")
     if cert.form and cert.form != q.form.upper():
@@ -329,7 +339,7 @@ def take(q: Quarter, given: list[tuple[str, bytes]], password: str = "", doubts:
 def called(q: Quarter, person: Deductee, what: str = "") -> str:
     """The name of a file. It has no PAN in it."""
     when = q.ret.fy if q.salary else f"Q{q.ret.quarter} {q.ret.fy}"
-    return writable(f"Form {q.form}{', ' + what if what else ''} {when} {person.name}").replace("/", "-").replace("\\", "-")[:140].strip() + ".pdf"
+    return demo.called(writable(f"Form {q.form}{', ' + what if what else ''} {when} {person.name}").replace("/", "-").replace("\\", "-")[:140].strip() + ".pdf", q.ret.tan.demo)
 
 
 def keep(q: Quarter, line: Line, cert: read.Certificate) -> TdsCertificate:

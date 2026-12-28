@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import PageHead, { EmptyRow } from "../components/PageHead";
+import { Demo } from "../components/TdsBits";
 import { FileDrop, StateOf, count, summed, toSave, wrongIn } from "../components/TdsImportBits";
 import { dmyTime, errorText } from "../format";
 import { tds } from "../tdsApi";
@@ -41,7 +42,7 @@ export default function TdsMany() {
         <thead><tr><th style={{ width: 34 }} /><th>Client</th><th>TAN</th><th>Return</th><th>File</th><th>Rows</th><th>Status</th><th /></tr></thead>
         <tbody>{all.map((i) => <tr key={i.id} data-import={i.id}>
           <td>{ready(i) && can && <input type="checkbox" aria-label={`Save ${i.name}`} checked={ticked[i.id] ?? wrongIn(i) === 0} onChange={(e) => setTicked((t) => ({ ...t, [i.id]: e.target.checked }))} />}</td>
-          <td className="lead">{i.client_name || <span className="muted">Not known</span>}</td><td className="nowrap">{i.tan}</td><td className="nowrap">{i.period && `Form ${i.period.form}, Q${i.period.quarter} ${i.period.fy}`}</td>
+          <td className="lead">{i.client_name || <span className="muted">Not known</span>} {i.demo && <Demo />}</td><td className="nowrap">{i.tan}</td><td className="nowrap">{i.period && `Form ${i.period.form}, Q${i.period.quarter} ${i.period.fy}`}</td>
           <td>{i.name}<div className="muted small">{dmyTime(i.at)}</div></td><td>{summed(i)}{(i.error || i.job?.error) && <div className="small minus">{i.error || i.job?.error}</div>}</td><td><StateOf i={i} /></td>
           <td><Link className="btn sm" to={`/tds/imports/${i.id}`}>{i.offers.new || i.offers.client ? "Add this TAN" : i.status === "posted" ? "Report" : "Open"}</Link></td></tr>)}
           {q.data && !all.length && <EmptyRow span={8} title="No return file yet">Choose the files above. Nothing is saved before you say so.</EmptyRow>}</tbody>

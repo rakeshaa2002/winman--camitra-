@@ -23,6 +23,7 @@ from apps.gst.paper import AMOUNT, DATE, TEXT, Paper, Table
 from apps.gst.periods import MONTH, Period
 
 from .. import checks, deductions, fields, interest, law, rates, returns
+from ..demo import stamp
 from ..models import DRAFT, PURPOSES, QUARTERLY, READY, REJECTED, REVIEW, SALARY, TdsAudit, TdsAuditLine, TdsChallanAllocation, TdsDeduction, TdsReturn
 from .dues import DEPOSIT
 from .registers import Asked
@@ -285,4 +286,4 @@ def paper(audit: TdsAudit) -> Paper:
     if d["clause_open"] and not all(d["clauses"].get(k) for k in d["clause_open"]):
         notes.append("Not every clause number of this form is entered. They are not loaded: take them from the official form.")
     who = f"Confirmed by {d['confirmed']['by']} on {timezone.localtime(audit.confirmed_at):%d-%m-%Y}" if d["confirmed"] else "Draft: not confirmed yet"
-    return Paper(f"TDS part of Form {d['form']}, {d['fy']}", [f"{d['client']}. {d['year']}", who], [t.total(), s, i.total(), w.total()], [n for n in notes if n], apart=True, flag="Demo" if d["demo"] else "", mark="" if d["confirmed"] else "DRAFT")
+    return stamp(Paper(f"TDS part of Form {d['form']}, {d['fy']}", [f"{d['client']}. {d['year']}", who], [t.total(), s, i.total(), w.total()], [n for n in notes if n], apart=True, mark="" if d["confirmed"] else "DRAFT"), [d["demo"]])

@@ -11,7 +11,7 @@ from apps.gst import registrations, rules
 from apps.taxrules.models import TaxYearParam
 from apps.taxrules.services import rule_set
 
-from test_gst_stage0 import DAY, api, number_for  # noqa: F401
+from test_gst_stage0 import DAY, api, make_reg, number_for  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 AY = "2026-27"
@@ -114,3 +114,15 @@ def test_another_firm_gets_nothing(api, make_comp):
     for path in ("", "/audit", "/changes", "/search?q=salary", "/ereturn", "/items"):
         assert other.get(f"/api/computations/{comp.id}{path}").status_code == 404, path
     assert other.get(f"/api/clients/{comp.client_id}").status_code == 404
+
+
+def test_the_gst_screen_looks_up_the_same_return_once(api, make_reg):
+    """GSTR-3B takes its sales from the returns beside it: a dozen places of the screen want them, and one look-up is enough."""
+    reg = make_reg()
+    for form in ("GSTR1", "GSTR3B"):
+        registrations.open_return(reg, form, DAY(2025, 10, 1))
+    with CaptureQueriesContext(connection) as seen:
+        assert api.get(f"/api/gst/registrations/{reg.id}/screen?on=2025-10-31").status_code == 200
+    for form in ("GSTR1", "GSTR1A", "IFF"):
+        same = [q["sql"] for q in seen if 'FROM "gst_return"' in q["sql"] and f"\"form\" = '{form}'" in q["sql"]]
+        assert len(same) - len(set(same)) == 0, (form, len(same))

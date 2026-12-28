@@ -19,6 +19,7 @@ from apps.gst.periods import MONTH, Period, start_of
 
 from .. import challans, checks, interest, law, returns
 from ..certs import service as certs
+from ..demo import stamp
 from ..models import QUARTERLY, REJECTED, SALARY, Deductee, TanRegistration, TdsCertificate, TdsChallan, TdsChallanAllocation, TdsDeduction, TdsDefault, TdsReturn
 from ..rights import masked
 from .dues import DEPOSIT, Office
@@ -74,8 +75,8 @@ class Asked:
         return masked(t.tan) + (f", {t.branch}" if t.branch else "")
 
     def paper(self, title: str, tables: list[Table], *notes: str, apart: bool = False) -> Paper:
-        return Paper(f"{title} {self.fy}", [f"{self.client.name}. {self.words['year']} {self.fy}", *([f"Only: {', '.join(self.picked)}"] if self.picked else [])], tables,
-                     [*(n for n in notes if n), f"As on {clock.today():%d-%m-%Y}."], apart=apart, flag="Demo" if any(t.demo for t in self.tans.values()) else "")
+        return stamp(Paper(f"{title} {self.fy}", [f"{self.client.name}. {self.words['year']} {self.fy}", *([f"Only: {', '.join(self.picked)}"] if self.picked else [])], tables,
+                     [*(n for n in notes if n), f"As on {clock.today():%d-%m-%Y}."], apart=apart), (t.demo for t in self.tans.values()))
 
 
 # ---------------------------------------------------------------- the deductions, three ways

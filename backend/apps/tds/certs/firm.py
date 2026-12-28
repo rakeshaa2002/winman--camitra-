@@ -11,6 +11,7 @@ from apps.gst.paper import COUNT, DATE, TEXT, Paper, Table
 from apps.portal.models import PendingRequest
 
 from .. import law
+from ..demo import named, stamp
 from ..filing import asked
 from ..models import REJECTED, SALARY, TdsCertificate, TdsDeduction, TdsReturn
 from ..rights import masked
@@ -102,10 +103,10 @@ def paper(firm: Firm, given: dict) -> Paper:
     t = Table("Certificates", [("Client", TEXT), ("TAN", TEXT), ("Certificate", TEXT), ("Year", TEXT), ("Quarter", TEXT), ("To give", COUNT), ("Not asked for", COUNT), ("Requested", COUNT), ("Ready", COUNT), ("Downloaded", COUNT),
                                ("Signed", COUNT), ("Sent", COUNT), ("Last day", DATE), ("Overdue", COUNT), ("Challans unmatched or overbooked", COUNT), ("Without PAN", COUNT)])
     for x in got["rows"]:
-        t.add(x["client_name"] + (f", {x['branch']}" if x["branch"] else ""), x["tan"], f"Form {x['form']}", x["fy"], "Year" if x["yearly"] else f"Q{x['quarter']}", x["needed"], *(x[k] for k in STAGES), x["due"], x["overdue"], x["wrong"],
+        t.add(named(x["client_name"] + (f", {x['branch']}" if x["branch"] else ""), x["demo"]), x["tan"], f"Form {x['form']}", x["fy"], "Year" if x["yearly"] else f"Q{x['quarter']}", x["needed"], *(x[k] for k in STAGES), x["due"], x["overdue"], x["wrong"],
               x["without_pan"])
     picked = [str(given[k]) for k in ("fy", "search") if given.get(k)] + ([f"Q{given['quarter']}"] if given.get("quarter") else []) + [label for k, label in SHOWN_AS if k == given.get("show")]
-    return Paper("TDS and TCS certificates", [str(firm), *([f"Only: {', '.join(picked)}"] if picked else [])], [t.total()], [f"As on {clock.today():%d-%m-%Y}."], flag="Demo" if any(x["demo"] for x in got["rows"]) else "")
+    return stamp(Paper("TDS and TCS certificates", [str(firm), *([f"Only: {', '.join(picked)}"] if picked else [])], [t.total()], [f"As on {clock.today():%d-%m-%Y}."]), (x["demo"] for x in got["rows"]))
 
 
 def years(firm: Firm) -> list[str]:

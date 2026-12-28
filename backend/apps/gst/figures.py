@@ -112,9 +112,14 @@ def rows_of(rows: list[tuple], ret: GstReturn) -> list[tuple]:
     return forms.in_force(rows, ret.period_end)
 
 
+def at(reg: GstRegistration, form: str, start: dt.date, end: dt.date) -> GstReturn | None:
+    """The return of this form for this period. A page asks for it a dozen times while it is made: it is looked up once."""
+    return once(("return at", reg.pk, form, start, end), lambda: reg.returns.filter(form=form, period_start=start, period_end=end).first())
+
+
 def sales_of(ret: GstReturn) -> GstReturn | None:
     """The GSTR-1 for the same period."""
-    return ret.registration.returns.filter(form="GSTR1", period_start=ret.period_start, period_end=ret.period_end).first()
+    return at(ret.registration, "GSTR1", ret.period_start, ret.period_end)
 
 
 def by_itself(ret: GstReturn) -> bool:
@@ -127,7 +132,8 @@ def sales_sources(ret: GstReturn, everything: bool = False) -> list[GstReturn]:
     """The GSTR-1 and, for a quarter, the invoices furnished in its first months that are not in it again. Where GSTR-3B takes
     them by itself (or everything is asked for): GSTR-1A too, and what is entered and not filed yet."""
     first, alone = sales_of(ret), everything or by_itself(ret)
-    before = ret.registration.returns.filter(form="IFF", period_start__gte=ret.period_start, period_end__lte=ret.period_end, **({} if alone else {"filed_on__isnull": False}))
+    held = once(("iff within", ret.registration_id, ret.period_start, ret.period_end), lambda: list(ret.registration.returns.filter(form="IFF", period_start__gte=ret.period_start, period_end__lte=ret.period_end)))
+    before = [r for r in held if alone or r.filed_on is not None]
     corrected = correction_of(ret) if alone else None
     return [*([first] if first else []), *before, *([corrected] if corrected else [])]
 
@@ -157,7 +163,7 @@ def why_no_autofill(ret: GstReturn) -> str:
 
 def correction_of(ret: GstReturn) -> GstReturn | None:
     """The GSTR-1A for the same period."""
-    return ret.registration.returns.filter(form="GSTR1A", period_start=ret.period_start, period_end=ret.period_end).first()
+    return at(ret.registration, "GSTR1A", ret.period_start, ret.period_end)
 
 
 def autofill_note(ret: GstReturn) -> str:

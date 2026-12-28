@@ -118,7 +118,7 @@ def total(found: Iterable[Part]) -> dict:
 
 def _exempt(ret) -> dict:
     out = {"nil_rated": ZERO, "non_gst": ZERO, "exempted": ZERO}
-    for r in GstExemptSupply.objects.filter(ret=ret):
+    for r in once(("exempt", ret.pk), lambda: list(GstExemptSupply.objects.filter(ret=ret))):
         for name in out:
             out[name] += getattr(r, name)
     return out

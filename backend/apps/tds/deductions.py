@@ -23,7 +23,7 @@ OWN_REASON = "OT"  # a reason in words; it is no flag of the official format and
 WITH_SURCHARGE = {OLD_LAW: (SALARY, NON_RESIDENT), NEW_LAW: ()}
 EXTRA = {  # columns that only some forms have: key -> (label, length, forms)
     "remittance": ("Nature of remittance", 3, (NON_RESIDENT,)), "grossing_up": ("Grossing up", 1, (NON_RESIDENT,)), "rate_basis": ("Rate from the Act or the treaty", 1, (NON_RESIDENT,)),
-    "ack_15ca": ("15CA acknowledgement no.", 15, (NON_RESIDENT,)), "country": ("Country", 4, (NON_RESIDENT,)), "opting_out": ("Opting out of the new regime", 1, (NON_RESIDENT, TCS)),
+    "ack_15ca": ("Acknowledgement no. of the remittance form", 15, (NON_RESIDENT,)), "country": ("Country", 4, (NON_RESIDENT,)), "opting_out": ("Opting out of the new regime", 1, (NON_RESIDENT, TCS)),
     "received": ("Amount received", 20, (TCS,)), "resident": ("Resident", 1, (TCS,)), "pe": ("Permanent establishment in India", 1, (TCS,)),
     "liable_to_tds": ("The buyer has to deduct TDS", 1, (TCS,)), "paid_serial": ("Challan no. of that TDS", 5, (TCS,)), "paid_to_government": ("Date on which that TDS was deposited", 10, (TCS,)),
     "cash_excess": ("Cash withdrawn above the limit", 20, ()), "note": ("Note", 200, ()),

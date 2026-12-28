@@ -84,7 +84,7 @@ def _of_payee(purpose: str, words: dict) -> list[Box]:
             Box("basis", "Rate from", kind="choice", needed=True, options=(("A", "The Act"), ("B", "The treaty"))), Box("typed_rate", "Rate %, without surcharge and cess", kind="percent", needed=True),
             Box("surcharge", "Surcharge", kind="amount"), Box("cess", "Cess", kind="amount"),
             Box("certificate_no", f"Certificate number, section {words['lower']}(1)", 15, hint="if there is one"), Box("certificate_2", f"Certificate number, section {words['lower']}(2)", 15, hint="if there is one"),
-            Box("ack_145", "Acknowledgement number of Form 145", 40, hint="if it was filed")]
+            Box("ack_145", f"Acknowledgement number of Form {words['remittance_form']}", 40, hint="if it was filed")]
 
 
 def of_form(form) -> list[Box]:

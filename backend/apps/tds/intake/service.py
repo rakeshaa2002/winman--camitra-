@@ -420,7 +420,7 @@ def as_json(imp: StagedImport, *, full: bool = False) -> dict:
     layout, o, job = imp.layout or {}, imp.outcome or {}, jobs.latest(imp)
     who, period = layout.get("who"), layout.get("period") or ({"purpose": imp.tds_ret.purpose, "fy": imp.tds_ret.fy, "quarter": imp.tds_ret.quarter} if imp.tds_ret_id else None)
     out = {"id": imp.pk, "kind": imp.kind, "kind_label": imp.get_kind_display(), "name": imp.original_name, "status": imp.status, "status_label": imp.get_status_display(), "error": imp.error, "at": imp.created_at, "by": str(imp.created_by or ""),
-           "tan_id": imp.tds_tan_id, "tan": masked(imp.tds_tan.tan) if imp.tds_tan_id else masked(who["tan"]) if who else "", "client_name": imp.tds_tan.client.name if imp.tds_tan_id else who["name"] if who else "", "ret": imp.tds_ret_id if imp.status in ("posted", "undone") or not layout.get("period") else None,
+           "tan_id": imp.tds_tan_id, "tan": masked(imp.tds_tan.tan) if imp.tds_tan_id else masked(who["tan"]) if who else "", "client_name": imp.tds_tan.client.name if imp.tds_tan_id else who["name"] if who else "", "demo": bool(imp.tds_tan_id and imp.tds_tan.demo), "ret": imp.tds_ret_id if imp.status in ("posted", "undone") or not layout.get("period") else None,
            "period": {**period, "form": law.form_of_year(period["purpose"], period["fy"]).number, "words": law.of_year(period["fy"]).words} if period else None, "outcome": o, "job": jobs.as_json(job)}
     if not full:
         return out

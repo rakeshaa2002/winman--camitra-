@@ -15,7 +15,7 @@ from apps.gst import paper_files
 from apps.gst.entries import writable
 from apps.gst.paper import AMOUNT, COUNT, DATE, NUMBER, TEXT, Paper, Table
 
-from . import checks, draft, interest, law, returns
+from . import checks, demo, draft, interest, law, returns
 from .correct.paper import changes
 from .models import SALARY, TCS, TdsFile, TdsReturn
 from .rights import masked
@@ -85,7 +85,7 @@ WITH_NUMBERS = ("draft", "changes")  # these can be asked for with the whole PAN
 def make(ret: TdsReturn, kind: str, full: bool = False) -> Paper:
     if kind not in PAPERS:
         raise BusinessRuleError("There is no such report.", status_code=404)
-    return _told(ret.purpose, PAPERS[kind](ret, full=True) if full and kind in WITH_NUMBERS else PAPERS[kind](ret))
+    return demo.stamp(_told(ret.purpose, PAPERS[kind](ret, full=True) if full and kind in WITH_NUMBERS else PAPERS[kind](ret)), [ret.tan.demo])
 
 
 def _told(purpose: str, paper: Paper) -> Paper:
@@ -106,7 +106,7 @@ def as_file(paper: Paper, ending: str) -> tuple[str, str, bytes]:
     if ending not in FILES:
         raise BusinessRuleError(f"as: {', '.join(FILES)}.")
     content_type, write = FILES[ending]
-    return writable(paper_files.name_of(paper, "TDS", ending)), content_type, write(paper)
+    return demo.called(writable(paper_files.name_of(paper, "TDS", ending)), demo.is_demo(paper)), content_type, write(paper)
 
 
 # ---------------------------------------------------------------- files that are kept

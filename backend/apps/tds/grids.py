@@ -55,7 +55,7 @@ def payees(ret: TdsReturn) -> dict:
         if ret.purpose != TCS:
             columns.append(_column("senior", "Senior citizen?", "yesno"))
     if ret.purpose == NON_RESIDENT:
-        columns += [_column("country", "Country", "choice", options=_codes("COUNTRY", ret)), _column("tin", "Tax number there (TIN)"), _column("address", "Address", wide=True), _column("email", "Email"), _column("phone", "Phone")]
+        columns += [_column("country", "Country", "choice", options=_codes("COUNTRY", ret)), _column("tin", "Tax number there (TIN)"), _column("address", "Address", wide=True), _column("email", "Email", wide=True), _column("phone", "Phone")]
     if ret.purpose in (NON_RESIDENT, TCS) and law.codes("STATUS", ret.law, ret.purpose):
         columns.append(_column("status_code", "Status", "choice", options=_codes("STATUS", ret)))
     if higher:
@@ -178,8 +178,9 @@ def the_challans(ret: TdsReturn) -> dict:
         rows.append(_row(c.id, values, may, remarks=notes, can_delete=can and not v["elsewhere"]))
         for k in total:
             total[k] += v[k]
+    usual = law.usual_head(ret.fy, ret.firm_id)
     lists = {"codes": _sections(ret), "known": [{"value": b, "label": b} for b in challans.known_bsr(ret.tan)]}
-    return {"block": _block("challans", "Challans", columns, rows, can=can, total=total if rows else None, start={"minor_head": "200" if any(c.code == "200" for c in law.codes("MINOR", ret.law, ret.purpose)) else "", "book_entry": False}), "lists": lists}
+    return {"block": _block("challans", "Challans", columns, rows, can=can, total=total if rows else None, start={"minor_head": usual if any(c.code == usual for c in law.codes("MINOR", ret.law, ret.purpose)) else "", "book_entry": False}), "lists": lists}
 
 
 # ---------------------------------------------------------------- deductions
@@ -199,7 +200,7 @@ def the_deductions(ret: TdsReturn) -> dict:
     columns += [_column("reason", "Reason for lower or no tax", "choice", options=reasons), _column("certificate_no", "Certificate no."), *([_column("uin", "UIN of the declaration")] if ret.law == NEW_LAW and ret.purpose != SALARY else [])]
     if ret.purpose == NON_RESIDENT:
         columns += [_column("remittance", "Nature of remittance", "choice", options=_codes("REMITTANCE", ret)), _column("grossing_up", "Grossing up?", "choice", options=FLAG_YN),
-                    _column("rate_basis", "Rate from", "choice", options=_choices([("", ""), ("A", "The Act"), ("B", "The treaty")])), _column("ack_15ca", "15CA acknowledgement no.", "digits"), _column("country", "Country", "choice", options=_codes("COUNTRY", ret)),
+                    _column("rate_basis", "Rate from", "choice", options=_choices([("", ""), ("A", "The Act"), ("B", "The treaty")])), _column("ack_15ca", f"Form {law.of_year(ret.fy).words['remittance_form']} acknowledgement no.", "digits"), _column("country", "Country", "choice", options=_codes("COUNTRY", ret)),
                     _column("tin", "TIN", read_only=True)]
     if tcs:
         columns += [_column("received", "Amount received", "amount"), _column("resident", "Resident?", "choice", options=FLAG_YN), _column("pe", "Permanent establishment in India?", "choice", options=FLAG_YN),

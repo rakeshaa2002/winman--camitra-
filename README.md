@@ -65,11 +65,16 @@ ca-mitra/
                             certify.py (who signs and files, DSC, documents), annual_views.py,
                             menu.py (the menu "Forms" and the instructions) + menu_views.py, yearbook.py (the year's returns and statements in one list),
                             paper.py + paper_files.py (copies to read: Excel and Word), tasks.py (forms filled in on the portal, as tasks)
+    apps/tds/               TDS and TCS: models.py, law.py + seed_data.py + official/ (Acts, forms, rates, codes, file formats as rows), rates.py (which rate and why), returns.py,
+                            deductor.py, people.py, challans.py, deductions.py, grids.py (the tables of the screens), salary.py (24Q / 138, on the salary engine),
+                            interest.py, checks.py, findings.py (the error list), bank.py, pan_check.py, pay.py (payment sheet), draft.py, reports.py, rights.py, demo.py;
+                            intake/ (imports), making/ (return file, fvu.py), filing/ (review, receipt, status, defaults), correct/ (corrections),
+                            certs/ (certificates), bypan/ (Form 141), firm/ (work, reminders, tasks, reports, tax audit)
     apps/gst/intake/        GST imports, on the staging of apps/imports: tally.py + mapping.py (columns of a register), portal_json.py (GSTR-1, 2A, 2B, 9),
                             gstr4a.py, workbook.py (Excel out and back), routing.py (which table a line goes to), board.py (what the lines come to),
                             targets.py (what is there already), formulas.py, base.py (commit and report), service.py (what the screen does), fetching.py,
                             typed.py (purchases typed into sheets)
-    tests/                  pytest suite (1261 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py; the deductions list: test_deductions.py; the salary screen: test_salary_part_b.py; the full salary lists: test_salary_part_c.py; the calculators: test_salary_part_d.py)
+    tests/                  pytest suite (1680 tests; the public site: test_public_site.py; GST: test_gst_stage0.py to test_gst_stage5.py; statuses: test_statuses.py; the salary corrections: test_salary_fix.py; the deductions list: test_deductions.py; the salary screen: test_salary_part_b.py; the full salary lists: test_salary_part_c.py; the calculators: test_salary_part_d.py)
   frontend/
     src/api.ts, types.ts    typed API client
     src/pages/              Login, Clients, ClientPage, Computations, Sheet, ItrInfo, Imports, ImportReview, PostFiling,
@@ -113,7 +118,7 @@ Demo clients: Meera Rao (the specimen Form 16 in `backend/apps/imports/tests_fix
 Checks:
 
 ```powershell
-cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 1261 tests
+cd backend;  ..\venv\Scripts\python.exe -m pytest tests        # 1680 tests
 cd frontend; npm run typecheck; npm run build
 ..\venv\Scripts\python.exe manage.py print_taxrules              # every rate and limit, for a CA to tick
 ```
@@ -823,6 +828,34 @@ return of April 2027 are not built: they are proposals.
 72. The tax liability breakup goes by the date of the invoice or note. An amendment counts with its difference in the month of what it amends. Tax on
     reverse-charge purchases is not split, and interest on the tax of an earlier month is not worked out.
 73. "Annual return filing is not yet started" is shown until the last day of the year. The portal may open GSTR-9 later than that.
+
+## TDS and TCS (Stages 0T to 11T)
+
+`apps/tds/`, screens under **TDS**. The brief is `reference/tds-pack/PROMPT.txt`; what is built, tested, assumed and still open stands, stage by stage, in
+`reference/tds-pack/PROGRESS.md`. Read that first.
+
+- **Two Acts.** The earlier of payment and credit decides: up to 31-03-2026 the 1961 Act (24Q, 26Q, 27Q, 27EQ), from 01-04-2026 the 2025 Act (138, 140, 144, 143).
+  Form numbers, codes, rates, limits, due dates, labels and the official file formats are rows (`seed_data.py`, `official/`), changed under TDS > Rates and dates.
+- **The way of a return.** Deductor, deductees, challans, deductions (typed, pasted, from Excel, from an old return file), the checks, the draft, the return file,
+  the official checking utility, review by somebody else, the portal (a person does that), the receipt. Then the return is locked, in the database too.
+  Afterwards: status, defaults, corrections from the consolidated file, certificates.
+- **Without a TAN**: Form 141 and the old 26QB to 26QE (Forms by PAN). **For the firm**: Work (one line for each TAN), reminders, tasks, reports, the TDS part of the tax audit report.
+- **Nothing leaves by itself.** CA Mitra logs in nowhere, files nothing and pays nothing.
+
+| To set in `backend/.env` | For |
+|---|---|
+| `CAMITRA_FVU_DIR`, `CAMITRA_JAVA` | the official checking utility: a folder with `v1.2` and `v9.5` as Protean hands them out, and Java. Without them the user checks the file on their own computer and brings the result back |
+| `CAMITRA_ALERT_FROM`, `CAMITRA_MAIL_*` | certificates and reminders by e-mail |
+| `CAMITRA_PAN_CHECK_*` | a licensed PAN verification service |
+
+```powershell
+..\venv\Scripts\python.exe manage.py seed_tds        # the tables; "seed" does it too, run it again after an update
+..\venv\Scripts\python.exe manage.py poll_filings    # once a day: reminders of TDS, with the alerts of the other returns
+..\venv\Scripts\python.exe manage.py seed_tds_demo   # a demo firm with made-up data; only where DJANGO_DEBUG=1. Logins tds-preparer and tds-reviewer
+```
+
+**The whole way in a browser**: `backend/tests/browser/tds_journey.cjs` goes from a new client to the tax audit report, in Chrome. It writes, so give it a
+server with a throwaway database. How to start it stands at its top.
 
 ## Points for a CA to confirm (marked VERIFY in `apps/taxrules/seed_data.py`)
 

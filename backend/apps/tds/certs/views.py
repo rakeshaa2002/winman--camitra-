@@ -12,7 +12,7 @@ from apps.gst.reading import reading
 from apps.gst.views import reply
 from apps.imports.staging import PasswordNeeded
 
-from .. import fields, law, reports, rights
+from .. import demo, fields, law, reports, rights
 from ..check_views import _sent
 from ..models import NEW_LAW, QUARTERLY
 from ..views import _ret
@@ -63,7 +63,7 @@ def to_sign(request, ret_id: int):
     rights.need(request, "PAN")
     raw, n, _ = service.to_sign(Quarter(ret), _ids(request.query_params.get("ids")))
     audit_event(ret, "downloaded", f"{n} certificates to be signed")
-    return _sent(f"Form {service.form_of(ret)} to sign, {ret.fy} Q{ret.quarter}.zip", "application/zip", raw)
+    return _sent(demo.called(f"Form {service.form_of(ret)} to sign, {ret.fy} Q{ret.quarter}.zip", ret.tan.demo), "application/zip", raw)
 
 
 @api_view(["GET", "DELETE"])

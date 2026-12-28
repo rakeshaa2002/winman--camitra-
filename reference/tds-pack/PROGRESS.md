@@ -16,12 +16,12 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 | 8T | Certificates | Done. Whole test suite with it: 1,589 tests, 1,587 passed at once (28-12-2026). Two failed: GST papers had begun to accept PDF (put right, GST keeps Excel and Word), and one test called the new sending address without ending each request (test put right). Their files and all files that use papers were run again and pass. Installed on the office PC the same day |
 | 9T | Form 141 by PAN, TCS | Done. Whole test suite with it: 1,630 tests, all passed (28-12-2026). Installed on this PC on 28-12-2026. |
 | 10T | Tax audit report, the firm's view, reminders, tasks, rights, reports | Done. Full suite: 1,674 tests, 1,673 passed in the run and 1 failed (test_tds_stage2 test_c_500_rows_in_one_action took 26.3 s against its limit of 25 s while builds and browser checks ran on the same PC; run again alone it passed 3 times out of 3 in 9 to 11 s, nothing was changed for it). Installed on this PC on 28-12-2026. |
-| 11T | Final check | Not begun |
+| 11T | Final check | Done. Whole test suite with it: 1,679 tests, all passed (28-12-2026). Installed on this PC on 28-12-2026. |
 
 ## Where the code is
 
 - Server: `backend/apps/tds/`. Screens: `frontend/src/pages/Tds*.tsx`, `frontend/src/components/Tds*.tsx`, `frontend/src/tdsApi.ts`.
-- Tests: `backend/tests/test_tds_stage0.py` to `test_tds_stage10.py`, helpers in `tests/tdskit.py`, `tests/tdsfilekit.py` and `tests/tdscertkit.py`.
+- Tests: `backend/tests/test_tds_stage0.py` to `test_tds_stage11.py`, the browser journey in `tests/browser/`, helpers in `tests/tdskit.py`, `tests/tdsfilekit.py` and `tests/tdscertkit.py`.
 - Official file formats: `reference/tds-pack/formats/` (downloaded from Protean on 27-12-2026).
 
 ## Stage 0T
@@ -277,6 +277,39 @@ Files: `backend/apps/tds/firm/`, models `TdsTaskStep`, `TdsTask`, `TdsAudit`, `T
 - The clause numbers of Form 26, which takes the place of Form 3CD for tax years from 1-4-2026. The official form could not be opened (the site refused), so no number is loaded. The firm types them on the page.
 - Tax under a certificate for a lower rate stands in the columns "lower rate" of clause 34(a).
 - The list for clause 21(b) has payments without tax, with less tax, and with tax that was not deposited by the end of the year. Whether and how much is disallowed is for the auditor.
+
+## Stage 11T
+
+### Built
+
+- **14.1 Demo firm**: `manage.py seed_tds_demo` (only with `DJANGO_DEBUG=1`; it refuses on a live site and never touches another firm). "Demo TDS Office (made-up data)", logins `tds-preparer` and `tds-reviewer`. A company with two TANs: 140 for Q1 (filed), Q2 (filed, with a default) and Q3 (draft with things to correct) of 2026-27; 138 for Q1 and Q2 with 5 employees; 24Q for all of 2025-26 with the same 5 employees and their yearly salaries; 144 with one non-resident; 143 with one scrap sale; 26Q for Q4 of 2025-26; one correction (one PAN, type C5); one Form 141 (filed). Tasks and reminders too. Everything goes through the services the screens use.
+- **"Demo"** stands on every page of a demo client and across every page of its papers (PDF, Word), in the head of its Excel files and in the names of its files. A list with real and made-up lines marks the made-up ones.
+- **14.4 Numbers and form names**: the names of Form 15CA / 145 and 24G and the usual type of payment (200) were still written in code; they are rows now.
+- A certificate that is made out to the PAN that was filed, while the PAN has been corrected since, was refused with "No such payee". It now says why, and what to do.
+- Screens: full text on hovering over a cell that is too narrow, wider columns for PAN, rate and e-mail, dates of the superannuation fund and long lines of the salary sheet on a phone.
+
+Files: `backend/apps/tds/demo.py`, `demo.json`, `management/commands/seed_tds_demo.py`, `tests/test_tds_stage11.py`, `tests/browser/`; small changes in the places named above. No migration. **Run `seed_tds` once after the update.**
+
+### Tests
+
+- `tests/test_tds_stage11.py`, 5 tests: the demo firm has what 14.1 asks for; "Demo" is on every page and in every kind of file, and never on those of a real client; two searches through the code, Python and screens, that fail when a rate, limit, section or form number is typed in.
+- **14.2** `tests/browser/tds_journey.cjs`: one run in Chrome from the login to the tax audit report: client, TAN, deductor, Excel import with a wrong row, PANs and challan checked, an invalid PAN and its shortage put right, draft and the client's yes, return file with **no errors in the official utility**, approval by a second person, receipt, locked, defaults, correction of type C5, certificates, audit report confirmed. Passed in 120 seconds, no error in the browser or on the server. The deductor is a made-up government office that pays by book entry, because for a bank challan the utility wants the bank's own file. The papers of the portal and of TRACES are made up.
+- **14.3** every TDS page of the demo firm, 157 of them, at 1366 x 768 and at 390 wide: nothing cut, no sideways scroll of the page, "Demo" where it belongs, no error.
+- **14.4** what the search still finds, and why it may stay: 0.01 is the rounding to a paisa; 200, 5000 and 100000 are lengths of text, sizes of pages and most lines or bytes that are read; 201 in `filing/justify.py` is part of the words by which a heading of the department is known.
+- **14.5** all tests of income tax, GST and TDS in one run: **1,679 tests, 1,679 passed** (28-12-2026). One test more came with the quicker GST screen, below; all GST tests were run again for that.
+
+### Beside it
+
+- The GST screen (`/gst/<id>`) stayed on "Loading" for long while the PC was busy. It looked the same returns up again and again: 157 questions to the database, now 105. 36 screens compared before and after: the same to the letter. `tests/test_speed.py` watches it.
+
+### Only partly done
+
+- **138 "with 5 employees, both regimes"**: the slabs of Tax Year 2026-27 are not loaded, so no yearly salary can be worked out for Form 138. The demo has the 5 employees in 138 with their monthly deductions, and both regimes in 24Q of 2025-26.
+- **The correction** is made and compared with the official format, but not checked by the official utility: that takes a real consolidated file.
+
+### In Winman's menus (section 13)
+
+Surrender Registration: not needed. Format Wizard: the matching of the columns of one's own Excel (5T). Paste from Excel: in every table (2T). View previous returns: the quarters of every year on the page of the TAN (2T). PDF Digital Signer and Merge: no route for a DSC, files go out and come back; Part A and B are joined (8T). User Generated List: not built; the filters of the lists and the nine reports are there. **Transaction Based Report: not built, please say what it is needed for.** Form 12BA: with Part B (8T). NIL return: 6T. Online Correction: TRACES only, a person does it there. Add Challan: type C9 (7T).
 
 ## Decisions (tell me if one should be different)
 

@@ -53,6 +53,11 @@ def words(fy: str, purpose: str) -> dict:
     return {k: told(purpose, v) for k, v in of_year(fy).words.items()}
 
 
+def usual_head(fy: str, firm_id=None) -> str:
+    """The type of payment (minor head) of tax that is paid month by month."""
+    return str(int(need("usual_minor_head", start_of(fy), firm_id)))
+
+
 def challan_day(c) -> dt.date:
     """
     The day whose sections, codes and limits hold for a challan: one inside its own year.

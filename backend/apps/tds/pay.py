@@ -24,7 +24,6 @@ ZERO, RUPEE = Decimal(0), Decimal(1)
 TAXES = ("tax", "surcharge", "cess")
 DUE, EXPIRED = "DUE", "EXPIRED"  # beside the two states that are kept
 STATE_LABELS = {DUE: "Due", EXPIRED: "Expired", **dict(TdsPayment.STATES)}
-USUAL = "200"  # payable by the taxpayer
 
 
 def month_of(text) -> Period:
@@ -129,8 +128,8 @@ def _groups(tan, month: Period, purpose: str, head: str, lines: dict, day: dt.da
 def _empty(tan, month: Period, purpose: str, head: str, day: dt.date) -> dict:
     fy = financial_year(month.start)
     due = law.due(tan.firm_id, TdsDueDate.DEPOSIT, purpose, month, returns.government(tan))
-    form, code = law.form_of_year(purpose, fy), law.of_year(fy).code
-    return {"purpose": purpose, "form": form.number, "title": form.title, "major_head": head, "major_label": law.code_name("MAJOR", code, head), "minor_head": USUAL, "minor_label": law.code_name("MINOR", code, USUAL), "lines": [], "fee": ZERO, "due": due,
+    form, code, usual = law.form_of_year(purpose, fy), law.of_year(fy).code, law.usual_head(fy, tan.firm_id)
+    return {"purpose": purpose, "form": form.number, "title": form.title, "major_head": head, "major_label": law.code_name("MAJOR", code, head), "minor_head": usual, "minor_label": law.code_name("MINOR", code, usual), "lines": [], "fee": ZERO, "due": due,
             "days_left": (due - day).days if due else None}
 
 
