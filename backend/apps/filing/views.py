@@ -155,12 +155,12 @@ def remarks(request, pk):
 
 @api_view(["GET"])
 def alert_list(request):
-    waiting = Alert.objects.filter(firm=require_firm(request), seen_at__isnull=True).select_related("computation__client")
+    waiting = Alert.objects.filter(firm=require_firm(request), computation__isnull=False, seen_at__isnull=True).select_related("computation__client")
     return Response([alerts.payload(a) for a in waiting])
 
 
 @api_view(["POST"])
 def alert_seen(request, alert_id):
-    alert = get_object_or_404(Alert.objects.select_related("computation__client"), pk=alert_id, firm=require_firm(request))
+    alert = get_object_or_404(Alert.objects.select_related("computation__client"), pk=alert_id, firm=require_firm(request), computation__isnull=False)
     alerts.seen(alert, request.user)
     return Response(status=status.HTTP_204_NO_CONTENT)

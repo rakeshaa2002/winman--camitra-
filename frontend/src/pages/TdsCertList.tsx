@@ -3,6 +3,7 @@ import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import PageHead, { EmptyRow } from "../components/PageHead";
+import TdsNav from "../components/TdsNav";
 import { Demo } from "../components/TdsBits";
 import { dmy, errorText } from "../format";
 import { certs } from "../tdsCertsApi";
@@ -29,6 +30,7 @@ export default function TdsCertList() {
       <PageHead title="TDS and TCS certificates" said="Who still has to get a certificate, for every filed return of the firm." way={<Link to="/tds">TDS and TCS</Link>}>
         {d?.links.TRACES && <a className="btn" href={d.links.TRACES.url} target="_blank" rel="noreferrer">Open TRACES</a>}<button className="btn" disabled={!d?.total} onClick={() => file("xlsx")}>Excel</button><button className="btn" disabled={!d?.total} onClick={() => file("pdf")}>PDF</button>
       </PageHead>
+      <TdsNav />
       {(error || q.error) && <div className="alert err" role="alert">{error || errorText(q.error)}</div>}
       {d && <form className="row wrap ends" onSubmit={(e) => { e.preventDefault(); set("search", text.trim()); }}>
         <label className="field grow"><span>Client, or full TAN</span><input className="input" name="search" value={text} onChange={(e) => { setText(e.target.value); if (!e.target.value) set("search", ""); }} /></label>

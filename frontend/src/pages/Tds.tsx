@@ -1,10 +1,12 @@
-// Every TAN of the firm. From here to the returns of one.
+// Where TDS and TCS begin: the work of the firm, or with ?view=list every TAN. From here to the returns of one.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import PageHead, { EmptyRow } from "../components/PageHead";
 import { Demo } from "../components/TdsBits";
+import TdsBoard from "../components/TdsBoard";
+import TdsNav from "../components/TdsNav";
 import { errorText } from "../format";
 import { tds } from "../tdsApi";
 import type { Tan, TanList } from "../tdsApi";
@@ -45,29 +47,27 @@ export default function Tds() {
   const qc = useQueryClient(), nav = useNavigate();
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
+  const list = useSearchParams()[0].get("view") === "list";
   const q = useQuery({ queryKey: ["tds-tans"], queryFn: tds.tans });
   const t = text.trim().toLowerCase(), all = q.data?.tans ?? [];
   const found = all.filter((r) => !t || `${r.client_name} ${r.branch} ${r.tan} ${r.in_charge_name}`.toLowerCase().includes(t));
   const add = q.data?.can.PREPARE && <button className="btn primary" onClick={() => setAdding(true)}>Add TAN</button>;
   return (
     <div className="stack">
-      <PageHead title="TDS and TCS" said="Every TAN of the firm. Click one to open its returns.">
-        <input className="input search" aria-label="Search" placeholder="Search client, branch or end of the TAN" value={text} onChange={(e) => setText(e.target.value)} />
+      <PageHead title="TDS and TCS" said={list ? "Every TAN of the firm. Click one to open its returns." : "What is due next for every TAN of the firm, and what is wrong."}>
+        {list && <input className="input search" aria-label="Search" placeholder="Search client, branch or end of the TAN" value={text} onChange={(e) => setText(e.target.value)} />}
         {q.data?.can.PREPARE && <Link className="btn" to="/tds/import">Import return files</Link>}
-        <Link className="btn" to="/tds/by-pan">Forms by PAN</Link>
-        <Link className="btn" to="/tds/status">Status of filed returns</Link>
-        <Link className="btn" to="/tds/certificates">Certificates</Link>
-        <Link className="btn" to="/tds/rates">Rates and dates</Link>
         {add}
       </PageHead>
+      <TdsNav />
       {q.error && <div className="alert err">{errorText(q.error)}</div>}
-      <div className="table-wrap"><table className="list">
+      {!list ? <TdsBoard /> : <div className="table-wrap"><table className="list">
         <thead><tr><th>Client</th><th>TAN</th><th>Branch</th><th>Deductor type</th><th>In charge</th></tr></thead>
         <tbody>
           {found.map((r) => <tr key={r.id} className="clickable" onClick={() => nav(`/tds/${r.id}`)}><td className="lead"><Link to={`/tds/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.client_name}</Link> {r.demo && <Demo />}</td><td className="nowrap">{r.tan}</td><td>{r.branch}</td><td>{r.deductor_type_label}</td><td>{r.in_charge_name}</td></tr>)}
           {q.data && !found.length && (all.length ? <EmptyRow span={5} title="Nothing found">Try part of the name.</EmptyRow> : <EmptyRow span={5} title="No TAN entered yet" action={add}>Add the TAN of a client to begin their TDS returns.</EmptyRow>)}
         </tbody>
-      </table></div>
+      </table></div>}
       {adding && q.data && <TanForm types={q.data.types} users={q.data.users} onCancel={() => setAdding(false)} onSaved={(x) => { qc.invalidateQueries({ queryKey: ["tds-tans"] }); setAdding(false); nav(`/tds/${x.id}`); }} />}
     </div>
   );

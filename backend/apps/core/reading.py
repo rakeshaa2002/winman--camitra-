@@ -28,6 +28,16 @@ def one_request():
         _held.reset(token)
 
 
+@contextmanager
+def one_job():
+    """The same for a job that no page asked for (the daily run): the law tables are read once in it. Inside a request it shares what is there."""
+    if _held.get() is not None:
+        yield
+        return
+    with one_request():
+        yield
+
+
 def law(key, make):
     held = _held.get()
     if held is None:

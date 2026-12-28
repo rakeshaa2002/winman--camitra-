@@ -38,6 +38,10 @@ import TdsEmployee from "./pages/TdsEmployee";
 import TdsReturn from "./pages/TdsReturn";
 import TdsPay from "./pages/TdsPay";
 import TdsTan from "./pages/TdsTan";
+import TdsAudits, { TdsAuditPage } from "./pages/TdsAudit";
+import TdsReports from "./pages/TdsReports";
+import TdsTasks from "./pages/TdsTasks";
+import { firm as tdsFirm } from "./tdsFirmApi";
 import type { User } from "./types";
 
 export function useMe() {
@@ -54,6 +58,12 @@ function Waited() {
 function Alerts() {
   const q = useQuery({ queryKey: ["alerts"], queryFn: api.alerts, refetchInterval: 180_000 });
   return q.data?.length ? <span className="nav-count warn" title={q.data.map((a) => a.text).join("\n")}>{q.data.length}</span> : null;
+}
+
+/** Deposits, returns and certificates of TDS that are due soon or late, for this person. */
+function TdsDue() {
+  const q = useQuery({ queryKey: ["tds-reminders", false], queryFn: () => tdsFirm.reminders(), refetchInterval: 600_000, retry: false });
+  return q.data?.rows.length ? <span className={`nav-count${q.data.late ? " warn" : ""}`} title={q.data.rows.slice(0, 5).map((r) => r.text).join("\n")}>{q.data.rows.length}</span> : null;
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -78,7 +88,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <NavLink to="/computations">Computations</NavLink>
           <NavLink to="/clients">Clients</NavLink>
           <NavLink to="/gst">GST</NavLink>
-          <NavLink to="/tds">TDS</NavLink>
+          <NavLink to="/tds">TDS<TdsDue /></NavLink>
           <NavLink to="/pipeline">Pipeline</NavLink>
           <NavLink to="/imports">Imports<Waited /></NavLink>
           <NavLink to="/post-filing">After filing<Alerts /></NavLink>
@@ -117,6 +127,10 @@ export default function App() {
       <Route path="/clients/:id" element={<Private><ClientPage /></Private>} />
       <Route path="/gst" element={<Private><Gst /></Private>} />
       <Route path="/tds" element={<Private><Tds /></Private>} />
+      <Route path="/tds/tasks" element={<Private><TdsTasks /></Private>} />
+      <Route path="/tds/reports" element={<Private><TdsReports /></Private>} />
+      <Route path="/tds/audit" element={<Private><TdsAudits /></Private>} />
+      <Route path="/tds/audit/:client/:fy" element={<Private><TdsAuditPage /></Private>} />
       <Route path="/tds/rates" element={<Private><TdsRates /></Private>} />
       <Route path="/tds/status" element={<Private><TdsStatus /></Private>} />
       <Route path="/tds/by-pan" element={<Private><TdsByPan /></Private>} />

@@ -112,12 +112,7 @@ def _widths(t: Table, cells: list[list[str]], size: float, room: float) -> list[
             for i in texts:
                 own[i] *= left / now
     grow = room - sum(own)
-    if grow > 0:
-        widest = max(texts or range(len(own)), key=lambda i: own[i])
-        own[widest] += grow
-    elif grow < 0:
-        own = [w * room / sum(own) for w in own]
-    return own
+    return [w * room / sum(own) for w in own] if grow else own  # what is left over makes every column wider, each by its own measure
 
 
 def _table(sheet: _Sheet, t: Table, size: float):
@@ -156,6 +151,8 @@ def _table(sheet: _Sheet, t: Table, size: float):
     row(heads, True, 0.91)
     for n, r in enumerate(cells):
         row(r, n in t.strong or n in t.heads, span=n in t.heads and not any(r[1:]))
+    if not cells:
+        row(["None.", *[""] * (len(heads) - 1)], span=True)
     if t.note:
         sheet.lines(t.note, size)
     sheet.y -= 9

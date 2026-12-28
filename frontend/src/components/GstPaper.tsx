@@ -10,10 +10,10 @@ import { SidePanel } from "./GstForms";
 const RIGHT: CellKind[] = ["amount", "number", "count"];
 const said = (v: string | number | null, kind: CellKind) => (v === null || v === "" ? "" : kind === "amount" ? inr(String(v), { paise: true }) : kind === "date" && /^\d{4}-/.test(String(v)) ? dmy(String(v)) : String(v));
 
-function Table({ t }: { t: PaperTable }) {
+export function Table({ t }: { t: PaperTable }) {
   return (
     <table className="list paper-table"><thead><tr>{t.columns.map((c) => <th key={c.label} className={RIGHT.includes(c.kind) ? "num" : ""}>{c.label}</th>)}</tr></thead>
-      <tbody>{t.rows.map((r, i) => <tr key={i} className={r.kind}>{r.cells.map((v, n) => <td key={n} className={RIGHT.includes(t.columns[n].kind) ? "num" : ""}>{said(v, t.columns[n].kind)}</td>)}</tr>)}
+      <tbody>{t.rows.map((r, i) => <tr key={i} className={r.kind}>{r.cells.map((v, n) => <td key={n} className={RIGHT.includes(t.columns[n].kind) ? "num" : t.columns[n].kind === "date" ? "day" : ""}>{said(v, t.columns[n].kind)}</td>)}</tr>)}
         {!t.rows.length && <tr><td colSpan={t.columns.length} className="muted">None.</td></tr>}</tbody></table>
   );
 }

@@ -975,6 +975,81 @@ class TdsUndo(models.Model):
 
 # ---------------------------------------------------------------- who may do what
 
+class TdsTaskStep(BaseModel):
+    """One step of the work on a quarter. The rows without a firm are the usual ones; a firm that changes them has a whole list of its own."""
+    PREPARER, REVIEWER = "PREPARER", "REVIEWER"
+    BY = [(PREPARER, "Preparer"), (REVIEWER, "Reviewer")]
+    FACTS = [("", "Ticked by hand"), ("ENTERED", "Deductions are entered"), ("DEPOSITED", "Every tax has a challan"), ("CHECKED", "Challans matched and PANs checked"), ("REVIEW", "Handed over for review"),
+             ("READY", "Approved"), ("FILED", "Filed"), ("PROCESSED", "Processed by the department"), ("CERTIFIED", "All certificates sent")]
+    firm = models.ForeignKey("core.Firm", null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    place = models.PositiveSmallIntegerField()
+    name = models.CharField(max_length=120)
+    by = models.CharField(max_length=8, choices=BY)
+    what = models.CharField(max_length=12, choices=TdsDueDate.WHAT)   # the last day it is counted from
+    days = models.SmallIntegerField(default=0, help_text="Days before that day. Below zero: days after it")
+    fact = models.CharField(max_length=10, choices=FACTS, blank=True, default="", help_text="What CA Mitra sees by itself")
+
+    class Meta:
+        ordering = ["place", "id"]
+        constraints = [models.UniqueConstraint(fields=["firm", "name"], name="tds_task_step_once", nulls_distinct=False)]
+
+
+class TdsTask(FirmScopedModel):
+    """A step for one TAN, form and quarter, with the person who does it. Whether a step with a fact is done is seen in the return, not kept here."""
+    OPEN, DONE, SKIPPED = "OPEN", "DONE", "SKIPPED"
+    STATES = [(OPEN, "Open"), (DONE, "Done"), (SKIPPED, "Not needed")]
+    tan = models.ForeignKey(TanRegistration, on_delete=models.CASCADE, related_name="tasks")
+    purpose = models.CharField(max_length=12, choices=QUARTERLY)
+    fy = models.CharField(max_length=7)
+    quarter = models.PositiveSmallIntegerField()
+    place = models.PositiveSmallIntegerField()
+    name = models.CharField(max_length=120)
+    by = models.CharField(max_length=8, choices=TdsTaskStep.BY)
+    fact = models.CharField(max_length=10, choices=TdsTaskStep.FACTS, blank=True, default="")
+    due = models.DateField(null=True, blank=True)
+    who = models.ForeignKey("core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    state = models.CharField(max_length=8, choices=STATES, default=OPEN)
+    closed_by = models.ForeignKey("core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    closed_on = models.DateField(null=True, blank=True)
+    note = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        ordering = ["due", "tan_id", "place", "id"]
+        constraints = [models.UniqueConstraint(fields=["tan", "purpose", "fy", "quarter", "name"], name="tds_task_once")]
+        indexes = [models.Index(fields=["firm", "fy", "quarter"])]
+
+
+class TdsAudit(FirmScopedModel):
+    """The TDS part of the tax audit report of a client for a year. Once confirmed, its figures stay as they were."""
+    client = models.ForeignKey("core.Client", on_delete=models.PROTECT, related_name="tds_audits")
+    fy = models.CharField(max_length=7)
+    clauses = models.JSONField(default=dict)   # numbers the Act's own list does not have yet: typed by the firm
+    note = models.CharField(max_length=1000, blank=True, default="")
+    confirmed_by = models.ForeignKey("core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    figures = models.JSONField(default=dict)   # the whole report on the day it was confirmed
+
+    audit_exclude = ("figures",)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["client", "fy"], name="tds_audit_once")]
+
+
+class TdsAuditLine(BaseModel):
+    """What only the books can say: all payments of a nature, and how much of it was liable. Nothing here is worked out by CA Mitra."""
+    audit = models.ForeignKey(TdsAudit, on_delete=models.CASCADE, related_name="lines")
+    tan = models.ForeignKey(TanRegistration, on_delete=models.CASCADE, related_name="+")
+    purpose = models.CharField(max_length=12, choices=QUARTERLY)
+    code = models.CharField(max_length=6, blank=True, default="")
+    total = money(null=True, blank=True)
+    liable = money(null=True, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["audit", "tan", "purpose", "code"], name="tds_audit_line_once"),
+                       models.CheckConstraint(condition=(Q(total__isnull=True) | Q(total__gte=0)) & (Q(liable__isnull=True) | Q(liable__gte=0)), name="tds_audit_line_not_negative")]
+
+
 class TdsRight(BaseModel):
     RIGHTS = [("VIEW", "See TDS work"), ("PREPARE", "Prepare returns"), ("REVIEW", "Review and approve"), ("FILE", "Record a filing"), ("RATES", "Change and confirm rates, limits and dates"),
               ("PAN", "See full PAN and TAN"), ("PASSWORDS", "Manage portal logins"), ("SEND", "Send certificates")]

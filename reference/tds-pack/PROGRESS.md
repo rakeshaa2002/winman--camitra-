@@ -15,12 +15,13 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 | 7T | Filing, status, defaults, corrections | Done. Whole test suite with it: 1,558 passed (28-12-2026). Installed on the office PC the same day |
 | 8T | Certificates | Done. Whole test suite with it: 1,589 tests, 1,587 passed at once (28-12-2026). Two failed: GST papers had begun to accept PDF (put right, GST keeps Excel and Word), and one test called the new sending address without ending each request (test put right). Their files and all files that use papers were run again and pass. Installed on the office PC the same day |
 | 9T | Form 141 by PAN, TCS | Done. Whole test suite with it: 1,630 tests, all passed (28-12-2026). Installed on this PC on 28-12-2026. |
-| 10T, 11T | | Not begun |
+| 10T | Tax audit report, the firm's view, reminders, tasks, rights, reports | Done. Full suite: 1,674 tests, 1,673 passed in the run and 1 failed (test_tds_stage2 test_c_500_rows_in_one_action took 26.3 s against its limit of 25 s while builds and browser checks ran on the same PC; run again alone it passed 3 times out of 3 in 9 to 11 s, nothing was changed for it). Installed on this PC on 28-12-2026. |
+| 11T | Final check | Not begun |
 
 ## Where the code is
 
 - Server: `backend/apps/tds/`. Screens: `frontend/src/pages/Tds*.tsx`, `frontend/src/components/Tds*.tsx`, `frontend/src/tdsApi.ts`.
-- Tests: `backend/tests/test_tds_stage0.py` to `test_tds_stage8.py`, helpers in `tests/tdskit.py`, `tests/tdsfilekit.py` and `tests/tdscertkit.py`.
+- Tests: `backend/tests/test_tds_stage0.py` to `test_tds_stage10.py`, helpers in `tests/tdskit.py`, `tests/tdsfilekit.py` and `tests/tdscertkit.py`.
 - Official file formats: `reference/tds-pack/formats/` (downloaded from Protean on 27-12-2026).
 
 ## Stage 0T
@@ -244,6 +245,38 @@ Files: `backend/apps/tds/bypan/`, `law.words()` and `law.told()`, migrations `td
 - Rent: the limit is tested on the payer's own share of the rent of a month. Without a PAN the tax is not more than the rent of the last month.
 - The rate for a non-resident seller, with surcharge and cess, is typed. None is loaded.
 - Money sent abroad from an education loan: no TCS. The user types the rate 0 with a reason, or picks the official letter. Which letter is right (K or another) is for a CA to say.
+
+## Stage 10T
+
+### Built
+
+- One row of pages at the top of every TDS page: Work, TANs, Tasks, Filed returns, Certificates, Forms by PAN, Reports, Tax audit, Rates and dates. The list of TANs that was the start page is now under "TANs", unchanged.
+- **Work** (12.2, `/tds`): one line for each TAN with the tax to deposit, the return to file, the four quarters, challans that are not matched, PANs to correct, defaults with the amount, certificates to give, and the person in charge. Tiles and filters, Excel and PDF. A quarter counts as expected when the TAN had that form in an earlier quarter.
+- **Reminders** (12.3): before the last day of a deposit (5 days and 1 day), of a return (15, 7 and 1) and of certificates (7 and 1), when something is late, and for requests at TRACES. One message for a person and a last day, about all their TANs. The days are rows under Rates and dates. They use the alerts CA Mitra already had: on the screen, as a number beside "TDS", and by e-mail where a mail server is set up. `manage.py poll_filings`, the daily job, makes them; without it they are worked out when the first person looks on a day.
+- **Tasks** (12.4, `/tds/tasks`): made for a quarter from a template of eight steps, from preparer to reviewer, each with its last day. A step that CA Mitra can see is ticked by itself. The firm can have its own steps. The reviewer's steps cannot go to a person without the right to review.
+- **Reports** (12.6, `/tds/reports`): year by quarter, deductions by deductee, section and month, challan register, interest and late fee, short deduction, PAN list, certificate list. Each as Excel, PDF and Word. PANs are masked; showing them in full needs the right and is logged.
+- **Tax audit** (12.1, `/tds/audit`): clause 34(a), (b), (c) and 21(b) of Form 3CD, from the filed returns only. Total payments and the amount liable are typed from the books. Differences between the books, CA Mitra and the filed returns are listed. A reviewer confirms; the figures of that day are kept, and it is said when a return says something else afterwards.
+- **Rights** (12.5): checked on the server for every address, before anything else is looked at.
+
+Files: `backend/apps/tds/firm/`, models `TdsTaskStep`, `TdsTask`, `TdsAudit`, `TdsAuditLine`, migrations `tds.0011` and `filing.0003` (an alert may now be for a person and not only for a return); `frontend/src/tdsFirmApi.ts`, `pages/TdsTasks.tsx`, `pages/TdsReports.tsx`, `pages/TdsAudit.tsx`, `components/TdsBoard.tsx`, `TdsNav.tsx`, `TdsReminders.tsx`, `TdsSteps.tsx`.
+
+### Tests
+
+- `tests/test_tds_stage10.py`, 43 tests. One of them calls every address of the module with every method: without a login, without any right, and as a partner of another firm with the numbers of this firm. Nothing opens and nothing changes.
+- 2,000 TANs with 4,000 returns on this PC: the page Work is made in 2.4 s, the reminders in 1.1 s, 16,000 tasks in 2.4 s. The number of queries does not grow with the TANs.
+- In the browser, at 1366 x 768 and 390 wide: the board and its filters, making, giving away and closing tasks, own steps, all nine reports with their files, and the tax audit report from the filed return to the confirmation.
+
+### Only partly done
+
+- **"Send straight to the existing 3CD screen": there is no Form 3CD in CA Mitra.** The report is a page of its own, with Excel, PDF and Word. When a 3CD screen is built it can read this report.
+- **"Suggest them from the trial balance if it exists": there is no trial balance in CA Mitra.** What the returns come to is offered instead ("Fill empty boxes from the returns"). That is the least it can be, not the figure of the books.
+- "Compliance calendar": CA Mitra has none that is common to all heads. The last days stand on the page Work and come as reminders.
+
+### CA to confirm
+
+- The clause numbers of Form 26, which takes the place of Form 3CD for tax years from 1-4-2026. The official form could not be opened (the site refused), so no number is loaded. The firm types them on the page.
+- Tax under a certificate for a lower rate stands in the columns "lower rate" of clause 34(a).
+- The list for clause 21(b) has payments without tax, with less tax, and with tax that was not deposited by the end of the year. Whether and how much is disallowed is for the auditor.
 
 ## Decisions (tell me if one should be different)
 

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import PageHead, { EmptyRow } from "../components/PageHead";
+import TdsNav from "../components/TdsNav";
 import { Demo, Status } from "../components/TdsBits";
 import { FileDrop } from "../components/TdsImportBits";
 import { dmy, errorText } from "../format";
@@ -34,6 +35,7 @@ export default function TdsStatus() {
         <button className="btn" disabled={!d?.total} onClick={() => { setError(""); filing.statusFile(f).catch((x) => setError(errorText(x))); }}>Excel</button>
         {d?.can.PREPARE && <button className="btn primary" aria-expanded={bring} onClick={() => setBring(!bring)}>Bring in the list of TRACES</button>}
       </PageHead>
+      <TdsNav />
       {(error || q.error) && <div className="alert err" role="alert">{error || errorText(q.error)}</div>}
       {bring && d && <Bring d={d} fy={f.fy} onClose={() => setBring(false)} />}
       {d && <form className="row wrap ends" onSubmit={(e) => { e.preventDefault(); set("search", text.trim()); }}>

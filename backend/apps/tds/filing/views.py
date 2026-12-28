@@ -51,6 +51,7 @@ def filing(request, ret_id: int):
                           "defaults": ret.defaults.filter(settled="").count()})
     do = str(request.data.get("do") or "")
     if do not in RIGHT:
+        _ret(request, ret_id)
         raise BusinessRuleError("Say what was done.")
     ret, note = _ret(request, ret_id, RIGHT[do]), request.data.get("note") or ""
     with transaction.atomic():

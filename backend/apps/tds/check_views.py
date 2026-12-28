@@ -52,10 +52,9 @@ def one_reason(request, ret_id: int, pk: int):
 
 @api_view(["POST"])
 def correct_tax(request, ret_id: int):
-    ids = request.data.get("rows")
+    ret, ids = _ret(request, ret_id, "PREPARE"), request.data.get("rows")
     if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
         raise BusinessRuleError("Say which rows.")
-    ret = _ret(request, ret_id, "PREPARE")
     with reading():
         return reply(checks.correct_tax(ret, ids))
 

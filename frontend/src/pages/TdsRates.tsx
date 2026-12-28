@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { SidePanel } from "../components/GstForms";
 import PageHead from "../components/PageHead";
+import TdsNav from "../components/TdsNav";
 import { dmy, errorText, inr } from "../format";
 import { tds } from "../tdsApi";
 import type { Due, LawRow, Param, RateBook, RateKind, Rule } from "../tdsApi";
@@ -94,6 +95,7 @@ export default function TdsRates() {
       <PageHead title="Rates and dates of TDS and TCS" way={<Link to="/tds">TDS and TCS</Link>} said={`${d.act}. The software takes every rate, limit and date from here.`}>
         <select className="select" aria-label="Year" value={d.fy} onChange={(e) => put({ fy: e.target.value })}>{d.years.map((y) => <option key={y.fy} value={y.fy}>{y.label}</option>)}</select>
       </PageHead>
+      <TdsNav />
       {d.to_confirm > 0 && <div className="alert warn">CA to confirm: {d.to_confirm} of {d.count} rows of this year were not checked by a Chartered Accountant yet.</div>}
       {!d.rules.some((r) => r.rate !== null) && <div className="alert err">Rates for this year are not loaded. In its returns the rate is typed by hand.</div>}
       {note && <div className="alert info" role="status">{note}</div>}

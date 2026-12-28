@@ -170,7 +170,10 @@ class PostFiling(BaseModel):
 
 
 class Alert(FirmScopedModel):
-    computation = models.ForeignKey("computation.Computation", on_delete=models.PROTECT, related_name="alerts")
+    """What somebody has to act on: about the return of one client, or (without a computation) about TDS work, for one person."""
+    computation = models.ForeignKey("computation.Computation", null=True, blank=True, on_delete=models.PROTECT, related_name="alerts")
+    to_user = models.ForeignKey("core.User", null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    link = models.CharField(max_length=200, blank=True, default="", help_text="The page in CA Mitra where it is done")
     subject = models.CharField(max_length=80, help_text="What it is about; the same alert is raised once")
     text = models.CharField(max_length=400)
     act_by = models.DateField(null=True, blank=True)
@@ -181,4 +184,5 @@ class Alert(FirmScopedModel):
 
     class Meta:
         ordering = ["-created_at", "-id"]
-        constraints = [models.UniqueConstraint(fields=["computation", "subject"], name="alert_raised_once")]
+        constraints = [models.UniqueConstraint(fields=["computation", "subject"], name="alert_raised_once"),
+                       models.UniqueConstraint(fields=["firm", "to_user", "subject"], condition=models.Q(computation__isnull=True), name="alert_once_for_a_person", nulls_distinct=False)]

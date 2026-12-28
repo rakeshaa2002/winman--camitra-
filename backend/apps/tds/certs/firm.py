@@ -85,7 +85,7 @@ def overview(firm: Firm, given: dict, most: int | None = SHOWN) -> dict:
         stage = "requested" if asked.WAITING in asks else "ready" if asked.READY in asks or (asked.DONE in asks and not came) else "needed_now"
         sent = min(done[C.SENT], needed)
         late = bool(last and today > last and sent < needed)
-        row = {"id": r.pk, "client_name": r.tan.client.name, "branch": r.tan.branch, "tan": masked(r.tan.tan), "form": service.form_of(r), "of_form": law.form_of_year(r.purpose, r.fy).number, "fy": r.fy, "quarter": r.quarter,
+        row = {"id": r.pk, "tan_id": r.tan_id, "purpose": r.purpose, "client_name": r.tan.client.name, "branch": r.tan.branch, "tan": masked(r.tan.tan), "form": service.form_of(r), "of_form": law.form_of_year(r.purpose, r.fy).number, "fy": r.fy, "quarter": r.quarter,
                "yearly": r.purpose == SALARY, "status": r.status, "status_label": r.get_status_display(), "needed": needed, "without_pan": without, **dict.fromkeys(STAGES, 0), "downloaded": done[C.HERE], "signed": done[C.SIGNED], "sent": sent,
                "due": last, "late": late, "overdue": needed - sent if late else 0, "wrong": wrong.get(key, 0), "look_now": key in look and rest > 0, "demo": r.tan.demo}
         row[stage] = rest

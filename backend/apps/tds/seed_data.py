@@ -23,10 +23,12 @@ OLD_SRC = "Rate charts of FY 2025-26 (taxguru.in, tdsman.com), read on 27-12-202
 LAWS = [  # code, name, from, to, words
     (OLD_LAW, "Income-tax Act, 1961", LONG_AGO, OLD_END, {
         "year": "Financial Year", "code": "Section", "challan": "ITNS 281", "late_interest": "201(1A)", "late_fee": "234E", "no_pan": "206AA", "lower": "197", "declaration": "15G / 15H",
-        "deductor": "Deductor", "deductee": "Deductee", "statement": "26AS", "portal_act": "Income Tax Act 1961", "demand_interest": "220(2)"}),
+        "deductor": "Deductor", "deductee": "Deductee", "statement": "26AS", "portal_act": "Income Tax Act 1961", "demand_interest": "220(2)",
+        "audit": "3CD", "audit_deducted": "34(a)", "audit_returns": "34(b)", "audit_interest": "34(c)", "audit_not_deducted": "21(b)"}),
     (NEW_LAW, "Income-tax Act, 2025", NEW, None, {
         "year": "Tax Year", "code": "Payment code", "challan": "ITNS 281N", "late_interest": "398(3)", "late_fee": "427", "no_pan": "397(2)", "lower": "395", "declaration": "121",
-        "deductor": "Deductor", "deductee": "Deductee", "statement": "168", "portal_act": "Income Tax Act 2025", "demand_interest": ""}),  # CA: the section is still to be named
+        "deductor": "Deductor", "deductee": "Deductee", "statement": "168", "portal_act": "Income Tax Act 2025", "demand_interest": "",  # CA: the section is still to be named
+        "audit": "26", "audit_deducted": "", "audit_returns": "", "audit_interest": "", "audit_not_deducted": ""}),  # CA: the clause numbers of Form 26 are still to be entered
 ]
 
 FORMS = [  # law, purpose, number, title, certificate, schedule, identified by, control sheet
@@ -255,6 +257,8 @@ PARAMS = [  # parameter, option, from, to, value, unit, description, source
     *[("pan_form_payees", p, LONG_AGO, OLD_END, "1", "payees", "By PAN: how many payees one form can have", "Forms 26QB, 26QC and 26QD") for p in (PROPERTY, RENT, CONTRACT)],
     ("pan_form_one_kind", "", NEW, None, "1", "yes or no", "By PAN: companies and others cannot stand in one form", "User manual of Form 141"),
     ("remind_request_after", "", LONG_AGO, None, "1", "day", "After a request at TRACES: when to look whether the file is ready", "Setting"),
+    *[(f"remind_before_{what}", str(i), LONG_AGO, None, days, "days", f"Reminder {i}, before the last day for {name}. 0: none", "Setting")
+      for what, name, all_days in (("deposit", "the deposit of the tax", ("5", "1")), ("statement", "the return", ("15", "7", "1")), ("certificate", "the certificates", ("7", "1"))) for i, days in enumerate(all_days, 1)],
     ("demand_minor_head", "", LONG_AGO, None, "400", "code", "Type of payment when the department has raised a demand", "Challan ITNS 281"),
     ("proof_pairs", "", LONG_AGO, None, "3", "pairs", "How many PANs with their amounts TRACES asks for as a proof", "TRACES"),
     ("demand_unit", "", LONG_AGO, None, "10", "rupees", "What is payable on a demand is rounded to the nearest of this", "s.288B"),
@@ -278,6 +282,19 @@ DUES = [  # what, purpose, quarter, month, months later, day, days later, after,
 # The old official lists do not say which nature of remittance goes with which section. For winnings there is only one that can: other income.
 # (Winman let a dividend pass with 194B.)
 REMITTANCE_OF = {(OLD_LAW, NON_RESIDENT): {code: ["99"] for code in ("94B", "4BP", "9BA", "4AP", "4BB")}}
+
+# The usual steps of a quarter, from the preparer to the reviewer. A firm can change them. Place, name, by whom, counted from which last day,
+# days before it (below zero: after it), and what CA Mitra sees by itself.
+STEPS = [
+    (1, "Get the payments of the quarter from the client and enter them", "PREPARER", "STATEMENT", 21, "ENTERED"),
+    (2, "See that every tax is deposited and linked to its challan", "PREPARER", "STATEMENT", 14, "DEPOSITED"),
+    (3, "Check the challans and the PANs", "PREPARER", "STATEMENT", 12, "CHECKED"),
+    (4, "Correct what the check before filing shows, and hand over for review", "PREPARER", "STATEMENT", 10, "REVIEW"),
+    (5, "Review and approve the return", "REVIEWER", "STATEMENT", 7, "READY"),
+    (6, "File the return and save the receipt", "REVIEWER", "STATEMENT", 3, "FILED"),
+    (7, "See whether it was processed, and look at the defaults", "PREPARER", "STATEMENT", -10, "PROCESSED"),
+    (8, "Get the certificates and give them out", "PREPARER", "CERTIFICATE", 2, "CERTIFIED"),
+]
 
 RIGHTS = {
     "preparer": ("VIEW", "PREPARE", "PAN"),

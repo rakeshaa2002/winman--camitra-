@@ -235,8 +235,8 @@ def certificates(request, ret_id: int, payee_id: int):
 
 @api_view(["DELETE"])
 def one_certificate(request, what: str, pk: int):
-    model = {"certificate": LowerCertificate, "declaration": Declaration}.get(what)
-    row = get_object_or_404(model, pk=pk, firm=rights.need(request, "PREPARE")) if model else None
+    firm, model = rights.need(request, "PREPARE"), {"certificate": LowerCertificate, "declaration": Declaration}.get(what)
+    row = get_object_or_404(model, pk=pk, firm=firm) if model else None
     if row is None:
         raise BusinessRuleError("There is no such thing.", status_code=404)
     mark = {"certificate_no": row.number} if what == "certificate" else {"uin": row.uin}
@@ -321,10 +321,10 @@ def the_deductions(request, ret_id: int):
 
 @api_view(["POST"])
 def delete_deductions(request, ret_id: int):
-    ids = request.data.get("ids")
+    ret, ids = _ret(request, ret_id, "PREPARE"), request.data.get("ids")
     if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
         raise BusinessRuleError("Say which rows.")
-    return reply(deductions.delete(_ret(request, ret_id, "PREPARE"), ids))
+    return reply(deductions.delete(ret, ids))
 
 
 @api_view(["POST"])
@@ -458,6 +458,7 @@ def salaries_again(request, ret_id: int):
 @api_view(["POST"])
 def reveal(request):
     """The number is on the screen from then on; that somebody asked for it is in the change log."""
+    rights.need(request, "PAN")
     what, pk = request.data.get("what"), request.data.get("id") or 0
     if what == "tan":
         t = _tan(request, pk, "PAN")

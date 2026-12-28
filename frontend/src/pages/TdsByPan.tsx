@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import PageHead, { EmptyRow } from "../components/PageHead";
+import TdsNav from "../components/TdsNav";
 import { Demo } from "../components/TdsBits";
 import { dmy, errorText, inr } from "../format";
 import type { Choice2 } from "../types";
@@ -53,6 +54,7 @@ export default function TdsByPan() {
   return (
     <div className="stack tds-status">
       <PageHead title="Forms by PAN" said="Rent, property, contracts and virtual assets: tax that a payer deducts without a TAN." way={<Link to="/tds">TDS and TCS</Link>}>{add}</PageHead>
+      <TdsNav />
       {q.error && <div className="alert err" role="alert">{errorText(q.error)}</div>}
       {d && <form className="row wrap ends" onSubmit={(e) => { e.preventDefault(); set("search", text.trim()); }}>
         <label className="field grow"><span>Client, payee, full PAN or acknowledgement number</span><input className="input" name="search" value={text} onChange={(e) => { setText(e.target.value); if (!e.target.value) set("search", ""); }} /></label>

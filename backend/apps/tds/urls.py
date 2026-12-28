@@ -4,6 +4,7 @@ from . import check_views, intake_views, views
 from .bypan import views as bypan
 from .certs import views as certs
 from .filing import views as filing
+from .firm import views as firm
 from .making import views as making
 
 urlpatterns = [
@@ -87,6 +88,16 @@ urlpatterns = [
     path("tds/by-pan/<int:form_id>/worksheet", bypan.the_worksheet),
     path("tds/by-pan/<int:form_id>/certificates/<int:payee_id>", bypan.certificate),
     path("tds/by-pan/<int:form_id>/<str:what>", bypan.step),
+    path("tds/dashboard", firm.the_dashboard),
+    path("tds/reminders", firm.the_reminders),
+    path("tds/reminders/<int:pk>/seen", firm.reminder_seen),
+    path("tds/tasks", firm.the_tasks),
+    path("tds/task-steps", firm.task_steps),
+    path("tds/reports", firm.report_list),
+    path("tds/reports/<int:client_id>/<str:kind>", firm.one_report),
+    path("tds/audit", firm.audit_list),
+    path("tds/audit/<int:client_id>/<str:fy>", firm.one_audit),
+    path("tds/audit/<int:client_id>/<str:fy>/<str:step>", firm.audit_step),
     path("tds/reveal", views.reveal),
     path("tds/rates", views.rate_book),
     path("tds/rates/<str:kind>", views.add_rate),

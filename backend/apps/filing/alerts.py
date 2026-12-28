@@ -29,8 +29,19 @@ def raise_alert(comp, subject: str, text: str, act_by=None) -> Alert:
     return alert
 
 
+def raise_for(firm, user_id, subject: str, text: str, act_by=None, link: str = "") -> Alert:
+    """An alert that is not about one return but for one person. Without a person it is for the whole firm."""
+    alert, new = Alert.objects.get_or_create(firm=firm, computation=None, to_user_id=user_id, subject=subject[:80], defaults={"text": text[:400], "act_by": act_by, "link": link[:200]})
+    if new and mail_is_set_up():
+        transaction.on_commit(lambda: send(alert))
+    return alert
+
+
 def recipients(alert: Alert) -> list[str]:
     comp = alert.computation
+    if comp is None:
+        own = alert.to_user.email if alert.to_user_id and alert.to_user.is_active else ""
+        return [a for a in (own or alert.firm.contact_email,) if a]
     people = [u.email for u in (comp.prepared_by, comp.approved_by) if u is not None and u.is_active]
     return list(dict.fromkeys(a for a in (*people, alert.firm.contact_email) if a))
 
@@ -57,7 +68,7 @@ def send(alert: Alert) -> bool:
 
 
 def send_waiting() -> dict:
-    waiting = Alert.objects.filter(emailed_at__isnull=True, seen_at__isnull=True).select_related("computation__prepared_by", "computation__approved_by", "firm")
+    waiting = Alert.objects.filter(emailed_at__isnull=True, seen_at__isnull=True).select_related("computation__prepared_by", "computation__approved_by", "to_user", "firm")
     results = [send(a) for a in waiting]
     return {"waiting": len(results), "sent": sum(results)}
 

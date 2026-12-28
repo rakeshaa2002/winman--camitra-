@@ -10,7 +10,7 @@ from django.db import transaction
 
 from apps.gst.management.commands.seed_gst import _put
 from apps.tds import seed_data as data
-from apps.tds.models import TdsCode, TdsDueDate, TdsForm, TdsLaw, TdsLayout, TdsParam, TdsRight, TdsRule
+from apps.tds.models import TdsCode, TdsDueDate, TdsForm, TdsLaw, TdsLayout, TdsParam, TdsRight, TdsRule, TdsTaskStep
 
 OFFICIAL = Path(__file__).resolve().parents[2] / "official"
 NUMBERS = ("rate", "limit", "single_limit", "no_pan_rate")
@@ -33,6 +33,8 @@ def seed():
     for what, purpose, quarter, month, later, day, days, after, start, end, group, description, source in data.DUES:
         _put(TdsDueDate, {"firm": None, "what": what, "purpose": purpose, "group": group, "quarter": quarter, "month": month, "only_for": None, "valid_from": start},
              {"valid_to": end, "months_later": later, "day": day, "days_later": days, "after": after, "description": description, "source": source})
+    for place, name, by, what, days, fact in data.STEPS:
+        _put(TdsTaskStep, {"firm": None, "name": name}, {"place": place, "by": by, "what": what, "days": days, "fact": fact})
     for role in data.RIGHTS:
         for right, _ in TdsRight.RIGHTS:
             _put(TdsRight, {"firm": None, "role": role, "right": right}, {"allowed": right in data.RIGHTS[role]})
