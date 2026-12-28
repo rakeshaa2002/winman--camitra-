@@ -18,12 +18,14 @@ from apps.computation import deductions as via
 from apps.computation import services as comp_services
 from apps.computation.engine import Engine
 from apps.computation.models import Computation, ComputationRow, ScheduleData, SheetNode
+from apps.computation.picker_catalogue import label as picker_label
 from apps.core import clock
 from apps.core.ay import ay_of, previous_year_end
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import Client, audit_event
 from apps.core.services import age_band
 from apps.gst.periods import MONTH, Period, month_start, start_of
+from apps.salary.schedules import F16_SPLIT
 from apps.taxrules.models import REGIMES, TaxYear, TaxYearParam
 
 from . import fields, law, people
@@ -187,6 +189,26 @@ def _of_block(engine: Engine, result, blocks) -> dict:
     return {**parts, "exempt": sum(exempt.values(), ZERO), "exempt_lines": [{"section": k[0], "label": k[1], "amount": v} for k, v in exempt.items() if v], "taxable": taxable}
 
 
+def _perquisites(engine: Engine, result, block, total: Decimal) -> list[dict]:
+    """Section 17(2), item by item, as entered at this employer. What is not split stands in a line of its own, so that it adds up."""
+    out = []
+    for key in ROUTES:
+        for row in engine.rows_by_node.get(key, []):
+            saved = engine.schedules.get(row.id)
+            if row.parent_row_id != block.id or saved is None:
+                continue
+            data, worked = saved.data or {}, result.outputs.get(row.id) or {}
+            for i, r in zip(data.get("s17_2") or [], (worked.get("items") or {}).get("s17_2") or []):
+                if r.get("value"):
+                    out.append({"kind": i["kind"], "label": i.get("own_name") or i.get("description") or picker_label("salary_detail.s17_2", i["kind"]), "value": r["value"], "recovered": r.get("recovered") or ZERO, "net": r.get("net") or ZERO})
+            for i in data.get("split_b") or []:
+                if amount := Decimal(str(i.get("amount") or 0)):
+                    out.append({"kind": i["kind"], "label": dict(F16_SPLIT["split_b"]).get(i["kind"], i["kind"]), "value": amount, "recovered": ZERO, "net": amount})
+    if rest := total - sum((x["net"] for x in out), ZERO):
+        out.append({"kind": "", "label": "Not split", "value": rest, "recovered": ZERO, "net": rest})
+    return out
+
+
 def _deductions(engine: Engine, result) -> list[dict]:
     """The rows of Chapter VI-A, each with the amount typed and the amount allowed."""
     out = []
@@ -213,7 +235,7 @@ def _figures(engine: Engine, result, blocks) -> dict:
     total = t("via_total")
     part = {"c80": sum((x["allowed"] for x in lines if x["section"] in OF_80C), ZERO), **{k: sum((x["allowed"] for x in lines if x["section"] == s), ZERO) for k, s in (("d80", "80D"), ("e80", "80E"), ("g80", "80G"))}}
     part["c80"] = t("group_80cce") if t("group_80cce") else part["c80"]
-    return {**here, "other_salary": others["taxable"], "std": t("std_deduction"), "entertainment": t("ent_allowance_total"), "ptax": t("tax_on_employment"), "salaries": t("salaries"), "house_property": t("hp_setoff"),
+    return {**here, "other_salary": others["taxable"], "perquisites": _perquisites(engine, result, blocks[0], here["s17_2"]), "std": t("std_deduction"), "entertainment": t("ent_allowance_total"), "ptax": t("tax_on_employment"), "salaries": t("salaries"), "house_property": t("hp_setoff"),
             "other_sources": t("other_sources"), "gti": t("gti"), "deductions": lines, **part, "via_rest": total - sum(part.values(), ZERO), "via_total": total, "total_income": t("total_income"),
             "tax": t("tax_on_total_income") - t("cess") - t("surcharge") + t("rebate_87a"), "rebate": t("rebate_87a"), "surcharge": t("surcharge"), "cess": t("cess"), "relief": t("relief_total"), "net_tax": t("net_tax_liability")}
 

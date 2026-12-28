@@ -11,7 +11,8 @@ import { Copy } from "./TdsBits";
 type Run = (step: () => Promise<unknown>) => Promise<boolean>;
 const TONE: Record<string, string> = { waiting: "warn", ready: "teal", done: "ok" };
 
-export default function TdsRequests({ d, head, busy, run }: { d: FilingPage; head: Header; busy: boolean; run: Run }) {
+/** what: said where only one kind of file is asked for, as with the certificates. */
+export default function TdsRequests({ d, head, busy, run, what }: { d: Pick<FilingPage, "id" | "can" | "requests" | "can_ask_for" | "filed_on">; head: Header; busy: boolean; run: Run; what?: string }) {
   const [asking, setAsking] = useState(false), [proof, setProof] = useState(false), can = d.can.PREPARE;
   const open = new Set(d.requests.filter((r) => r.open).map((r) => r.source));
   const line = (r: Asked) => (
@@ -25,15 +26,15 @@ export default function TdsRequests({ d, head, busy, run }: { d: FilingPage; hea
   return (
     <section className="card stack" data-part="requests">
       <div className="row wrap"><h3>Asked for at TRACES</h3><span className="grow" /><button className="btn" aria-expanded={proof} onClick={() => setProof(!proof)}>{proof ? "Close the proof" : "The proof TRACES asks for"}</button>
-        {can && !asking && <button className="btn" onClick={() => setAsking(true)}>I asked for a file…</button>}</div>
+        {can && !asking && <button className="btn" disabled={!!what && d.can_ask_for.every((c) => open.has(c.value))} onClick={() => setAsking(true)}>{what ? `I asked for the ${what}…` : "I asked for a file…"}</button>}</div>
       {asking && <form className="row wrap ends" data-form="request" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget), v = (k: string) => String(f.get(k) ?? ""); run(() => filing.ask(d.id, { source: v("source"), reference: v("reference"), on: v("on") })).then((ok) => ok && setAsking(false)); }}>
-        <label className="field"><span>What was asked for</span><select className="select" name="source" required defaultValue="" autoFocus><option value="" disabled>Choose</option>{d.can_ask_for.map((c) => <option key={c.value} value={c.value} disabled={open.has(c.value)}>{c.label}</option>)}</select></label>
+        <label className="field"><span>What was asked for</span><select className="select" name="source" required defaultValue={what ? d.can_ask_for[0].value : ""} autoFocus><option value="" disabled>Choose</option>{d.can_ask_for.map((c) => <option key={c.value} value={c.value} disabled={open.has(c.value)}>{c.label}</option>)}</select></label>
         <label className="field"><span>Request number</span><input className="input" name="reference" maxLength={60} placeholder="TRACES shows it at once" /></label>
         <label className="field"><span>On</span><input className="input" type="date" name="on" required defaultValue={today()} max={today()} min={d.filed_on ?? undefined} /></label>
         <button className="btn primary" disabled={busy}>Save</button><button type="button" className="btn" onClick={() => setAsking(false)}>Cancel</button></form>}
       {proof && <Proof ret={d.id} can={head.can.PAN} />}
       {d.requests.length ? <div className="grid-scroll"><table className="list tight"><thead><tr><th>What</th><th>Request number</th><th>Asked on</th><th>How far</th><th /></tr></thead><tbody>{d.requests.map(line)}</tbody></table></div>
-        : <p className="muted small">Nothing was asked for yet. A Justification Report says why there are defaults, a consolidated file is needed for a correction, and the certificates come from there too.</p>}
+        : what ? <p className="muted small">Not asked for yet. Ask for the {what} on TRACES, then note it here: CA Mitra says when to look again.</p> : <p className="muted small">Nothing was asked for yet. A Justification Report says why there are defaults, a consolidated file is needed for a correction, and the certificates come from there too.</p>}
     </section>
   );
 }

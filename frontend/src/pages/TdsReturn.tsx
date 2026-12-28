@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Demo, Masked, Status } from "../components/TdsBits";
 import type { Aim } from "../components/GstGrid";
+import TdsCertificates from "../components/TdsCertificates";
 import TdsChanges from "../components/TdsChanges";
 import TdsCheck from "../components/TdsCheck";
 import TdsDefaults from "../components/TdsDefaults";
@@ -23,6 +24,7 @@ const tabsOf = (h: Header): Tab[] => [
   { key: "challans", label: "Challans", count: h.totals.challans }, { key: "deductions", label: h.purpose === "TCS" ? "Collections" : "Deductions", count: h.totals.rows },
   ...(h.purpose === "SALARY" ? [{ key: "salary", label: "Salary" }] : []), ...(h.kind === "CORRECTION" ? [{ key: "changes", label: "Changes" }] : []), { key: "check", label: "Check" },
   { key: "file", label: h.nil ? "Declared nil" : "Return file" }, ...(h.nil ? [] : [{ key: "filing", label: "Filing" }]), ...(h.locked && !h.nil && h.status !== "REJECTED" ? [{ key: "defaults", label: "Defaults" }] : []),
+  ...(h.locked && !h.nil && h.status !== "REJECTED" && (h.purpose !== "SALARY" || h.quarter === 4) ? [{ key: "certificates", label: "Certificates" }] : []),
 ];
 /** The month of the quarter to begin with: this one, or the last of a quarter that is over. */
 const monthOf = (p: Header["period"]) => { const now = today(); return (now < p.start ? p.start : now > p.end ? p.end : now).slice(0, 7); };
@@ -80,7 +82,7 @@ export default function TdsReturn() {
       <div className="tabs" role="tablist">{tabsOf(h).map((t, i) => <button key={t.key} role="tab" aria-selected={t.key === tab} className={`tab${t.key === tab ? " on" : ""}`} title={`Alt+${i + 1}`} onClick={() => go(t.key)}>{t.label}{t.count ? <span className="count">{t.count}</span> : null}</button>)}
         {!h.locked && <button className={`btn sm list-btn${found.data?.count.errors ? " bad" : ""}`} aria-expanded={list} data-findings={found.data ? `${found.data.count.errors}/${found.data.count.warnings}` : ""} title="Everything that is to be corrected before the file is made" onClick={() => show(!list)}>{found.data ? counted(found.data.count) : "Looking…"}</button>}</div>
       {tab === "deductor" ? <TdsDeductor key={h.id} head={h} aim={aim} onDirty={setDirty} /> : tab === "check" ? <TdsCheck key={h.id} head={h} part={at.get("part") ?? "deductions"} onPart={(part) => setAt({ tab, part }, { replace: true })} onGo={goTo} /> : tab === "file" ? <TdsMake key={h.id} head={h} onGo={goTo} onList={() => show(true)} />
-        : tab === "filing" ? <TdsFiling key={h.id} head={h} onTab={go} /> : tab === "defaults" ? <TdsDefaults key={h.id} head={h} onTab={go} /> : tab === "changes" && h.kind === "CORRECTION" ? <TdsChanges key={h.id} head={h} onGo={goTo} />
+        : tab === "filing" ? <TdsFiling key={h.id} head={h} onTab={go} /> : tab === "defaults" ? <TdsDefaults key={h.id} head={h} onTab={go} /> : tab === "certificates" ? <TdsCertificates key={h.id} head={h} /> : tab === "changes" && h.kind === "CORRECTION" ? <TdsChanges key={h.id} head={h} onGo={goTo} />
         : tab === "salary" && h.purpose === "SALARY" ? <TdsSalary key={h.id} head={h} aim={aim} /> : <TdsTable key={`${h.id}${tab}`} head={h} aim={aim} what={(tab === "salary" ? "deductions" : tab) as TableName} />}
       {list && !h.locked && <TdsFindings key={`list${h.id}`} head={h} screens={screens} onGo={goTo} onClose={() => show(false)} />}
     </div>

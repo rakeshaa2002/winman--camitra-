@@ -50,6 +50,24 @@ FORMS = [  # law, purpose, number, title, certificate, schedule, identified by, 
 ]
 FORM_BEGINS = {(NEW_LAW, PROPERTY_NR): d(2026, 10, 1)}
 
+# The part of the salary certificate that the employer makes. A line: number, words, what stands in it (figures of tds/salary.py added up and taken
+# off; @exempt and @deductions: one line for each), and how: head, part (first column), sum (second column), total (second column, bold).
+# Form 130 of the 2025 Act has none here yet: its lines have to be entered first. CA
+OWN_PART = {(OLD_LAW, SALARY): {
+    "regime": "Taxed under the new regime, section 115BAC(1A)",
+    "lines": [
+        ["1.", "Gross salary", "", "head"], ["(a)", "Salary, section 17(1)", "s17_1", "part"], ["(b)", "Value of perquisites, section 17(2)", "s17_2", "part"], ["(c)", "Profits in lieu of salary, section 17(3)", "s17_3", "part"],
+        ["(d)", "Total", "s17_1+s17_2+s17_3", "total"], ["(e)", "Salary from other employers, as reported", "other_salary", "sum"],
+        ["2.", "Less: allowances exempt under section 10", "@exempt", "head"], ["", "Total exempt", "exempt", "total"], ["3.", "Salary from this employer: 1(d) less 2", "taxable", "total"],
+        ["4.", "Less: deductions under section 16", "", "head"], ["(a)", "Standard deduction, section 16(ia)", "std", "part"], ["(b)", "Entertainment allowance, section 16(ii)", "entertainment", "part"],
+        ["(c)", "Tax on employment, section 16(iii)", "ptax", "part"], ["5.", "Total of 4", "std+entertainment+ptax", "total"], ["6.", 'Income under the head "Salaries": 3 and 1(e), less 5', "salaries", "total"],
+        ["7.", "Other income reported by the employee", "", "head"], ["(a)", "Income or loss from house property", "house_property", "part"], ["(b)", "Income from other sources", "other_sources", "part"],
+        ["8.", "Total of 7", "house_property+other_sources", "total"], ["9.", "Gross total income: 6 and 8", "gti", "total"],
+        ["10.", "Deductions under Chapter VI-A", "@deductions", "head"], ["11.", "Total deductible under Chapter VI-A", "via_total", "total"], ["12.", "Total taxable income: 9 less 11", "total_income", "total"],
+        ["13.", "Tax on total income", "tax", "sum"], ["14.", "Rebate, section 87A", "rebate", "sum"], ["15.", "Surcharge", "surcharge", "sum"], ["16.", "Health and education cess", "cess", "sum"],
+        ["17.", "Tax payable: 13, 15 and 16, less 14", "tax+surcharge+cess-rebate", "total"], ["18.", "Less: relief under section 89", "relief", "sum"], ["19.", "Net tax payable: 17 less 18", "net_tax", "total"]],
+    "statement": {"title": "Form 12BA: statement of perquisites and profits in lieu of salary", "profits": "Total value of profits in lieu of salary, section 17(3)", "tax_by_employer": "10(10CC)"}}}
+
 R, NR, C = [RESIDENT], [NON_RESIDENT], [TCS]
 
 

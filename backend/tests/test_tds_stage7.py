@@ -82,6 +82,7 @@ def test_9_5_c_changing_only_a_pan_makes_a_c5_and_nothing_else(api, filed):  # n
 # ---------------------------------------------------------------- 9.5 b: a filed return cannot be edited
 
 def test_9_5_b_a_filed_return_cannot_be_edited_by_any_route(api, boss, filed):  # noqa: F811
+    from django.db import transaction
     from django.urls import get_resolver
     row, challan, who = filed.deductions.first(), filed.deductions.first().challan, filed.deductions.first().deductee
     tried = 0
@@ -95,7 +96,8 @@ def test_9_5_b_a_filed_return_cannot_be_edited_by_any_route(api, boss, filed):  
             url = "/api/" + route.replace("<int:ret_id>", str(filed.pk)).replace("<int:challan_id>", str(challan.pk)).replace("<int:row_id>", str(row.pk)).replace("<int:payee_id>", str(who.pk)).replace("<int:pk>", "1").replace("<str:kind>", "check").replace("<str:what>", "deductions")
             tried += 1
             for body in ({}, {"rows": [{"id": row.pk, "amount": "1"}], "ids": [row.pk], "data": {"name": "X"}, "amount": "1", "tax": "1", "reason": "x", "state": "VALID", "code": "1023", "date": "2026-05-07", "parts": [], "do": "take_back"}):
-                r = getattr(boss, method)(url, body, format="json")
+                with transaction.atomic():  # each request ends by itself, also where a view saves step by step
+                    r = getattr(boss, method)(url, body, format="json")
                 assert r.status_code < 500, (method, url, r.content[:300])
     assert tried > 20
     now = fresh(filed)

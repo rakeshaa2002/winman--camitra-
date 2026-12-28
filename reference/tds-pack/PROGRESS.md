@@ -13,12 +13,13 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 | 5T | Imports | Done. Whole test suite with it: 1,485 passed (27-12-2026). Installed on the office PC the same day, client data unchanged |
 | 6T | Payment sheet, draft, return file, FVU | Done. Whole test suite with it: 1,521 passed (27-12-2026). Installed on the office PC the same day |
 | 7T | Filing, status, defaults, corrections | Done. Whole test suite with it: 1,558 passed (28-12-2026). Installed on the office PC the same day |
-| 8T to 11T | | Not begun |
+| 8T | Certificates | Done. Whole test suite with it: 1,589 tests, 1,587 passed at once (28-12-2026). Two failed: GST papers had begun to accept PDF (put right, GST keeps Excel and Word), and one test called the new sending address without ending each request (test put right). Their files and all files that use papers were run again and pass. Installed on the office PC the same day |
+| 9T to 11T | | Not begun |
 
 ## Where the code is
 
 - Server: `backend/apps/tds/`. Screens: `frontend/src/pages/Tds*.tsx`, `frontend/src/components/Tds*.tsx`, `frontend/src/tdsApi.ts`.
-- Tests: `backend/tests/test_tds_stage0.py` to `test_tds_stage7_more.py`, helpers in `tests/tdskit.py` and `tests/tdsfilekit.py`.
+- Tests: `backend/tests/test_tds_stage0.py` to `test_tds_stage8.py`, helpers in `tests/tdskit.py`, `tests/tdsfilekit.py` and `tests/tdscertkit.py`.
 - Official file formats: `reference/tds-pack/formats/` (downloaded from Protean on 27-12-2026).
 
 ## Stage 0T
@@ -173,6 +174,41 @@ Files: `backend/apps/tds/filing/`, `backend/apps/tds/correct/`, `tds/models.py`,
 - How long a statement of the 1961 Act can be corrected. The day is shown with that remark and does not stop anybody. Under the 2025 Act it is two years from the end of the tax year in which the statement was due, and after that it is a stop.
 - The section of the 2025 Act for interest on an unpaid demand. It is not entered; the line says so.
 - Type of payment 400 for a demand of the department (a row under Rates and dates).
+
+## Stage 8T
+
+### Built
+
+- Tab **Certificates** on every filed return, and one page for the whole firm (`/tds/certificates`, with filters, Excel and PDF): needed, requested, ready, downloaded, signed, sent, overdue. Needed is every payee from whom tax was deducted in the return that counts; for a salary once a year, for all four quarters. Requested and ready are read from the request at TRACES of stage 7T. The last day comes from the due dates table.
+- **Taking them in**: PDFs or a ZIP, looked at first, then filed. Whose a certificate is, is read in the file, in the row that names the payee. The name of the file is never used. Another TAN, form or period, or two payees in one file: not taken. Payees without a certificate and certificates without a payee are listed. A doubtful one (a signed one would be replaced by an unsigned one, a second one of the same payee) is taken only after a tick.
+- **Challans**: F, U, P and O are read. U and O are shown in red with the challan, on the payee, on the firm's page and in the list before sending.
+- **Form 16**: Part A from TRACES. Part B and Form 12BA are made from the salary as it was filed, not as it may stand now. "Look at the draft" has DRAFT across every page. "Take out to sign" gives a ZIP with Part A and B joined. Every page made here says "Part A is issued by TRACES".
+- **Signing**: CA Mitra has no route for a DSC, so the files are taken out, signed with the firm's own program and brought back. No DSC password is asked for.
+- **Sending** by e-mail, one payee at a time, after the list was confirmed. Each line carries a mark of exactly what was shown; if the file, the address or the PAN changed since, nothing is sent. Right before the mail leaves, PAN and TAN are read again in the file itself. Who sent what, when and where to is kept, also when it failed. "Given in another way" notes paper and other mailboxes.
+
+Files: `backend/apps/tds/certs/`, `backend/apps/core/paper_pdf.py`, migration `tds.0008`; `frontend/src/tdsCertsApi.ts`, `components/TdsCertificates.tsx`, `components/TdsCertSend.tsx`, `pages/TdsCertList.tsx`.
+
+### Tests
+
+- `tests/test_tds_stage8.py`, 31 tests. The one of 10.6: the file of another payee is put into the database behind the program's back, with everything noted about it. It is refused, no mail leaves.
+- In the browser, at 1366 x 768 and 390 wide, with a mail server on this PC that only keeps the mails: four payees from the request to sending. Every mail that left had only the PAN of its own payee in the attachment. A mail that the server refuses is shown as not sent. Form 16 with Part A and B as well.
+
+### Assumed, because no real certificate has been seen
+
+- The words and rows of Form 16, 16A, 131 and the others are taken from what is known about them. Please try one real Form 16A and one real Form 16, Part A and Part B. A certificate that is not understood is refused, not guessed.
+- Whether a PDF is signed, and whether something was added afterwards, is seen. Whose signature it is, and whether it is valid, is not checked: a PDF reader shows that.
+- The ZIP of TRACES is a locked data file. The PDFs are made from it with TRACES' own tool; that cannot be done here, and the page says so.
+
+### Left out, and why
+
+- **Client portal**: CA Mitra has none, so e-mail is the only way out. E-mail needs `CAMITRA_ALERT_FROM` and the `CAMITRA_MAIL_` settings; without them the page says so.
+- A Part A that is signed already is not joined with Part B, because that would break the signature. Part B then goes to be signed alone, and both are sent.
+- **Form 130**: the lines of its Part B are not published in what I have, so none is made. Its Part B from TRACES is taken. The lines are data (`own_part` of the form) and can be added.
+
+### CA to confirm
+
+- Since F.Y. 2018-19 the department asks employers to take Part B of Form 16 from TRACES too (notification 09/2019 of the DGIT (Systems)). The prompt wants Part B from here. Both work: a Part B or a whole Form 16 of TRACES is taken in and used instead. A CA should say whether the one made here may be given.
+- The lines of Part B of Form 130, and the number of the statement of perquisites under the 2025 Act.
 
 ## Decisions (tell me if one should be different)
 

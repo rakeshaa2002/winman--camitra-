@@ -23,7 +23,7 @@ def seed():
         for law, purpose, number, title, certificate, schedule, by, paper in data.FORMS:
             if law == code:
                 _put(TdsForm, {"law": law, "purpose": purpose, "valid_from": data.FORM_BEGINS.get((law, purpose), start)},
-                     {"valid_to": end, "number": number, "title": title, "certificate": certificate, "schedule": schedule, "identified_by": by, "paper_name": paper})
+                     {"valid_to": end, "number": number, "title": title, "certificate": certificate, "schedule": schedule, "identified_by": by, "paper_name": paper, "own_part": data.OWN_PART.get((law, purpose), {})})
     for rule in data.RULES:
         found_by = ("law", "code", "section", "table_ref", "payee", "valid_from")
         values = {f: Decimal(v) if f in NUMBERS and v is not None else v for f, v in rule.items()}

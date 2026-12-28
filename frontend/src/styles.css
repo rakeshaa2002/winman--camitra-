@@ -1207,3 +1207,7 @@ table.list tr.from-portal td, table.list tr.from-portal:hover td { background: #
 .tds-filing summary, .tds-changes summary { cursor: pointer; font-weight: 500; }
 @media (max-width: 640px) { .way > li { padding-left: 34px; } .way .btn, .default-line .btn.primary { max-width: 100%; white-space: normal; } .tds-status .page-head .btn { flex: 1 1 40%; } }
 .tds-filing .acts .btn + .btn, .tds-changes .acts .btn + .btn, .tds-status .acts .btn + .btn { margin-left: 6px; }
+/* TDS: certificates */
+.tds-certs .card p, .modal .send-list + p { margin: 0; } .cert-table td { vertical-align: top; } .cert-table .pick { width: 28px; } .cert-table .address { flex-wrap: nowrap; gap: 6px; } .cert-table .address .input { min-width: 170px; } .cert-table td.lead { min-width: 190px; } .cert-table td.lead > .small { font-weight: 400; color: var(--ink); } .cert-table td.lead > .small.muted { color: var(--muted); } .cert-table td.lead > .small.minus { color: var(--err); } .cert-table td.acts { white-space: nowrap; }
+.send-list td:nth-child(2) { min-width: 210px; }
+.break { overflow-wrap: anywhere; } .cert-table .acts .btn + .btn { margin-left: 6px; } .cert-table summary { cursor: pointer; }

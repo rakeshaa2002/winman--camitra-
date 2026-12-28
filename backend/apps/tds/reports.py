@@ -1,5 +1,5 @@
 """
-Reports of TDS work on paper: to read, to print (the browser makes the PDF), as Excel and as Word. The format is the one the GST papers have.
+Reports of TDS work on paper: to read, to print, as Excel, as Word and as PDF. The format is the one the GST papers have.
 Each figure comes from the function that fills the screen. A report that is saved is a version of its own and never changes again.
 PANs are masked: a report goes to people outside the firm.
 """
@@ -9,7 +9,7 @@ import hashlib
 from collections.abc import Callable
 from decimal import Decimal
 
-from apps.core import clock
+from apps.core import clock, paper_pdf
 from apps.core.exceptions import BusinessRuleError
 from apps.gst import paper_files
 from apps.gst.entries import writable
@@ -88,11 +88,14 @@ def make(ret: TdsReturn, kind: str, full: bool = False) -> Paper:
     return PAPERS[kind](ret, full=True) if full and kind in WITH_NUMBERS else PAPERS[kind](ret)
 
 
+FILES = {**paper_files.FILES, "pdf": (paper_pdf.CONTENT, paper_pdf.pdf)}  # the papers of GST come as Excel and Word only
+
+
 def as_file(paper: Paper, ending: str) -> tuple[str, str, bytes]:
     """(name, content type, content)"""
-    if ending not in paper_files.FILES:
-        raise BusinessRuleError(f"as: {', '.join(paper_files.FILES)}.")
-    content_type, write = paper_files.FILES[ending]
+    if ending not in FILES:
+        raise BusinessRuleError(f"as: {', '.join(FILES)}.")
+    content_type, write = FILES[ending]
     return writable(paper_files.name_of(paper, "TDS", ending)), content_type, write(paper)
 
 

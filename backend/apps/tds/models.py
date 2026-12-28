@@ -150,6 +150,7 @@ class TdsForm(BaseModel):
     schedule = models.CharField(max_length=2, blank=True, default="")
     identified_by = models.CharField(max_length=3, default="TAN")
     paper_name = models.CharField(max_length=30, blank=True, default="")  # of the control sheet that goes with the file
+    own_part = models.JSONField(default=dict, blank=True)  # the part of the certificate the employer makes: its lines, and the statement of perquisites
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
 
@@ -797,14 +798,36 @@ class TdsCertificate(BaseModel):
     deductee = models.ForeignKey(Deductee, on_delete=models.PROTECT, related_name="certificates")
     form = models.CharField(max_length=8)
     state = models.CharField(max_length=10, choices=STATES, default=WANTED)
-    file = models.ForeignKey(TdsFile, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    file = models.ForeignKey(TdsFile, null=True, blank=True, on_delete=models.PROTECT, related_name="+")  # as it stands now: from TRACES, or signed
+    part_b = models.ForeignKey(TdsFile, null=True, blank=True, on_delete=models.PROTECT, related_name="+")  # of a salary, where it is a file of its own
+    facts = models.JSONField(default=dict)     # what was read in the file: number, tax, parts, whether it is signed
     matching = models.JSONField(default=dict)  # F, U, P, O -> how many of its challans
     sent_to = models.CharField(max_length=200, blank=True, default="")
     sent_on = models.DateTimeField(null=True, blank=True)
+    audit_exclude = ("facts",)
 
     class Meta:
         ordering = ["deductee__name", "id"]
         constraints = [models.UniqueConstraint(fields=["ret", "deductee", "form"], name="tds_certificate_once")]
+
+
+class TdsSending(BaseModel):
+    """One certificate that went to one payee: who sent it, when, where to and which file. It is written before the mail leaves, so that
+    a sending that broke off in the middle is seen, and is not simply done again."""
+    GOING, GONE, FAILED = "SENDING", "SENT", "FAILED"
+    STATES = [(GOING, "Not known"), (GONE, "Sent"), (FAILED, "Not sent")]
+    MAIL, HAND = "MAIL", "HAND"
+    WAYS = [(MAIL, "By e-mail"), (HAND, "Given in another way")]
+    certificate = models.ForeignKey(TdsCertificate, on_delete=models.PROTECT, related_name="sendings")
+    way = models.CharField(max_length=4, choices=WAYS, default=MAIL)
+    to = models.CharField(max_length=200)
+    files = models.JSONField(default=list)  # the TdsFile records that went
+    state = models.CharField(max_length=8, choices=STATES, default=GOING)
+    on = models.DateField()
+    error = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        ordering = ["-id"]
 
 
 class TdsJob(models.Model):
