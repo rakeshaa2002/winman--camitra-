@@ -22,6 +22,7 @@ from django.conf import settings
 
 NAME = "RETURN"          # the utility takes 12 characters at most, with the ending
 CSI_NAME = "CHALLAN.csi"
+CONSO_NAME = "CONSO.tds"
 MAIN = "com.tin.FVU.FVU"
 LAST_WORDS = "END TIME"  # in its log, once every file is written
 CLOSED = [f"-D{p}.proxy{k}" for p in ("http", "https") for k in ("Host=127.0.0.1", "Port=9")] + ["-Djava.net.useSystemProxies=false"]
@@ -60,17 +61,20 @@ def _java() -> str:
     return given if Path(given).is_file() else shutil.which(given) or ""
 
 
-def run(text: str, version: str, csi: bytes | None = None) -> Outcome:
+def run(text: str, version: str, csi: bytes | None = None, conso: bytes | None = None) -> Outcome:
+    """conso: a correction is checked beside the consolidated file it started from. The utility takes only a genuine one."""
     with _ONE, tempfile.TemporaryDirectory(prefix="fvu-", ignore_cleanup_errors=True) as folder:
         at = Path(folder)
         (at / f"{NAME}.txt").write_bytes(text.encode("ascii", "replace"))
         if csi:
             (at / CSI_NAME).write_bytes(csi)
+        if conso:
+            (at / CONSO_NAME).write_bytes(conso)
         for own in _folder(version).glob("*.cer"):  # it looks for its certificate in the folder it runs in
             shutil.copy(own, at / own.name)
         path = lambda name: str(at / name)
         command = [_java(), "-Xmx256m", *CLOSED, f"-Djava.io.tmpdir={folder}", f"-Duser.home={folder}", "-cp", str(_folder(version) / "*"), MAIN,
-                   path(f"{NAME}.txt"), path(f"{NAME}.err"), path(f"{NAME}.fvu"), "0", version, "0", path(CSI_NAME) if csi else ""]
+                   path(f"{NAME}.txt"), path(f"{NAME}.err"), path(f"{NAME}.fvu"), "0", version, "0", path(CSI_NAME) if csi else "", *([path(CONSO_NAME)] if conso else [])]
         if os.name != "nt" and not os.environ.get("DISPLAY"):
             command = [shutil.which("xvfb-run"), "-a", *command]
         known = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "PATH", "DISPLAY", "LANG")} | {"TEMP": folder, "TMP": folder, "TMPDIR": folder, "HOME": folder}

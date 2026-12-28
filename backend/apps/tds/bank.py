@@ -10,7 +10,6 @@ laid out is published nowhere, so it is not read here; it is only handed to the 
 from __future__ import annotations
 
 import datetime as dt
-import io
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -22,7 +21,7 @@ from apps.core.exceptions import BusinessRuleError
 from apps.gst.intake.sheets import find_headings, number, plain, read_sheets, unpack
 from apps.imports.staging import Unreadable
 
-from . import challans, fields, law
+from . import challans, fields, law, pdf
 from .models import NEW_LAW, UNCHECKED, TanRegistration, TdsChallan
 from .rights import masked
 
@@ -30,7 +29,6 @@ ZERO = Decimal(0)
 MATCHED, PARTLY, NOT_FOUND = "MATCHED", "PARTLY", "NOT_FOUND"
 ID = ("bsr", "date", "serial_no")
 AMOUNTS = ("tax", "surcharge", "cess", "interest", "fee", "other")
-MOST_PAGES = 200
 
 
 @dataclass
@@ -101,16 +99,9 @@ def _year(text: str) -> str:
 
 
 def _receipts(name: str, raw: bytes) -> list[Paid]:
-    import pdfplumber
-    try:
-        with pdfplumber.open(io.BytesIO(raw)) as pdf:
-            pages = [p.extract_text() or "" for p in pdf.pages[:MOST_PAGES]]
-    except Exception as exc:
-        raise Unreadable(f"{name}: this PDF cannot be opened ({type(exc).__name__}). If it has a password, save it without one.") from exc
-    if not any(p.strip() for p in pages):
-        raise Unreadable(f"{name}: this is a scan or a photo, and nothing can be read from it. Take the receipt from the portal as PDF.")
-    out = [x for p in pages if (x := of_text(p, name))]
-    return out or [x for x in [of_text("\n".join(pages), name)] if x]
+    read_ = pdf.pages(name, raw)
+    out = [x for p in read_ if (x := of_text(p, name))]
+    return out or [x for x in [of_text("\n".join(read_), name)] if x]
 
 
 # ---------------------------------------------------------------- a list of payments

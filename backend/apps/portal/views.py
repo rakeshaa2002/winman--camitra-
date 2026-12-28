@@ -55,15 +55,15 @@ def pending(request):
     firm = require_firm(request)
     if request.method == "POST":
         services.ask(_client(request, request.data.get("client_id") or 0), ay_param(request), request.data.get("source") or "", request.data.get("reference") or "", by_hand=True)
-    qs = PendingRequest.objects.filter(firm=firm).select_related("client")
+    qs = PendingRequest.objects.filter(firm=firm, tds_return=None).select_related("client")
     if request.query_params.get("client"):
         qs = qs.filter(client_id=request.query_params["client"])
-    return Response({"requests": [_request_json(r) for r in qs.exclude(status="cancelled")[:200]], "arrived": PendingRequest.objects.filter(firm=firm, status="ready", seen=False).count()})
+    return Response({"requests": [_request_json(r) for r in qs.exclude(status="cancelled")[:200]], "arrived": PendingRequest.objects.filter(firm=firm, status="ready", seen=False, tds_return=None).count()})
 
 
 @api_view(["PATCH"])
 def pending_one(request, pk):
-    req = get_object_or_404(PendingRequest, pk=pk, firm=require_firm(request))
+    req = get_object_or_404(PendingRequest, pk=pk, firm=require_firm(request), tds_return=None)
     if request.data.get("status") == "cancelled":
         if req.status != "waiting":
             raise BusinessRuleError("Only a request that is still waiting can be cancelled.")

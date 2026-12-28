@@ -828,6 +828,8 @@ def change_status(comp: Computation, new_status: str, user, filed_on: dt.date | 
     Approval is maker-checker: the approver must not be the preparer and must hold a reviewer / partner role."""
     from apps.documents.models import ValidationResult
 
+    if comp.client.employee_of_id:
+        raise BusinessRuleError("This is the salary of an employee in a TDS return. It is locked when that return is filed, and opened by a correction of it.", code="of_tds", status_code=409)
     if new_status not in STATUS_FLOW:
         raise BusinessRuleError(f"Unknown status '{new_status}'.")
     if new_status not in STATUS_FLOW[comp.status]:

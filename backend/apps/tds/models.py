@@ -7,7 +7,7 @@ TDS and TCS beside income tax and GST: one client, one or more TANs, a return fo
   From whom            Deductee, LowerCertificate, Declaration
   What was paid        TdsChallan with its TdsChallanCode (new law) and TdsChallanAllocation (interest and others by quarter)
   What is reported     TdsReturn, TdsDeduction
-  What came of it      TdsFile, TdsStatusEvent, TdsDefault, TdsCertificate
+  What came of it      TdsFile, TdsStep, TdsStatusEvent, TdsBase (what a correction starts from), TdsDefault, TdsCertificate
   Who may do what      TdsRight
 
 THREE RULES THE DATABASE KEEPS
@@ -449,13 +449,21 @@ class Declaration(FirmScopedModel):
 
 # ---------------------------------------------------------------- the return
 
+class Returns(models.Manager):
+    """Without the copy of the day of filing: it is as large as the return, and read only where it is asked for."""
+    def get_queryset(self):
+        return super().get_queryset().defer("as_filed")
+
+
 class TdsReturn(FirmScopedModel):
+    objects = Returns()
+
     tan = models.ForeignKey(TanRegistration, on_delete=models.PROTECT, related_name="returns")
     purpose = models.CharField(max_length=12, choices=QUARTERLY)
     fy = models.CharField(max_length=7)
     quarter = models.PositiveSmallIntegerField()
     law = models.CharField(max_length=4)
-    number = models.PositiveSmallIntegerField(default=0)  # 0: the regular return, then its corrections
+    number = models.PositiveSmallIntegerField(default=0)  # 0: the regular return, then every later one of the quarter; `kind` says what it is
     kind = models.CharField(max_length=10, choices=RETURN_KINDS, default=REGULAR)
     previous = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="corrections")
     status = models.CharField(max_length=10, choices=STATUSES, default=DRAFT)
@@ -728,14 +736,42 @@ class TdsAccepted(BaseModel):
 
 
 class TdsStatusEvent(BaseModel):
-    """Every status a return ever had."""
+    """Every status a return ever had. created_by is who wrote it down."""
     ret = models.ForeignKey(TdsReturn, on_delete=models.CASCADE, related_name="events")
     status = models.CharField(max_length=10, choices=STATUSES)
     note = models.CharField(max_length=500, blank=True, default="")
+    on = models.DateField(null=True, blank=True)  # the day the department gives for it
     at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         ordering = ["-at", "-id"]
+
+
+class TdsStep(BaseModel):
+    """What a named person did on the way to the department. created_by and created_at are who and when."""
+    REVIEWED, UPLOADED, VERIFIED = "REVIEWED", "UPLOADED", "VERIFIED"
+    STEPS = [(REVIEWED, "Reviewed"), (UPLOADED, "Uploaded"), (VERIFIED, "Verified")]
+    WAYS = [("DSC", "Digital signature (DSC)"), ("OTP", "Aadhaar OTP"), ("EVC", "EVC, by bank or demat account")]
+    ret = models.ForeignKey(TdsReturn, on_delete=models.CASCADE, related_name="steps")
+    step = models.CharField(max_length=8, choices=STEPS)
+    how = models.CharField(max_length=3, choices=WAYS, blank=True, default="")
+    make = models.ForeignKey(TdsMake, null=True, blank=True, on_delete=models.PROTECT, related_name="+")  # the file that was looked at
+    note = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["ret", "step"], name="tds_step_once")]
+
+
+class TdsBase(BaseModel):
+    """What the department has: the consolidated file a correction starts from, and which record here is which line of it."""
+    ret = models.OneToOneField(TdsReturn, on_delete=models.CASCADE, related_name="base")
+    file = models.ForeignKey(TdsFile, on_delete=models.PROTECT, related_name="+")
+    records = models.JSONField(default=dict)  # BH: its fields; CD, DD, SD ...: number in the file -> its fields
+    links = models.JSONField(default=dict)    # deductions, challans, salaries: number of our record -> number in the file
+    echo = models.JSONField(default=dict)     # how our own records read in the format before anything was changed
+    was = models.JSONField(default=dict)      # our records as they stood at the start
+    audit_exclude = ("records", "links", "echo", "was")
 
 
 class TdsDefault(BaseModel):

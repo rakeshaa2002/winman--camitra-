@@ -66,12 +66,13 @@ function Questions({ d, can, busy, unused, onGo, onMake }: { d: FileWindow; can:
   return (
     <section className="card stack" data-part="make">
       <div className="row wrap"><h3>Return file, Form {d.form}</h3><span className="grow" /><span className="muted small">Official format {d.layout}, checking utility FVU {d.checker}</span></div>
+      {d.correction && <div data-correction={d.correction.types.map((t) => t.type).join(",")}>{d.correction.types.length > 0 && <>A correction of type {d.correction.types.map((t) => `${t.type} (${t.label})`).join(", ")}. </>}It starts from the consolidated file {d.correction.conso.name}. Only what was changed is in it.</div>}
       {d.totals && <Totals t={d.totals} />}
       {d.notes.map((n) => <div key={n} className="muted small">{n}</div>)}
       {can && <form className="stack" onSubmit={(e) => { e.preventDefault(); make(false); }}>
-        <fieldset className="ask"><legend>Was a regular return in Form {d.form} filed for an earlier quarter?</legend>
+        {!d.correction && <fieldset className="ask"><legend>Was a regular return in Form {d.form} filed for an earlier quarter?</legend>
           <label><input type="radio" name="earlier" required checked={earlier === "Y"} onChange={() => setEarlier("Y")} />Yes</label><label><input type="radio" name="earlier" checked={earlier === "N"} onChange={() => setEarlier("N")} />No, this is the first</label>
-          {earlier === "Y" && <label className="field"><span>Token number of the last one that was accepted{d.answers.from && token === d.answers.earlier_token && `, from ${d.answers.from}`}</span><input className="input" name="token" required inputMode="numeric" maxLength={20} value={token} onChange={(e) => setToken(e.target.value)} placeholder="15 digits" /></label>}</fieldset>
+          {earlier === "Y" && <label className="field"><span>Token number of the last one that was accepted{d.answers.from && token === d.answers.earlier_token && `, from ${d.answers.from}`}</span><input className="input" name="token" required inputMode="numeric" maxLength={20} value={token} onChange={(e) => setToken(e.target.value)} placeholder="15 digits" /></label>}</fieldset>}
         {d.needs_csi && <fieldset className="ask"><legend>Challan file of the bank (CSI)</legend>
           {d.csi.length > 0 && <label className="field"><span>File</span><select className="select" aria-label="Challan file" value={kept} onChange={(e) => setKept(e.target.value)}>{d.csi.map((f) => <option key={f.id} value={f.id}>{f.name}, added {dmyTime(f.at)}</option>)}<option value={NEW}>Another file…</option></select></label>}
           {kept === NEW && <label className="field"><span>{d.csi.length ? "Another file" : "File from the portal"}</span><input className="input" type="file" name="csi" accept=".csi,.txt" onChange={(e) => setCsi(e.target.files?.[0] ?? null)} /></label>}

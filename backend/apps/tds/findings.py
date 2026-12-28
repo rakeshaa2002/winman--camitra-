@@ -18,7 +18,7 @@ from apps.gst.rules import rupees
 
 from . import challans, checks, deductions, deductor, grids, interest, law
 from .making import writer
-from .models import NEW_LAW, NIL_RETURN, NON_RESIDENT, OLD_LAW, SALARY, UNCHECKED, TdsAccepted, TdsReturn
+from .models import CORRECTION, NEW_LAW, NIL_RETURN, NON_RESIDENT, OLD_LAW, SALARY, UNCHECKED, TdsAccepted, TdsReturn
 
 ZERO = Decimal(0)
 ERROR, WARNING, NOTE = "error", "warning", "note"
@@ -48,15 +48,18 @@ def of(ret: TdsReturn, made: writer.Made | None = None) -> dict:
         return {"findings": out.rows, "count": {"errors": 0, "warnings": 0, "accepted": 0, "notes": 1}, "ready": True}
     rows, held = deductions.of_return(ret), list(challans.of_return(ret))
     checked = checks.report(ret, rows)
-    _deductor(ret, out)
-    _payees(ret, rows, checked["pans"], out)
-    _challans(ret, held, checked["challans"], out)
-    _deductions(ret, rows, checked, out)
-    if ret.purpose == SALARY and ret.quarter == 4:
-        _salary(ret, checked["employees"], out)
-    _late(ret, rows, out)
-    if rows or (ret.purpose == SALARY and ret.quarter == 4 and checked["employees"]):
-        _file(ret, rows, held, made, out)
+    if ret.kind == CORRECTION:
+        _correction(ret, rows, held, checked, made, out)
+    else:
+        _deductor(ret, out)
+        _payees(ret, rows, checked["pans"], out)
+        _challans(ret, held, checked["challans"], out)
+        _deductions(ret, rows, checked, out)
+        if ret.purpose == SALARY and ret.quarter == 4:
+            _salary(ret, checked["employees"], out)
+        _late(ret, rows, out)
+        if rows or (ret.purpose == SALARY and ret.quarter == 4 and checked["employees"]):
+            _file(ret, rows, held, made, out)
     accepted = {a.key: a for a in ret.accepted.select_related("created_by")}
     for x in out.rows:
         a = accepted.get(x["key"]) if x["level"] == WARNING else None
@@ -71,10 +74,39 @@ def of(ret: TdsReturn, made: writer.Made | None = None) -> dict:
     return {"findings": found, "count": count, "ready": not count["errors"] and not count["warnings"]}
 
 
-def _deductor(ret: TdsReturn, out: _List):
+def _correction(ret: TdsReturn, rows, held, checked: dict, made: writer.Made | None, out: _List):
+    """The department took the return once. Only what is sent now is looked at."""
+    from .correct import base
+    if why := writer.why_not(ret):
+        out.say(ERROR, "format", "deductions", why)
+        return
+    made = made or writer.write(ret, rows=rows, held=held)
+    sent = made.changes.touched
+    limit = base.time_limit(ret, clock.today())
+    if limit["over"]:
+        out.say(ERROR if limit["sure"] else WARNING, "too_late", "deductions", limit["text"])
+    if sent["deductor"]:
+        _deductor(ret, out, whole=False)
+    of = lambda name, ids: [x for x in checked[name] if x["id"] in ids]
+    mine = [r for r in rows if r.pk in sent["deductions"]]
+    _payees(ret, mine, of("pans", sent["payees"] | sent["pans"]), out)
+    _challans(ret, [c for c in held if c.pk in sent["challans"]], of("challans", sent["challans"]), out)
+    _deductions(ret, mine, {**checked, "deductions": of("deductions", sent["deductions"])}, out, whole=False)
+    if sent["salary"]:
+        _salary(ret, of("employees", sent["salary"]), out, sent["salary"])
+    late = _List()
+    _late(ret, rows, late)
+    for x in late.rows:
+        out.say(NOTE, x["code"], x["screen"], x["text"], x["row"], x["field"], x["where"], x["column"])
+    _file(ret, rows, held, made, out)
+
+
+def _deductor(ret: TdsReturn, out: _List, whole: bool = True):
     held = deductor.profile(ret.tan, ret.fy)
     for key, label in deductor.missing(ret.tan, ret.fy, held.data):
         out.say(ERROR, "missing", "deductor", f"{label} is missing.", field=key, column=label)
+    if not whole:
+        return
     for b in deductor.since_last(ret.law):
         if b.needed and not ret.answers.get(b.key):
             out.say(ERROR, "missing", "deductor", f"Answer this: {b.label}", field=b.key, column=b.label)
@@ -140,8 +172,8 @@ def bank_says(field: str, value) -> str:
     return f"{BANK_WORDS.get(field, field)} {text}"
 
 
-def _deductions(ret: TdsReturn, rows, checked: dict, out: _List):
-    if not rows and not (ret.purpose == SALARY and ret.quarter == 4 and checked["employees"]):
+def _deductions(ret: TdsReturn, rows, checked: dict, out: _List, whole: bool = True):
+    if whole and not rows and not (ret.purpose == SALARY and ret.quarter == 4 and checked["employees"]):
         out.say(ERROR, "empty", "deductions", "There is nothing in this return. If no tax was deducted in the quarter, a declaration takes its place, not a return: see Return file.")
     spent = challans.used({r.challan_id for r in rows if r.challan_id})
     codes = {c.pk: {c.section} - {""} if ret.law == OLD_LAW else {x.code for x in c.codes.all()} for c in challans.of_return(ret)}
@@ -162,7 +194,7 @@ def _deductions(ret: TdsReturn, rows, checked: dict, out: _List):
             out.say(WARNING, "short", "deductions", f"{rupees(x['tax'])} was deducted, and {rupees(x['tax_due'])} is due: {rupees(x['short'])} too little. {x['why']}." + (f" {x['note']}" if x["note"] else ""), x["id"], "tax", x["name"])
 
 
-def _salary(ret: TdsReturn, people: list[dict], out: _List):
+def _salary(ret: TdsReturn, people: list[dict], out: _List, only: set | None = None):
     table = grids.salary_table(ret)
     if table["not_loaded"]:
         out.say(ERROR, "not_loaded", "salary", table["not_loaded"])
@@ -171,7 +203,7 @@ def _salary(ret: TdsReturn, people: list[dict], out: _List):
         if not x["salary"]:
             out.say(ERROR, "no_salary", "salary", "Tax was deducted, but the salary of the year is not entered.", x["id"], "s17_1", x["name"])
     for row in table["block"]["rows"]:
-        if row["facts"]["salary"]:
+        if row["facts"]["salary"] and (only is None or row["row_id"] in only):
             for n in row["remarks"]:
                 out.say(n["level"], "salary", "salary", n["text"], row["row_id"], "left" if "deducted" in n["text"] else "pan", row["values"]["name"])
 

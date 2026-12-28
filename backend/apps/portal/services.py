@@ -48,7 +48,7 @@ def download(client: Client, ay: str, user, wanted: list[str]) -> dict:
 def ask(client: Client, ay: str, source: str, reference: str = "", by_hand: bool = False) -> PendingRequest:
     if source not in ALL:
         raise BusinessRuleError(f"Unknown document '{source}'.")
-    waiting = PendingRequest.objects.filter(client=client, ay=ay, source=source, status="waiting").first()
+    waiting = PendingRequest.objects.filter(client=client, ay=ay, source=source, status="waiting", tds_return=None).first()
     if waiting:
         raise BusinessRuleError(f"{NAMES[source]} for AY {ay} is already waited for, since {timezone.localtime(waiting.submitted_at):%d-%m-%Y}.")
     return PendingRequest.objects.create(firm=client.firm, client=client, ay=ay, source=source, reference=reference[:60], by_hand=by_hand)
@@ -58,17 +58,17 @@ def arrived(imp: StagedImport):
     """A document has come in, by whatever way: the request that waited for it is over, and the preparer is told."""
     if not imp.client_id or not imp.kind or imp.status not in ("parsed", "refused"):
         return
-    for req in PendingRequest.objects.filter(client_id=imp.client_id, ay=imp.ay, source=imp.kind, status="waiting"):
+    for req in PendingRequest.objects.filter(client_id=imp.client_id, ay=imp.ay, source=imp.kind, status="waiting", tds_return=None):
         req.status, req.staged, req.checked_at = "ready", imp, timezone.now()
         req.save()
 
 
 def poll() -> dict:
     """Asks the portal about every waiting request that the software itself placed. Run on a schedule (manage.py poll_requests)."""
-    link, done = connector(), {"checked": 0, "arrived": 0, "failed": 0, "by_hand": PendingRequest.objects.filter(status="waiting", by_hand=True).count()}
+    link, done = connector(), {"checked": 0, "arrived": 0, "failed": 0, "by_hand": PendingRequest.objects.filter(status="waiting", by_hand=True, tds_return=None).count()}
     if link is None:
         return done
-    for req in PendingRequest.objects.filter(status="waiting", by_hand=False).select_related("client__firm"):
+    for req in PendingRequest.objects.filter(status="waiting", by_hand=False, tds_return=None).select_related("client__firm"):
         done["checked"] += 1
         try:
             found = _session(lambda u, p: link.collect(u, p, req.ay, req.source, req.reference), req.client, None, f"Check for {NAMES[req.source]}, AY {req.ay}")

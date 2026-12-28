@@ -23,10 +23,10 @@ OLD_SRC = "Rate charts of FY 2025-26 (taxguru.in, tdsman.com), read on 27-12-202
 LAWS = [  # code, name, from, to, words
     (OLD_LAW, "Income-tax Act, 1961", LONG_AGO, OLD_END, {
         "year": "Financial Year", "code": "Section", "challan": "ITNS 281", "late_interest": "201(1A)", "late_fee": "234E", "no_pan": "206AA", "lower": "197", "declaration": "15G / 15H",
-        "deductor": "Deductor", "deductee": "Deductee", "statement": "26AS", "portal_act": "Income Tax Act 1961"}),
+        "deductor": "Deductor", "deductee": "Deductee", "statement": "26AS", "portal_act": "Income Tax Act 1961", "demand_interest": "220(2)"}),
     (NEW_LAW, "Income-tax Act, 2025", NEW, None, {
         "year": "Tax Year", "code": "Payment code", "challan": "ITNS 281N", "late_interest": "398(3)", "late_fee": "427", "no_pan": "397(2)", "lower": "395", "declaration": "121",
-        "deductor": "Deductor", "deductee": "Deductee", "statement": "168", "portal_act": "Income Tax Act 2025"}),
+        "deductor": "Deductor", "deductee": "Deductee", "statement": "168", "portal_act": "Income Tax Act 2025", "demand_interest": ""}),  # CA: the section is still to be named
 ]
 
 FORMS = [  # law, purpose, number, title, certificate, schedule, identified by, control sheet
@@ -234,6 +234,10 @@ PARAMS = [  # parameter, option, from, to, value, unit, description, source
     ("challan_valid_days", "", LONG_AGO, None, "15", "days", "How long a challan that was made at the portal can be paid", "Printed on the challan of the portal"),
     ("balance_warn", "", LONG_AGO, None, "1000", "rupees", "A balance of a challan above this is pointed out", "Setting of the check before filing"),
     ("remind_status_after", "", LONG_AGO, None, "2", "days", "After filing: when to look whether the return was accepted", "Setting"),
+    ("remind_request_after", "", LONG_AGO, None, "1", "day", "After a request at TRACES: when to look whether the file is ready", "Setting"),
+    ("demand_minor_head", "", LONG_AGO, None, "400", "code", "Type of payment when the department has raised a demand", "Challan ITNS 281"),
+    ("proof_pairs", "", LONG_AGO, None, "3", "pairs", "How many PANs with their amounts TRACES asks for as a proof", "TRACES"),
+    ("demand_unit", "", LONG_AGO, None, "10", "rupees", "What is payable on a demand is rounded to the nearest of this", "s.288B"),
 ]
 
 DUES = [  # what, purpose, quarter, month, months later, day, days later, after, from, to, group, description, source

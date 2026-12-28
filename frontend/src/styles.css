@@ -1196,3 +1196,14 @@ table.list tr.from-portal td, table.list tr.from-portal:hover td { background: #
 .import-table tr.detail-rows > td { background: #f8f9fd; padding: 8px 12px 12px 40px; white-space: normal; } .detail-block + .detail-block { margin-top: 10px; } .detail-block .grid-table { margin-top: 4px; border: 1px solid var(--line); } .row-remarks .link-btn { margin-right: 14px; }
 .tds-import .commit-bar { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -4px 14px rgba(20, 30, 70, .08); flex-wrap: wrap; }
 @media (max-width: 640px) { .import-sums { margin-left: 0; } .import-scroll { max-height: 60vh; } .mode-pick { flex-wrap: wrap; } .tds-import .commit-bar .btn { width: 100%; } }
+/* TDS: from the approval to the receipt, the defaults, and a correction beside what was filed */
+.way { list-style: none; margin: 0; padding: 0; counter-reset: way; } .way > li { counter-increment: way; position: relative; display: grid; gap: 10px; padding: 10px 0 14px 40px; } .way > li + li { border-top: 1px solid var(--line-2); }
+.way > li::before { content: counter(way); position: absolute; left: 0; top: 9px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--line-2); color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.way > li.now::before { background: var(--indigo); color: #fff; } .way > li.done::before { background: var(--ok-soft); color: var(--ok); } .way > li:not(.now):not(.done) > .row:first-child > b { color: var(--muted); font-weight: 500; }
+.way-values { width: auto; min-width: min(420px, 100%); } .tds-filing .card p, .tds-defaults .card p, .tds-changes .card p { margin: 0; }
+.proof { border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; background: #fafbfe; } .proof .list td, .proof .list th { background: transparent; } .file-totals dd.big { font-size: 18px; color: var(--indigo); }
+.default-line { display: grid; gap: 7px; padding: 12px 0; } .default-line + .default-line { border-top: 1px solid var(--line); } .default-line:first-child { padding-top: 0; } .default-line.settled > :not(:last-child) { color: var(--muted); }
+.change-table td { vertical-align: top; } .change-table tbody + tbody { border-top: 2px solid var(--line); } .change-table td.was { color: var(--muted); } .change-table td.is { font-weight: 500; } .change-table .badge { flex: none; }
+.tds-filing summary, .tds-changes summary { cursor: pointer; font-weight: 500; }
+@media (max-width: 640px) { .way > li { padding-left: 34px; } .way .btn, .default-line .btn.primary { max-width: 100%; white-space: normal; } .tds-status .page-head .btn { flex: 1 1 40%; } }
+.tds-filing .acts .btn + .btn, .tds-changes .acts .btn + .btn, .tds-status .acts .btn + .btn { margin-left: 6px; }

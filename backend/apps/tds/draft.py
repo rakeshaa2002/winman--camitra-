@@ -19,7 +19,7 @@ from apps.gst.paper import AMOUNT, COUNT, DATE, NUMBER, TEXT, Paper, Table
 from apps.gst.rules import rupees
 
 from . import challans, deductions, deductor, fields, law, returns, salary
-from .models import COMPANY, NON_RESIDENT, SALARY, TCS, TdsApproval, TdsFile, TdsReturn
+from .models import COMPANY, CORRECTION, NON_RESIDENT, SALARY, TCS, TdsApproval, TdsFile, TdsReturn
 from .rights import masked
 
 ZERO = Decimal(0)
@@ -34,7 +34,7 @@ def paper(ret: TdsReturn, full: bool = False, asked: bool = True) -> Paper:
     form, words, tan, period = law.form_of_year(ret.purpose, ret.fy), law.of_year(ret.fy).words, ret.tan, returns.period_of(ret.fy, ret.quarter)
     number = (lambda x: x) if full else masked
     data = deductor.profile(tan, ret.fy).data
-    title = f"{'Draft' if not ret.locked else 'Return'}: Form {form.number}{f', correction {ret.number}' if ret.number else ''}, Q{ret.quarter} {ret.fy}"
+    title = f"{'Draft' if not ret.locked else 'Return'}: Form {form.number}{f', {returns.called(ret).lower()}' if ret.number else ''}, Q{ret.quarter} {ret.fy}"
     sub = [f"{form.title}. Quarter {period.label}, {words['year']} {ret.fy}.", f"{tan.client.name}{', ' + tan.branch if tan.branch else ''}"]
     rows, held = deductions.of_return(ret), list(challans.of_return(ret))
     tables = [_first(ret, number(tan.tan), number(data.get("pan") or "") or ("Not required" if data.get("pan_not_required") else ""), words, asked), *_people(ret, data, number), _challans(ret, held, words)]
@@ -60,8 +60,8 @@ def _first(ret: TdsReturn, tan: str, pan: str, words: dict, asked: bool) -> Tabl
     t.add("PAN", pan)
     t.add(words["year"], ret.fy)
     t.add("Type of deductor" if ret.purpose != TCS else "Type of collector", law.code_name("DEDUCTOR", ret.law, ret.tan.deductor_type))
-    if ret.number:
-        original = next((r for r in ret.tan.returns.filter(purpose=ret.purpose, fy=ret.fy, quarter=ret.quarter, number=0)), None)
+    if ret.kind == CORRECTION:
+        original = returns.regular(ret)
         t.add("Has a return been filed earlier for this quarter?", "Yes")
         t.add("Token number of the original return", original.token_no if original else "")
     else:

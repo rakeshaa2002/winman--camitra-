@@ -22,7 +22,7 @@ from apps.core.models import User
 from apps.core.reading import one_request
 
 from .. import challans, deductions, fields, findings, law, reports
-from ..models import NIL_RETURN, TdsFile, TdsMake, TdsReturn
+from ..models import CORRECTION, NIL_RETURN, TdsFile, TdsMake, TdsReturn
 from . import fvu, writer
 
 log = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ CALLED = {"INPUT": ".txt", "FVU": ".fvu", "CSI": ".csi", "CONTROL": "_control_to
 
 def base_name(ret: TdsReturn) -> str:
     """Of the files. Without the TAN: the names stand in lists."""
-    return f"{'DEMO_' if ret.tan.demo else ''}{law.form_of_year(ret.purpose, ret.fy).number}_Q{ret.quarter}_{ret.fy}{f'_C{ret.number}' if ret.number else ''}"
+    return f"{'DEMO_' if ret.tan.demo else ''}{law.form_of_year(ret.purpose, ret.fy).number}_Q{ret.quarter}_{ret.fy}{f"_{'C' if ret.kind == CORRECTION else 'R'}{ret.number}" if ret.number else ''}"
 
 
 # ---------------------------------------------------------------- what the window shows
@@ -54,20 +54,24 @@ def answers(ret: TdsReturn) -> dict:
     return {**said, "from": f"Q{before.quarter} {before.fy}" if before and said[TOKEN] == before.token_no else ""}
 
 
-def needs_csi(ret: TdsReturn) -> bool:
-    return any(not c.book_entry and c.total for c in challans.of_return(ret))
+def needs_csi(ret: TdsReturn, made: writer.Made | None = None) -> bool:
+    """The utility compares the bank challans of a file with the bank's own list. A correction has only those it changes or adds."""
+    sent = made.changes.touched["challans"] if made and made.changes else None
+    return any(not c.book_entry and c.total and (sent is None or c.pk in sent) for c in challans.of_return(ret))
 
 
 def window(ret: TdsReturn) -> dict:
     layout, cannot = writer.layout_of(ret), writer.why_not(ret)
-    out = {"form": law.form_of_year(ret.purpose, ret.fy).number, "cannot": cannot, "released": layout is not None, "not_released": writer.NOT_RELEASED, "answers": answers(ret), "needs_csi": needs_csi(ret),
+    out = {"form": law.form_of_year(ret.purpose, ret.fy).number, "cannot": cannot, "released": layout is not None, "not_released": writer.NOT_RELEASED, "answers": answers(ret), "needs_csi": False, "correction": None,
            "nil": ret.kind == NIL_RETURN, "layout": layout.version if layout else "", "checker": "", "checker_missing": "", "totals": None, "notes": [],
            "csi": [reports.file_json(f) for f in ret.files.filter(kind="CSI").defer("content").select_related("created_by")[:SHOWN]], "makes": []}
     mark = ""
     if not cannot and ret.kind != NIL_RETURN:
         made = writer.write(ret)
         mark = made.fingerprint
-        out |= {"checker": layout.facts["checker"], "checker_missing": fvu.missing(layout.facts["checker"]), "totals": made.totals, "notes": made.notes}
+        if ret.kind == CORRECTION:
+            out["correction"] = {"types": made.totals["types"], "conso": reports.file_json(ret.base.file)}
+        out |= {"needs_csi": needs_csi(ret, made), "checker": layout.facts["checker"], "checker_missing": fvu.missing(layout.facts["checker"]), "totals": made.totals, "notes": made.notes}
     out["makes"] = [as_json(m, mark) for m in ret.makes.select_related("created_by").prefetch_related("files__created_by")[:SHOWN]]
     return out
 
@@ -103,7 +107,8 @@ def make(ret: TdsReturn, data: dict, csi: tuple[str, bytes] | None, user) -> Tds
     deductions.open_for_change(ret)
     if said := writer.why_not(ret):
         raise BusinessRuleError(said, code="no_layout")
-    ret.answers = {**ret.answers, **_answers(ret, data)}
+    if ret.kind != CORRECTION:  # a correction names the statement it corrects, and nothing is asked
+        ret.answers = {**ret.answers, **_answers(ret, data)}
     made = writer.write(ret)
     _settled(ret, made, fields.yes(data.get("go_on")))
     ret.layout_version = made.layout.version
@@ -117,11 +122,11 @@ def make(ret: TdsReturn, data: dict, csi: tuple[str, bytes] | None, user) -> Tds
     checker = made.layout.facts["checker"]
     why = fvu.missing(checker)
     if why:
-        why += f" Take the return file{' and the challan file' if challan_file else ''} to your computer, check it with FVU {checker} there, and bring the results back here."
-    elif needs_csi(ret) and not challan_file:
+        why += f" Take the return file{' and the challan file' if challan_file else ''}{' and the consolidated file' if ret.kind == CORRECTION else ''} to your computer, check it with FVU {checker} there, and bring the results back here."
+    elif needs_csi(ret, made) and not challan_file:
         why = "The return has bank challans. The checking utility compares them with the challan file (CSI) of the bank, so it cannot run without one. Add the CSI file and make the return again."
     out = TdsMake.objects.create(ret=ret, state=TdsMake.BY_HAND if why else TdsMake.RUNNING, fingerprint=made.fingerprint, layout_version=made.layout.version, checker=checker,
-                                 answers={k: ret.answers[k] for k in (EARLIER, TOKEN)}, totals=_plain(made.totals), places=made.places, said=why[:500], created_by=user)
+                                 answers={k: ret.answers.get(k, "") for k in (EARLIER, TOKEN)}, totals=_plain(made.totals), places=made.places, said=why[:500], created_by=user)
     out.files.set(files)
     if not why:
         transaction.on_commit(lambda: threading.Thread(target=work, args=(out.pk, user.pk), daemon=True, name=f"tds-fvu-{out.pk}").start())
@@ -182,7 +187,8 @@ def work(make_id: int, user_id: int):
 
 def check(make: TdsMake, user) -> TdsMake:
     kept = {f.kind: bytes(f.content) for f in make.files.filter(kind__in=("INPUT", "CSI"))}
-    got = fvu.run(kept["INPUT"].decode("ascii"), make.checker, kept.get("CSI"))
+    conso = bytes(make.ret.base.file.content) if make.ret.kind == CORRECTION else None
+    got = fvu.run(kept["INPUT"].decode("ascii"), make.checker, kept.get("CSI"), conso)
     with acting_as(user):
         return finish(make, got)
 

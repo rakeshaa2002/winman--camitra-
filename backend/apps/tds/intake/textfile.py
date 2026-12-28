@@ -92,6 +92,13 @@ def read(name: str, text: str) -> Found:
     return out
 
 
+def raw(name: str, text: str) -> list[tuple[int, str, dict | None]]:
+    """The records as they stand in the file: (line, kind, {our name of the field: value}). None: not one of this format."""
+    rows = [(n, [p.strip() for p in x.split("^")]) for n, x in enumerate(text.splitlines(), 1) if x.strip()]
+    layout = _layout(name, rows, Found())
+    return [(n, parts[1].upper(), _fields(layout, parts[1].upper(), parts, n)) for n, parts in rows if len(parts) > 1]
+
+
 def _layout(name: str, rows, out: Found) -> TdsLayout:
     """Form, year and quarter stand in the same place in every version of the format, so they can be read before the version is known."""
     first, batch = rows[0][1], next(r for _, r in rows if len(r) > 1 and r[1].upper() == BH)

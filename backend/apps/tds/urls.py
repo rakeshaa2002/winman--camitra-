@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import check_views, intake_views, views
+from .filing import views as filing
 from .making import views as making
 
 urlpatterns = [
@@ -56,6 +57,19 @@ urlpatterns = [
     path("tds/returns/<int:ret_id>/file", making.the_file),
     path("tds/returns/<int:ret_id>/nil", making.nil),
     path("tds/makes/<int:pk>", making.one_make),
+    path("tds/status", filing.statuses),
+    path("tds/returns/<int:ret_id>/filing", filing.filing),
+    path("tds/returns/<int:ret_id>/package", filing.package),
+    path("tds/returns/<int:ret_id>/receipt", filing.the_receipt),
+    path("tds/returns/<int:ret_id>/status", filing.the_status),
+    path("tds/returns/<int:ret_id>/again", filing.again),
+    path("tds/returns/<int:ret_id>/requests", filing.requests),
+    path("tds/requests/<int:pk>", filing.one_request),
+    path("tds/returns/<int:ret_id>/proof", filing.the_proof),
+    path("tds/returns/<int:ret_id>/defaults", filing.defaults),
+    path("tds/defaults/<int:pk>", filing.one_default),
+    path("tds/returns/<int:ret_id>/correction", filing.correction),
+    path("tds/returns/<int:ret_id>/changes", filing.changes),
     path("tds/reveal", views.reveal),
     path("tds/rates", views.rate_book),
     path("tds/rates/<str:kind>", views.add_rate),

@@ -30,6 +30,7 @@ import TdsBring from "./pages/TdsBring";
 import TdsImport from "./pages/TdsImport";
 import TdsMany from "./pages/TdsMany";
 import TdsRates from "./pages/TdsRates";
+import TdsStatus from "./pages/TdsStatus";
 import TdsEmployee from "./pages/TdsEmployee";
 import TdsReturn from "./pages/TdsReturn";
 import TdsPay from "./pages/TdsPay";
@@ -114,6 +115,7 @@ export default function App() {
       <Route path="/gst" element={<Private><Gst /></Private>} />
       <Route path="/tds" element={<Private><Tds /></Private>} />
       <Route path="/tds/rates" element={<Private><TdsRates /></Private>} />
+      <Route path="/tds/status" element={<Private><TdsStatus /></Private>} />
       <Route path="/tds/import" element={<Private><TdsMany /></Private>} />
       <Route path="/tds/imports/:id" element={<Private><TdsImport /></Private>} />
       <Route path="/tds/returns/:id/import" element={<Private><TdsBring /></Private>} />

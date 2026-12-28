@@ -14,7 +14,7 @@ from apps.core import clock
 from apps.gst.periods import MONTH, Period, day_of, month_start
 
 from . import law, returns
-from .models import TCS, TdsChallanAllocation, TdsDeduction, TdsDueDate, TdsReturn
+from .models import CORRECTION, TCS, TdsChallanAllocation, TdsDeduction, TdsDueDate, TdsReturn
 from .rights import masked
 
 ZERO, HUNDRED, ONE = Decimal(0), Decimal(100), Decimal(1)
@@ -166,7 +166,7 @@ def late_fee(ret: TdsReturn, on: dt.date | None = None, tax: Decimal | None = No
     tax = sum((r.total for r in _rows(ret)), ZERO) if tax is None else tax
     paid = sum((a.others for a in TdsChallanAllocation.objects.filter(challan__tan=ret.tan, purpose=ret.purpose, fy=ret.fy, quarter=ret.quarter)), ZERO)
     out = {"due": due, "on": day, "filed": bool(ret.filed_on), "days": 0, "per_day": ZERO, "by_days": ZERO, "tax": tax, "fee": ZERO, "paid": paid, "left": ZERO, "note": ""}
-    if ret.number:
+    if ret.kind == CORRECTION:
         return out | {"note": "The fee goes by the day on which the regular return was filed. A correction has none of its own."}
     if due is None:
         return out | {"note": "No last day for this statement is loaded. Add it under Rates and dates."}

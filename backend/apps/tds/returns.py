@@ -11,7 +11,7 @@ from apps.core.models import Client
 from apps.gst.periods import QUARTER, Period, financial_year, month_start, start_of
 
 from . import challans, fields, law
-from .models import NEW_LAW, NIL_RETURN, QUARTERLY, REGULAR, SALARY, TanRegistration, TdsDueDate, TdsReturn, locked_error
+from .models import CORRECTION, NEW_LAW, NIL_RETURN, QUARTERLY, REGULAR, SALARY, TanRegistration, TdsDeduction, TdsDueDate, TdsReturn, locked_error
 from .rights import masked, of
 
 ZERO = Decimal(0)
@@ -104,6 +104,22 @@ def open_(tan: TanRegistration, purpose: str, fy: str, quarter) -> TdsReturn:
     return found or TdsReturn.objects.create(firm=tan.firm, tan=tan, purpose=purpose, fy=fy, quarter=int(quarter), law=act.code)
 
 
+def regular(ret: TdsReturn) -> TdsReturn | None:
+    """The regular return of the quarter that the department took: its token number goes with every correction."""
+    return ret.tan.returns.filter(purpose=ret.purpose, fy=ret.fy, quarter=ret.quarter, kind=REGULAR).exclude(status="REJECTED").order_by("-number").first()
+
+
+def called(ret: TdsReturn, chain=None) -> str:
+    """Regular, Regular 2 (filed again after it was rejected), Correction 1 ..."""
+    if ret.kind == NIL_RETURN:
+        return "Nil"
+    if not ret.number:
+        return "Regular"
+    chain = chain if chain is not None else ret.tan.returns.filter(purpose=ret.purpose, fy=ret.fy, quarter=ret.quarter, number__lte=ret.number)
+    n = sum(1 for r in chain if r.kind == ret.kind and r.number <= ret.number)
+    return f"{'Correction' if ret.kind == CORRECTION else 'Regular'} {n}" if ret.kind == CORRECTION or n > 1 else "Regular"
+
+
 def of_year(tan: TanRegistration, fy: str) -> dict:
     """Form by quarter: where each return stands."""
     rows = {}
@@ -123,11 +139,30 @@ def of_year(tan: TanRegistration, fy: str) -> dict:
     return {"fy": fy, "forms": out}
 
 
+def next_of(ret: TdsReturn, kind: str, previous: TdsReturn | None = None) -> tuple[TdsReturn, dict[int, int]]:
+    """A later return of the same quarter, with the rows of this one: (the return, number of a row there -> number of its copy here)."""
+    last = latest(ret.tan, ret.purpose, ret.fy, ret.quarter)
+    if not ret.locked:
+        raise BusinessRuleError("This return is not filed. Change it as it is.", status_code=409)
+    if last.pk != ret.pk:
+        raise BusinessRuleError(f"There is a later return of this quarter: {called(last)}. Go on from there.", code="later", status_code=409)
+    new = TdsReturn.objects.create(firm=ret.firm, tan=ret.tan, purpose=ret.purpose, fy=ret.fy, quarter=ret.quarter, law=ret.law, number=ret.number + 1, kind=kind, previous=previous or ret, answers=ret.answers)
+    ret.superseded = True  # from now on the new one counts, also for what is left of a challan
+    ret.save()
+    rows = list(ret.deductions.order_by("position", "id"))
+    copies = []
+    for r in rows:
+        held = {f.attname: getattr(r, f.attname) for f in r._meta.concrete_fields if not f.primary_key and f.name not in ("ret", "origin", "created_at", "updated_at", "created_by", "updated_by")}
+        copies.append(TdsDeduction(ret=new, origin_id=(r.origin_id if kind == ret.kind else r.pk), **held))
+    TdsDeduction.add_together(copies)
+    return new, {r.pk: c.pk for r, c in zip(rows, copies, strict=True)}
+
+
 def declare_nil(ret: TdsReturn, reason: str, note: str = "") -> TdsReturn:
     """Nothing was deducted in the quarter, so no return is filed. The department wants to hear of it in a declaration on TRACES; here it is on record why."""
     if ret.locked:
         raise locked_error()
-    if ret.number:
+    if ret.kind == CORRECTION:
         raise BusinessRuleError("A correction cannot be declared nil.")
     if ret.deductions.exists() or (ret.purpose == SALARY and ret.quarter == 4 and ret.tan.salaries.filter(fy=ret.fy).exists()):
         raise BusinessRuleError("There are deductions or salaries in this return. A quarter can be declared nil only when there are none.", code="not_nil", status_code=409)
@@ -156,8 +191,8 @@ def header(ret: TdsReturn, user) -> dict:
     spent = challans.used([c.pk for c in held])
     deposited = sum((c.tax_paid for c in held), ZERO)
     used_here = {r["challan"]: r["s"] for r in ret.deductions.exclude(challan=None).order_by().values("challan").annotate(s=Sum("total"))}
-    chain = [{"id": r.id, "number": r.number, "label": "Regular" if not r.number else f"Correction {r.number}", "status": r.status, "status_label": r.get_status_display(), "locked": r.locked}
-             for r in tan.returns.filter(purpose=ret.purpose, fy=ret.fy, quarter=ret.quarter).order_by("number")]
+    line = list(tan.returns.filter(purpose=ret.purpose, fy=ret.fy, quarter=ret.quarter).order_by("number"))
+    chain = [{"id": r.id, "number": r.number, "label": called(r, line), "status": r.status, "status_label": r.get_status_display(), "locked": r.locked} for r in line]
     return {"id": ret.id, "tan_id": tan.id, "tan": masked(tan.tan), "demo": tan.demo, "client": tan.client_id, "client_name": tan.client.name, "branch": tan.branch, "deductor_type": tan.deductor_type,
             "purpose": ret.purpose, "fy": ret.fy, "quarter": ret.quarter, "law": ret.law, "form": form.number, "title": form.title, "certificate": form.certificate, "words": words, "act": law.get(ret.law).name,
             "period": {"start": period.start, "end": period.end, "label": period.label}, "number": ret.number, "kind": ret.kind, "nil": ret.kind == NIL_RETURN, "nil_reason": ret.nil_reason, "status": ret.status, "status_label": "Declared nil" if ret.kind == NIL_RETURN else ret.get_status_display(), "locked": ret.locked,

@@ -16,6 +16,7 @@ from apps.gst.entries import writable
 from apps.gst.paper import AMOUNT, COUNT, DATE, NUMBER, TEXT, Paper, Table
 
 from . import checks, draft, interest, law, returns
+from .correct.paper import changes
 from .models import SALARY, TdsFile, TdsReturn
 from .rights import masked
 
@@ -24,14 +25,14 @@ KEPT_AS = "xlsx"
 RESULT = {checks.SHORT: "Short", checks.EXCESS: "Excess", checks.RIGHT: "Right", checks.BY_HAND: "Check by hand"}
 
 
-def _head(ret: TdsReturn, title: str) -> tuple[str, list[str]]:
+def head(ret: TdsReturn, title: str) -> tuple[str, list[str]]:
     form, words, tan = law.form_of_year(ret.purpose, ret.fy), law.of_year(ret.fy).words, ret.tan
     return f"{title}: Form {form.number}, Q{ret.quarter} {ret.fy}", [f"{tan.client.name}{', ' + tan.branch if tan.branch else ''}. TAN {masked(tan.tan)}", f"{form.title}. {words['year']} {ret.fy}, {returns.period_of(ret.fy, ret.quarter).label}"]
 
 
 def before_filing(ret: TdsReturn) -> Paper:
     got, code = checks.report(ret), law.of_year(ret.fy).words["code"]
-    title, sub = _head(ret, "Check before filing")
+    title, sub = head(ret, "Check before filing")
     tables = []
     if ret.purpose != SALARY:
         t = Table("Tax deducted against tax due", [("Name", TEXT), ("PAN", TEXT), (code, TEXT), ("Amount", AMOUNT), ("Rate used %", NUMBER), ("Deducted", AMOUNT), ("Rate due %", NUMBER), ("Tax due", AMOUNT), ("Short", AMOUNT), ("Excess", AMOUNT),
@@ -59,7 +60,7 @@ def before_filing(ret: TdsReturn) -> Paper:
 
 def interest_report(ret: TdsReturn) -> Paper:
     got, words = interest.report(ret), law.of_year(ret.fy).words
-    title, sub = _head(ret, "Interest and late fee")
+    title, sub = head(ret, "Interest and late fee")
     t = Table(f"Interest, section {words['late_interest']}", [("Name", TEXT), (words["code"], TEXT), ("Amount", AMOUNT), ("Paid or credited", DATE), ("Deducted", DATE), ("Deposited", DATE), ("Tax", AMOUNT), ("Months late: payment", COUNT), ("Late payment", AMOUNT),
                                                             ("Months late: deduction", COUNT), ("Late deduction", AMOUNT), ("Total, date to date", AMOUNT), ("Total, by the department", AMOUNT), ("Paid with challans", AMOUNT), ("Still to pay", AMOUNT)])
     for x in got["lines"]:
@@ -77,8 +78,8 @@ def interest_report(ret: TdsReturn) -> Paper:
     return Paper(title, sub, [t, f], [n for n in notes if n])
 
 
-PAPERS: dict[str, Callable[..., Paper]] = {"check": before_filing, "interest": interest_report, "draft": draft.paper}
-WITH_NUMBERS = ("draft",)  # these can be asked for with the whole PANs
+PAPERS: dict[str, Callable[..., Paper]] = {"check": before_filing, "interest": interest_report, "draft": draft.paper, "changes": changes}
+WITH_NUMBERS = ("draft", "changes")  # these can be asked for with the whole PANs
 
 
 def make(ret: TdsReturn, kind: str, full: bool = False) -> Paper:

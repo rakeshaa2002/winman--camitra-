@@ -54,6 +54,7 @@ export default function Tds() {
       <PageHead title="TDS and TCS" said="Every TAN of the firm. Click one to open its returns.">
         <input className="input search" aria-label="Search" placeholder="Search client, branch or end of the TAN" value={text} onChange={(e) => setText(e.target.value)} />
         {q.data?.can.PREPARE && <Link className="btn" to="/tds/import">Import return files</Link>}
+        <Link className="btn" to="/tds/status">Status of filed returns</Link>
         <Link className="btn" to="/tds/rates">Rates and dates</Link>
         {add}
       </PageHead>

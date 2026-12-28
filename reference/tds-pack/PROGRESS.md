@@ -11,12 +11,14 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 | 3T | Salary return (24Q / 138) | Done |
 | 4T | Checks, interest, late fee, error list | Done. Whole test suite with it: 1,443 passed (27-12-2026). 0T to 4T installed on the office PC the same day, client data unchanged |
 | 5T | Imports | Done. Whole test suite with it: 1,485 passed (27-12-2026). Installed on the office PC the same day, client data unchanged |
-| 6T to 11T | | Not begun |
+| 6T | Payment sheet, draft, return file, FVU | Done. Whole test suite with it: 1,521 passed (27-12-2026). Installed on the office PC the same day |
+| 7T | Filing, status, defaults, corrections | Done. Whole test suite with it: 1,558 passed (28-12-2026). Installed on the office PC the same day |
+| 8T to 11T | | Not begun |
 
 ## Where the code is
 
 - Server: `backend/apps/tds/`. Screens: `frontend/src/pages/Tds*.tsx`, `frontend/src/components/Tds*.tsx`, `frontend/src/tdsApi.ts`.
-- Tests: `backend/tests/test_tds_stage0.py` to `test_tds_stage4.py`, helpers in `tests/tdskit.py`.
+- Tests: `backend/tests/test_tds_stage0.py` to `test_tds_stage7_more.py`, helpers in `tests/tdskit.py` and `tests/tdsfilekit.py`.
 - Official file formats: `reference/tds-pack/formats/` (downloaded from Protean on 27-12-2026).
 
 ## Stage 0T
@@ -134,6 +136,43 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 | CSI file | The layout is not published. The file is refused with a message | One real file, or the layout |
 | Consolidated file (.tds) of TRACES | Its layout is published nowhere. It is read by the positions of the regular format; a line that does not fit is refused, not guessed at | One real file with its password |
 | PAN service | No contract yet | Name and papers of the provider |
+
+## Stage 7T
+
+### Built
+
+- **Filing** tab with five steps: file ready, reviewed by, uploaded, verified, receipt saved. An approval holds for one file: when the return changes, it has to be approved again. Nobody approves a return they prepared (the existing maker-checker). The values to choose on the portal each have a Copy button. The ZIP for the portal needs the right to file and the right to see full PANs, and taking it is logged. "Open the portal" opens a tab; CA Mitra does not log in there and submits nothing.
+- The receipt PDF is read (acknowledgement number, token number, date), the user looks and confirms, and the return is locked. A receipt of another TAN is refused; one that reads like another form or quarter asks once more. "Filed already, without CA Mitra" takes the token number and the date.
+- The portal step stands behind an adapter (`tds/filing/portal.py`), so that an authorised API can be added.
+- **Status**: accepted, processed, with defaults as three separate facts, the whole history, a reminder two days after filing. All filed returns of the firm on one page (`/tds/status`), filters, Excel, and the list of TRACES to change many at once after a look at what it would change. A rejected return is begun again from what was sent.
+- **Requests at TRACES** (consolidated file, Justification Report, certificates) with number, day and a reminder the next day, and the **proof**: one challan with up to three PANs and amounts, exactly as filed, with Copy buttons.
+- **Defaults**: the Justification Report is read (Excel, CSV, ZIP) or typed. Each default has one plain line, its challan or deductee, and what to do: pay, correct the challan, correct the PAN, put it under another challan. The button goes to that row in the correction.
+- **Correction**: starts only from the consolidated file. Old and new side by side, only what changed is sent, the types C1, C2, C3, C4, C5 and C9 follow from the changes. "Put back" undoes one change, "Discard" the whole correction. Paper "What changed" for the client.
+- A filed return cannot be changed by any route. A test calls every address of the TDS API for it.
+
+Files: `backend/apps/tds/filing/`, `backend/apps/tds/correct/`, `tds/models.py`, migrations `tds.0007`, `portal.0002`; `frontend/src/tdsFilingApi.ts`, `components/Tds{Filing,Requests,Defaults,Changes}.tsx`, `pages/TdsStatus.tsx`.
+
+### Tests
+
+- 9.5 a, b, c pass, word for word as in the prompt (`tests/test_tds_stage7.py`), with 34 more in that file and `test_tds_stage7_more.py`.
+- In the browser, at 1366 x 768 and 390 wide: `q1` from the checked file to the receipt with two users, `q2` status, request, proof and correction, `q3` defaults, firm-wide list, rejected return.
+- **Not passed: FVU on a correction.** The utility stops without a genuine consolidated file, because that file carries a control number only TRACES can give. It is not made up here. What is in the correction file was compared field by field with the published correction formats instead.
+
+### Assumed, because nobody has published it. Please try with one real file each
+
+| What | What was assumed |
+|---|---|
+| Hash in the correction file | The field "hash" of the header takes the file hash of the consolidated file |
+| Only the allocation of a 2025 challan changes | The first filed payment under that challan is sent unchanged with it |
+| Y (cancel a statement) | The formats name it but give no layout, so it is not offered |
+| Challan that the department has matched | No format says what may still change. Once the bank has confirmed a challan, its BSR code, date, serial number and total cannot be changed in a correction: the list shows an error and no file is made. How the total is divided can still be changed. CA to confirm |
+| Return receipt, status list, Justification Report | The readers go by the headings and words seen in the videos. A file they do not understand is refused with a message |
+
+### CA to confirm
+
+- How long a statement of the 1961 Act can be corrected. The day is shown with that remark and does not stop anybody. Under the 2025 Act it is two years from the end of the tax year in which the statement was due, and after that it is a stop.
+- The section of the 2025 Act for interest on an unpaid demand. It is not entered; the line says so.
+- Type of payment 400 for a demand of the department (a row under Rates and dates).
 
 ## Decisions (tell me if one should be different)
 

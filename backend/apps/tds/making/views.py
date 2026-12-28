@@ -98,7 +98,7 @@ def the_file(request, ret_id: int):
         made = service.make(ret, request.data, _upload(request) if request.FILES.get("file") else None, request.user)
         return reply(service.as_json(made), status=status.HTTP_201_CREATED)
     with reading():
-        return reply({**service.window(ret), "nil_reason": ret.nil_reason, "nil_reasons": [{"value": c.code, "label": c.name} for c in law.codes("NIL", ret.law)], "links": {c.code: {"label": c.group, "url": c.name} for c in law.codes("LINK", ret.law)},
+        return reply({**service.window(ret), "nil_reason": ret.nil_reason, "nil_reasons": [{"value": c.code, "label": c.name} for c in law.codes("NIL", ret.law)], "links": law.links(ret.law),
                       "locked": ret.locked, "can": rights.of(request.user)})
 
 

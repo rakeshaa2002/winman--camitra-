@@ -20,7 +20,7 @@ from apps.gst.periods import Period, month_start, start_of
 from apps.gst.rules import rupees
 
 from .. import challans, deductions, deductor, law
-from ..models import COMPANY, NEW_LAW, NON_RESIDENT, PAN_IN_FILE, REGULAR, RESIDENT, SALARY, TCS, TdsLayout, TdsReturn
+from ..models import COMPANY, CORRECTION, NEW_LAW, NON_RESIDENT, PAN_IN_FILE, REGULAR, RESIDENT, SALARY, TCS, TdsBase, TdsLayout, TdsReturn
 
 ZERO = Decimal(0)
 END = "\r\n"
@@ -55,6 +55,7 @@ class Made:
     problems: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     totals: dict = field(default_factory=dict)
+    changes: object = None  # of a correction: what is different (correct/compare.py)
 
     @property
     def text(self) -> str:
@@ -66,23 +67,26 @@ class Made:
         return hashlib.sha256(END.join(self.lines[1:]).encode()).hexdigest()
 
 
-def layout_of(ret: TdsReturn) -> TdsLayout | None:
-    """The official format of this form and quarter. None: it is not published yet."""
+def layout_of(ret: TdsReturn, kind: str = "") -> TdsLayout | None:
+    """The official format of this form and quarter. None: it is not published yet. kind: another one than the return's own."""
     start, part = start_of(ret.fy), "Q4" if ret.purpose == SALARY and ret.quarter == 4 else ""
-    known = held(("tds layouts", ret.law, ret.purpose, part), lambda: list(TdsLayout.objects.filter(law=ret.law, purpose=ret.purpose, part=part, kind=REGULAR)))
+    kind = kind or (CORRECTION if ret.kind == CORRECTION else REGULAR)
+    known = held(("tds layouts", ret.law, ret.purpose, part, kind), lambda: list(TdsLayout.objects.filter(law=ret.law, purpose=ret.purpose, part=part, kind=kind)))
     return next((x for x in known if x.valid_from <= start and (x.valid_to is None or start <= x.valid_to)), None)
 
 
 NOT_RELEASED = "Official layout not released yet"
 
 
-def why_not(ret: TdsReturn) -> str:
+def why_not(ret: TdsReturn, kind: str = "") -> str:
     """Why no file can be made of this return, whatever is in it. Empty: one can."""
-    layout, form = layout_of(ret), f"Form {law.form_of_year(ret.purpose, ret.fy).number}"
+    layout, form = layout_of(ret, kind), f"Form {law.form_of_year(ret.purpose, ret.fy).number}"
     if layout is None:
         return f"{NOT_RELEASED}: {form}, quarter {ret.quarter}. Everything can be entered and checked; the file can be made once the format is out."
     if f"{start_of(ret.fy)}" < layout.facts["written_from"]:
         return f"{form} of {ret.fy} has an older format, from before {dt.date.fromisoformat(layout.facts['written_from']):%d-%m-%Y}. CA Mitra reads such files, and does not make them."
+    if not kind and ret.kind == CORRECTION and not TdsBase.objects.filter(ret=ret).exists():
+        return "This correction has no consolidated file behind it. Start it from the file of TRACES."
     return ""
 
 
@@ -90,7 +94,15 @@ def write(ret: TdsReturn, answers: dict | None = None, rows: list | None = None,
     """rows and held: the deductions and the challans of the return, if they were read already."""
     if said := why_not(ret):
         raise BusinessRuleError(said, code="no_layout")
-    return Writer(ret, layout_of(ret), ret.answers if answers is None else answers).write(rows, held)
+    if ret.kind == CORRECTION:
+        from ..correct import file
+        return file.write(ret, rows, held)
+    return regular(ret, rows, held, answers)
+
+
+def regular(ret: TdsReturn, rows: list | None = None, held: list | None = None, answers: dict | None = None) -> Made:
+    """The whole return as it would be filed for the first time. For a correction this is what it is compared by."""
+    return Writer(ret, layout_of(ret, REGULAR), ret.answers if answers is None else answers).write(rows, held)
 
 
 class Writer:

@@ -3,7 +3,8 @@ The e-filing portal and TRACES, as far as the software deals with them.
 
   PortalCredential  a client's portal login. The password is stored encrypted; the key is not in the database
   CredentialUse     one line for every time a password was used: who, for which client, when and what for. Append-only
-  PendingRequest    something asked of a portal that comes later (TRACES queues large Form 26AS requests)
+  PendingRequest    something asked of a portal that comes later (TRACES queues large Form 26AS requests, and makes the files
+                    of a TDS return - tds_return - within a day)
 
 A saved password never leaves the server. There is no field, serializer, export or admin page that returns it, not even
 encrypted; vault.py is the only code that can decrypt it, and it writes the CredentialUse line first.
@@ -14,6 +15,7 @@ from django.utils import timezone
 from apps.core.models import BaseModel, FirmScopedModel
 
 SOURCES = [("26AS", "Form 26AS"), ("AIS", "AIS"), ("TIS", "TIS")]
+OF_TDS = [("CONSO", "Consolidated file"), ("JUST", "Justification Report"), ("CERT", "TDS certificates")]  # asked for one TDS return
 
 
 class PortalCredential(BaseModel):
@@ -46,8 +48,8 @@ class CredentialUse(models.Model):
 
 
 class PendingRequest(FirmScopedModel):
-    STATUS = [("waiting", "Waiting for the portal"), ("ready", "Arrived - to be reviewed"), ("failed", "The portal refused it"), ("cancelled", "Cancelled")]
-    source = models.CharField(max_length=10, choices=SOURCES)
+    STATUS = [("waiting", "Waiting for the portal"), ("ready", "Arrived - to be reviewed"), ("failed", "The portal refused it"), ("cancelled", "Cancelled"), ("done", "Downloaded")]
+    source = models.CharField(max_length=10, choices=SOURCES + OF_TDS)
     client = models.ForeignKey("core.Client", on_delete=models.CASCADE, related_name="pending_requests")
     ay = models.CharField(max_length=7)
     submitted_at = models.DateTimeField(default=timezone.now)
@@ -58,7 +60,9 @@ class PendingRequest(FirmScopedModel):
     note = models.CharField(max_length=300, blank=True, default="")
     staged = models.ForeignKey("imports.StagedImport", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     seen = models.BooleanField(default=False, help_text="The preparer has seen that it arrived")
+    tds_return = models.ForeignKey("tds.TdsReturn", null=True, blank=True, on_delete=models.CASCADE, related_name="requests", help_text="Blank: a document of the income tax return")
 
     class Meta:
         ordering = ["-submitted_at", "-id"]
-        constraints = [models.UniqueConstraint(fields=["client", "ay", "source"], condition=models.Q(status="waiting"), name="one_open_request_per_document")]
+        constraints = [models.UniqueConstraint(fields=["client", "ay", "source"], condition=models.Q(status="waiting", tds_return=None), name="one_open_request_per_document"),
+                       models.UniqueConstraint(fields=["tds_return", "source"], condition=models.Q(status="waiting"), name="one_open_request_per_tds_return")]

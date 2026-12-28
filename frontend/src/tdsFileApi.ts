@@ -29,7 +29,7 @@ export interface FileTotals { challans: number; rows: number; salaries: number; 
 export interface MakeError { line: number | null; field: string; code: string; text: string; screen: Screen; row: number | null; where: string }
 export interface Make { id: number; state: "RUNNING" | "BY_HAND" | "WRONG" | "GOOD" | "FAILED"; state_label: string; said: string; at: string; by: string; layout: string; checker: string; totals: FileTotals; errors: MakeError[]; current: boolean | null; files: TdsFile[] }
 export interface FileWindow {
-  form: string; cannot: string; released: boolean; not_released: string; answers: { earlier_filed: string; earlier_token: string; from: string }; needs_csi: boolean; nil: boolean; layout: string; checker: string; checker_missing: string;
+  form: string; cannot: string; released: boolean; not_released: string; answers: { earlier_filed: string; earlier_token: string; from: string }; needs_csi: boolean; correction: { types: { type: string; label: string; records: number }[]; conso: TdsFile } | null; nil: boolean; layout: string; checker: string; checker_missing: string;
   totals: FileTotals | null; notes: string[]; csi: TdsFile[]; makes: Make[]; nil_reason: string; nil_reasons: Choice2[]; links: Record<string, { label: string; url: string }>; locked: boolean; can: Rights;
 }
 
