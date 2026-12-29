@@ -6,13 +6,15 @@ import { gst } from "../gstApi";
 import type { FixedForm, FormExcel } from "../gstApi";
 import FixedRows from "./FixedRows";
 import { Adjustments } from "./GstAnnual";
-import GstExcel from "./GstExcel";
-import GstToolbar, { Help, asSaid, useBackKeys } from "./GstToolbar";
+import { CellPick } from "./CellList";
+import { HelpDot } from "./GstRows";
+import { Help, asSaid, useBackKeys } from "./GstToolbar";
 import type { Around } from "./GstToolbar";
+import GstWindow, { Tool, ToolMenu } from "./GstWindow";
 
 const PAID_LATE = ["SET", "CMP"]; // where the day of payment decides the interest
 
-const KEYS: [string, string][] = [["Enter", "save the figure, on to the next one"], ["↑ ↓", "the same column, another row"], ["Ctrl+Z", "undo what you did last in this table"], ["Ctrl+Y", "do it again"], ["Alt+Page Up / Page Down", "the table before, the table after"], ["F1", "this help"], ["F12 or Esc", "close"]];
+const KEYS: [string, string][] = [["Enter or Tab", "save the figure, on to the right, then to the next row"], ["↑ ↓", "the same column, another row"], ["Ctrl+Z", "undo what you did last in this table"], ["Ctrl+Y", "do it again"], ["Alt+Page Up / Page Down", "the table before, the table after"], ["F1", "this help"], ["F12 or Esc", "save and close"]];
 const HOW = ["A blue figure is worked out. A figure can be typed over it; left blank it is worked out again.", "Where a row has 'Change…', its figures are worked out and are changed only with a reason. The reason is kept in the change log.", "Undo takes back what you did yourself in this table, step by step, for a day.", "Excel: grey cells are worked out or come from the portal and are not read back. A blank cell changes nothing; 0 enters a zero."];
 
 export default function GstForm({ ret, formKey, around, onClose, onChanged, onGo }: { ret: number; formKey: string; /** the tables beside it */ around?: Around; onClose: () => void; onChanged: () => void; onGo?: (to: string) => void }) {
@@ -29,6 +31,7 @@ export default function GstForm({ ret, formKey, around, onClose, onChanged, onGo
   const [aim, setAim] = useState(""); // the figure the cursor was on last: the one the button Delete is about
   const [sheet, setSheet] = useState<{ file: File; found: FormExcel } | null>(null); // an Excel file that was read, before it goes in
   const line = useRef<Promise<boolean>>(Promise.resolve(true));
+  const pick = useRef<HTMLInputElement>(null);
   useEffect(() => { const t = setTimeout(() => { if (!box.current?.contains(document.activeElement) || document.activeElement === box.current) (box.current?.querySelector<HTMLElement>("input[data-col]") ?? box.current)?.focus(); }, 0); return () => clearTimeout(t); }, [!f]);
 
   const run = (what: string, call: () => Promise<unknown>) => {
@@ -59,53 +62,43 @@ export default function GstForm({ ret, formKey, around, onClose, onChanged, onGo
     if (!(await line.current)) { line.current = Promise.resolve(true); box.current?.focus(); return; }
     then();
   };
-  const elsewhere = error && error.key !== "change" && !f?.blocks.some((b) => b.rows.some((r) => Object.values(r.cells).some((c) => c.key === error.key)));
+  const file = (call: () => Promise<unknown>) => { setError(null); call().catch((e) => setError({ key: "", text: errorText(e) })); };
+  const elsewhere = error && error.key !== "change" && !error.key.startsWith("portal ") && !f?.blocks.some((b) => b.rows.some((r) => Object.values(r.cells).some((c) => c.key === error.key)));
   const beside = around && { ...around, go: (to: string) => { close(() => around.go(to)); } };
   return (
-    <div className="overlay" onMouseDown={() => close()}>
-      <div className="drawer wide-drawer" onFocusCapture={(e) => { keys.onFocusCapture(e); const k = (e.target as HTMLElement).dataset.key; if (k) setAim(k); }} ref={box} tabIndex={-1} role="dialog" aria-label={f?.label ?? "Schedule"} onMouseDown={(e) => e.stopPropagation()}
-           onKeyDown={(e) => {
-             if (keys.key(e)) return;
-             if (e.key === "Escape" || e.key === "F12") { e.preventDefault(); if (!e.repeat) { if (sheet) setSheet(null); else if (help && e.key === "Escape") setHelp(false); else close(); } }
-             else if (e.key === "F1") { e.preventDefault(); setHelp((x) => !x); }
-             else if (e.altKey && (e.key === "PageUp" || e.key === "PageDown")) { const to = e.key === "PageUp" ? around?.prev : around?.next; e.preventDefault(); if (to && !e.repeat) beside!.go(to.key); }
-             else if (e.key === "F11") e.preventDefault(); }}>
-        <div className="drawer-head">
-          <h2 className="grow">{f?.label ?? "Schedule"} {f && <span className="muted small">Table {f.ref} · {f.period}</span>}</h2>
-          <span className={`saving${busy ? " on" : ""}`} role="status">{busy ? "Saving…" : ""}</span>
-          <button className="btn ghost" onClick={() => close()} aria-label="Close">✕</button>
-        </div>
-        {f && <GstToolbar steps={f.steps} busy={busy} onBack={back} around={beside} open={help} onHelp={() => setHelp(!help)}
-                          excel={<GstExcel reg={0} form={f.form} on="" table={formKey} what={f.label} locked={!!f.lock} onError={(text) => setError(text ? { key: "", text } : null)} onExport={(data) => gst.formExcel(ret, formKey, data)}
-                                           onImport={async (file) => { await settled(); setTold(""); setSheet({ file, found: await gst.formFromExcel(ret, formKey, file, false) }); }} />}
-                          remove={own && !f.lock ? { what: own.what, go: async () => { await settled(); await run(own.c.key!, () => gst.figure(ret, formKey, own.c.key!, null)); } } : null}
-                          help={<Help keys={KEYS} columns={f.blocks.flatMap((b) => b.columns)} notes={HOW} />} />}
-        <div className="drawer-body stack" style={{ gap: 14 }}>
-          {q.isLoading && <div className="muted">Loading…</div>}
-          {q.error && !f && <div className="alert err">{errorText(q.error)}</div>}
-          {f?.lock && <div className="alert info">{f.lock.reason}</div>}
-          {told && <div className="alert info row" role="status"><span className="grow">{told}</span><button className="btn ghost sm" aria-label="Close this message" onClick={() => setTold("")}>✕</button></div>}
-          {sheet && <FromExcel name={sheet.file.name} of={sheet.found} busy={busy} onTake={take} onClose={() => setSheet(null)} />}
-          {f?.filled && <div className="muted small" data-filled>{f.filled}</div>}
-          {f?.autofill && <YesNo label={f.autofill.label} on={f.autofill.on} disabled={!!f.lock || (!f.autofill.available && !f.autofill.on)} why={f.autofill.why} onChange={(on) => run("autofill", () => gst.options(ret, { autofill: on }))} />}
-          {f && PAID_LATE.includes(formKey) && !f.nil && <div className="row pay-day">
-            <label className="field"><span>Payment on</span><input className="input" type="date" name="pay_on" disabled={!!f.lock} key={f.pay_on ?? ""} defaultValue={f.pay_on ?? ""} onBlur={(e) => { if (e.target.value !== (f.pay_on ?? "")) run("pay_on", () => gst.options(ret, { pay_on: e.target.value || null })); }} /></label>
-            <span className="muted small">{f.due_date ? `Due on ${dmy(f.due_date)}. ` : ""}Interest runs from the day after the due date to this day. Left blank: to today, once the due date is over.</span></div>}
-          {elsewhere && <div className="alert err" role="alert">{error!.text}</div>}
-          {f?.way && <div className="yes-no" data-way={f.way.value}><span>How the additions and deductions are entered</span>
-            <select className="select" aria-label="How the additions and deductions are entered" value={f.way.value} disabled={!!f.lock} onChange={(e) => { const v = e.target.value; run("way", () => gst.turnoverWay(ret, v)); }}>{f.way.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-            <span className="muted small">Kept for the next GSTR-9C of the firm. A row that has a figure stays in sight.</span></div>}
-          {f && <FixedRows blocks={f.blocks} error={error} onText={(k, text) => run(k, () => gst.putText(ret, k, text))} onGo={(to, row) => (to === "adjust" ? setAdjusting(adjusting === row ? "" : row) : onGo?.(to))} onPut={(k, v) => run(k, () => gst.figure(ret, formKey, k, v))} onChange={(values, reason) => run("change", () => gst.changeFigures(ret, formKey, values, reason))} onPortal={(k, what) => run(k, () => gst.cell(ret, k, what))} />}
-          {adjusting && <Adjustments key={adjusting} ret={ret} group={adjusting} onClose={() => setAdjusting("")} onChanged={() => { qc.refetchQueries({ queryKey: key }); onChanged(); }} />}
-          {f && f.hidden.length > 0 && <ul className="statement-notes">{f.hidden.map((h) => <li key={h.key}>{h.label} {h.value_label}, so its column is hidden ({h.scope_label}).</li>)}</ul>}
-        </div>
-        <div className="drawer-foot">
-          <div className="help-keys grow"><span><span className="kbd">Enter</span> save, next</span><span><span className="kbd">↑ ↓</span> other row</span><span>blank or ↺: back to what is worked out</span><span><span className="kbd">F12</span> or <span className="kbd">Esc</span> close</span>
-            {f?.blocks.some((b) => b.rows.some((r) => Object.values(r.cells).some((c) => c.portal))) && <span><i className="swatch portal" /> worked out by the portal</span>}</div>
-          <button className="btn" onClick={() => close()}>Close</button>
-        </div>
-      </div>
-    </div>
+    <GstWindow ref={box} name={formKey} title={f?.label ?? "Table"} sub={f?.period} busy={busy} steps={f?.steps} onBack={f ? back : undefined} helpOpen={help} onHelp={() => setHelp(!help)} around={beside} onOk={() => close()}
+               notes={[...new Set(f?.blocks.flatMap((b) => b.notes) ?? [])]} help={f && <Help keys={KEYS} columns={f.blocks.flatMap((b) => b.columns)} notes={HOW} />}
+               onFocusCapture={(e) => { keys.onFocusCapture(e); const k = (e.target as HTMLElement).dataset.key; if (k) setAim(k); }}
+               onKeyDown={(e) => { if (keys.key(e)) return true; if (e.key === "Escape" && sheet) { e.preventDefault(); setSheet(null); return true; } return false; }}
+               tools={f && <>
+                 <ToolMenu icon={formKey === "SET" ? "download" : "excel"} label={formKey === "SET" ? "Download" : "Excel"} entries={[
+                   { label: "Export data only", go: () => file(() => gst.formExcel(ret, formKey, true)) },
+                   { label: "Export format", sub: [{ label: "With data", go: () => file(() => gst.formExcel(ret, formKey, true)) }, { label: "Without data", go: () => file(() => gst.formExcel(ret, formKey, false)) }] },
+                   { label: "Paste from Excel…", go: () => pick.current?.click(), off: f.lock ? "This return is locked" : undefined, said: "The filled-in format. You see what would change before it goes in" }]} />
+                 {formKey !== "SET" && <Tool icon="delete" label="Delete" disabled={busy || !own || !!f.lock} title={own ? `Take out ${own.what}` : "Nothing typed here to take out"} onClick={async () => { await settled(); await run(own!.c.key!, () => gst.figure(ret, formKey, own!.c.key!, null)); }} />}
+                 <input ref={pick} type="file" hidden accept=".xlsx" aria-label="Excel file" onChange={(e) => { const x = e.target.files?.[0]; e.target.value = ""; if (x) file(async () => { await settled(); setTold(""); setSheet({ file: x, found: await gst.formFromExcel(ret, formKey, x, false) }); }); }} />
+               </>}>
+      {q.isLoading && <div className="muted">Loading…</div>}
+      {q.error && !f && <div className="alert err">{errorText(q.error)}</div>}
+      {f?.lock && <div className="alert info">{f.lock.reason}</div>}
+      {told && <div className="alert info row" role="status"><span className="grow">{told}</span><button className="btn ghost sm" aria-label="Close this message" onClick={() => setTold("")}>✕</button></div>}
+      {sheet && <FromExcel name={sheet.file.name} of={sheet.found} busy={busy} onTake={take} onClose={() => setSheet(null)} />}
+      {f?.ask_nil && <div className="yes-no" data-nil={f.ask_nil.value}><span>{f.ask_nil.label}</span>
+        <span className="pick-box short"><CellPick name="nil" label={f.ask_nil.label} options={f.ask_nil.options} value={f.ask_nil.value} disabled={!!f.lock || busy} onPick={(v) => run("nil", () => gst.options(ret, { nil: v === "yes" }))} /></span>
+        <HelpDot about="a Nil statement" text="Yes: nothing was supplied, nothing came in with reverse charge and nothing is owed. Every amount is then locked. What was typed is kept and comes back with No." /></div>}
+      {f?.filled && <div className="muted small" data-filled>{f.filled}</div>}
+      {f && PAID_LATE.includes(formKey) && !f.nil && <div className="row pay-day">
+        <label className="row small"><span>Payment on</span><input className="input" type="date" name="pay_on" disabled={!!f.lock} key={f.pay_on ?? ""} defaultValue={f.pay_on ?? ""} onBlur={(e) => { if (e.target.value !== (f.pay_on ?? "")) run("pay_on", () => gst.options(ret, { pay_on: e.target.value || null })); }} /></label>
+        <HelpDot about="the day of payment" text={`${f.due_date ? `Due on ${dmy(f.due_date)}. ` : ""}Interest runs from the day after the due date to this day. Left blank: to today, once the due date is over.`} /></div>}
+      {elsewhere && <div className="alert err" role="alert">{error!.text}</div>}
+      {f?.way && <div className="yes-no" data-way={f.way.value}><span>How the additions and deductions are entered</span>
+        <span className="pick-box wide"><CellPick name="way" label="How the additions and deductions are entered" options={f.way.options} value={f.way.value} disabled={!!f.lock} onPick={(v) => run("way", () => gst.turnoverWay(ret, v))} /></span>
+        <HelpDot about="this choice" text="Kept for the next GSTR-9C of the firm. A row that has a figure stays in sight." /></div>}
+      {f && <FixedRows noted blocks={f.blocks} error={error} onEnd={() => box.current?.querySelector<HTMLElement>(".win-ok")?.focus()} onText={(k, text) => run(k, () => gst.putText(ret, k, text))} onGo={(to, row) => (to === "adjust" ? setAdjusting(adjusting === row ? "" : row) : close(() => onGo?.(to)))} onPut={(k, v) => run(k, () => gst.figure(ret, formKey, k, v))} onChange={(values, reason) => run("change", () => gst.changeFigures(ret, formKey, values, reason))} onPortal={(k, value, reason) => run(`portal ${k}`, () => gst.portalFigure(ret, formKey, k, value, reason))} onBack={(k) => run(k, () => gst.portalAgain(ret, k))} />}
+      {adjusting && <Adjustments key={adjusting} ret={ret} group={adjusting} onClose={() => setAdjusting("")} onChanged={() => { qc.refetchQueries({ queryKey: key }); onChanged(); }} />}
+      {f && f.hidden.length > 0 && <ul className="statement-notes">{f.hidden.map((h) => <li key={h.key}>{h.label} {h.value_label}, so its column is hidden ({h.scope_label}).</li>)}</ul>}
+      {f?.blocks.some((b) => b.rows.some((r) => r.pink || Object.values(r.cells).some((c) => c.portal))) && <div className="muted small swatches"><i className="swatch portal" /> worked out by the portal in the end <i className="swatch locked" /> worked out here, or not used</div>}
+    </GstWindow>
   );
 }
 
@@ -120,15 +113,5 @@ function FromExcel({ name, of, busy, onTake, onClose }: { name: string; of: Form
         <tbody>{of.changes.map((c) => <tr key={c.key}><td>{c.row}</td><td>{c.column}</td><td className="num">{inr(c.old)}</td><td className="num"><b>{inr(c.new) || "0"}</b></td></tr>)}</tbody></table>}
       <div className="row">{n > 0 && <button className="btn sm primary" autoFocus disabled={busy} onClick={onTake}>Enter these figures</button>}<button className="btn sm" autoFocus={!n} onClick={onClose}>{n ? "Cancel" : "Close"}</button></div>
     </section>
-  );
-}
-
-export function YesNo({ label, on, disabled, why, onChange, children }: { label: string; on: boolean; disabled?: boolean; why?: string; onChange: (on: boolean) => void; children?: React.ReactNode }) {
-  return (
-    <div className="yes-no">
-      <span>{label}</span>
-      <select className="select" aria-label={label} value={on ? "yes" : "no"} disabled={disabled} onChange={(e) => onChange(e.target.value === "yes")}><option value="no">No</option><option value="yes">Yes</option></select>
-      {children}{why && <span className="muted small">{why}</span>}
-    </div>
   );
 }

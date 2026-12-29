@@ -12,14 +12,8 @@ D = dt.date
 
 # parameter, option, valid_from, valid_to, value, unit, description, law
 PARAMS = [
-    # Rates of tax. 12% and 28% stay in the list after the reform of September 2025: some goods kept them, and credit
-    # notes and amendments need them
-    *[("gst_rate", r, START, None, r, "percent", d, law) for r, d, law in [
-        ("0", "Nil", ""), ("0.1", "Supply to a merchant exporter", "CA: first day"), ("0.25", "Rough precious stones", ""), ("1", "Affordable housing", "CA: first day"),
-        ("1.5", "Cut diamonds, job work on them", "CA: first day"), ("3", "Gold, silver, jewellery", ""), ("5", "", ""), ("6", "Bricks without credit", "CA: first day"),
-        ("7.5", "Works on housing", "CA: first day"), ("12", "", "Most goods left it on 22-09-2025"), ("18", "", ""), ("28", "", "Most goods left it on 22-09-2025, tobacco and pan masala on 01-02-2026 (Notification 19/2025-CT(Rate))")]],
-    ("gst_rate", "40", D(2025, 9, 22), None, "40", "percent", "Luxury and sin goods", "Notification 9/2025-CT(Rate)"),
-    # still there to be picked, with a warning: which goods keep them is for the CA to confirm
+    # The rates of tax themselves are a list (seed_lists.py, DD-11). 12% and 28% stay in it after the reform of September 2025:
+    # some goods kept them, and credit notes and amendments need them. Which goods, is for the CA to confirm
     *[("gst_rate_limited", r, D(2025, 9, 22), None, r, "percent", "Kept for a few notified items only", "Notification 9/2025-CT(Rate). CA to confirm the list") for r in ("12", "28")],
     ("composition_rate", "EXEMPT", START, None, "0", "percent", "Exempt supplies only", "s.10"),
     ("composition_rate", "TRADER", START, None, "1", "percent", "Manufacturer or trader", "s.10(1), rule 7"),
@@ -43,6 +37,7 @@ PARAMS = [
     ("hsn_by_customer", "", D(2025, 5, 1), None, "1", "number", "The HSN summary is split into registered customers and the others", "GSTN advisory of 1 May 2025, phase III"),
     ("documents_needed", "", D(2025, 5, 1), None, "1", "number", "The table of documents issued has to be filled", "GSTN advisory of 1 May 2025"),
     ("operator_table", "", D(2024, 1, 1), None, "1", "number", "GSTR-1 has a table for supplies through e-commerce operators (14, 14A)", "Notification 26/2022-CT; on the portal from the return for January 2024"),
+    ("purchases_by_rate", "", D(2017, 7, 1), D(2025, 3, 31), "1", "number", "The tables of purchases have a column Tax Rate(%): GSTR-2B gave the rates", "Brief of 28-12-2026 (Stage 7G, G2)"),
     ("sales_fill_summary", "", D(2026, 4, 1), None, "1", "number", "GSTR-3B takes its sales from GSTR-1, GSTR-1A and IFF by itself, without being asked", "Brief of 27-12-2026 (Stage 6G, B5)"),
     ("negative_liability", "", D(2024, 9, 1), None, "1", "number", "Tax of GSTR-3B that comes out below zero is kept and taken off the tax of the next returns", "GST portal, Negative Liability Statement. CA"),
     ("reclaim_ledger", "", D(2023, 8, 1), None, "1", "number", "ITC reclaimed in 4(D)(1) of GSTR-3B is held against the Electronic Credit Reversal and Re-claimed Statement", "GSTN advisory of 29-12-2025: there since August 2023; the portal is to refuse it 'shortly', no day named. CA"),
@@ -75,14 +70,6 @@ PARAMS = [
     ("wait_minutes", "ERROR_REPORT", START, None, "20", "number", "How long the portal says an error report takes", "Portal message"),
 ]
 
-# Units of quantity (UQC)
-UNITS = [
-    ("BAG", "Bags"), ("BAL", "Bale"), ("BDL", "Bundles"), ("BKL", "Buckles"), ("BOU", "Billion of units"), ("BOX", "Box"), ("BTL", "Bottles"), ("BUN", "Bunches"), ("CAN", "Cans"), ("CBM", "Cubic metres"),
-    ("CCM", "Cubic centimetres"), ("CMS", "Centimetres"), ("CTN", "Cartons"), ("DOZ", "Dozens"), ("DRM", "Drums"), ("GGK", "Great gross"), ("GMS", "Grammes"), ("GRS", "Gross"), ("GYD", "Gross yards"),
-    ("KGS", "Kilograms"), ("KLR", "Kilolitre"), ("KME", "Kilometre"), ("LTR", "Litres"), ("MLT", "Millilitre"), ("MTR", "Metres"), ("MTS", "Metric ton"), ("NOS", "Numbers"), ("OTH", "Others"), ("PAC", "Packs"),
-    ("PCS", "Pieces"), ("PRS", "Pairs"), ("QTL", "Quintal"), ("ROL", "Rolls"), ("SET", "Sets"), ("SQF", "Square feet"), ("SQM", "Square metres"), ("SQY", "Square yards"), ("TBS", "Tablets"), ("TGM", "Ten gross"),
-    ("THD", "Thousands"), ("TON", "Tonnes"), ("TUB", "Tubes"), ("UGS", "US gallons"), ("UNT", "Units"), ("YDS", "Yards"),
-]
 
 # code, name, group of the quarterly GSTR-3B (X: 22nd, Y: 24th)
 STATES = [
@@ -210,7 +197,7 @@ FORM_SCHEDULES = [
     ("GSTR9", "TAX", "Tax payment / set-off", "9, 14, 19", "FORM", ALWAYS, ""),
     ("GSTR9", "DEM", "Demands and Refunds", "15", "FORM", OPTIONAL, ""),
     ("GSTR9", "OTH", "Other supplies: Composition / Deemed supplies / Sent on approval", "16", "FORM", OPTIONAL, ""),
-    ("GSTR9", "HSN", "HSN-wise summary of outward supplies", "17", "GRID", [(2017, 2020, True), (2021, None, False)], ""),
+    ("GSTR9", "HSN", "HSN-wise summary", "17", "GRID", [(2017, 2020, True), (2021, None, False)], ""),
     ("GSTR9", "HSNI", "HSN-wise summary of inward supplies", "18", "GRID", OPTIONAL, ""),
     ("GSTR9", "R2A", "GSTR-2A Annual Reconciliation", "", "VIEW", ALWAYS, ""),
     ("GSTR9", "R2B", "GSTR-2B Annual Reconciliation", "", "VIEW", [(2020, None, False)], ""),
@@ -370,28 +357,28 @@ def _by_rate(schedule: str, start: str, ref: str) -> list:
 
 
 GSTR9C_LINES = [
-    ("TURN", "5A", "5A", "Turnover as per audited Financial Statement for the GSTIN", "", "", V, ALWAYS, "", {}),
-    ("TURN", "5B", "5B", "Unbilled revenue at the beginning of the year", "", _ADD, V, OPTIONAL, "5O+", {}),
-    ("TURN", "5C", "5C", "Unadjusted advances at the end of the year", "", _ADD, V, OPTIONAL, "5O+", {}),
-    ("TURN", "5D", "5D", "Deemed supply under Schedule I", "", _ADD, V, OPTIONAL, "5O+", {}),
-    ("TURN", "5F", "5F", "Trade discounts in the financial statement that GST does not permit", "", _ADD, V, OPTIONAL, "5O+", {}),
-    ("TURN", "5J", "5J", "Credit notes in the financial statement that GST does not permit", "", _ADD, V, OPTIONAL, "5O+", {}),
-    ("TURN", "5M+", "5M", "Adjustments under section 15 and its rules", "", _ADD, V, OPTIONAL, "5O+", {}),
-    ("TURN", "5N+", "5N", "Adjustments for foreign exchange fluctuations", "", _ADD, V, OPTIONAL, "5O+", {}),
+    ("TURN", "5A", "5A", "Turnover as per Audited Financial Statement for the GSTIN", "", "", V, ALWAYS, "", {}),
+    ("TURN", "5B", "5B", "Revenue accounted in the earlier years but Invoice issued during CY", "", _ADD, V, OPTIONAL, "5O+", {}),
+    ("TURN", "5C", "5C", "Advance on which tax was paid but corresponding Invoice not issued in the FY", "", _ADD, V, OPTIONAL, "5O+", {}),
+    ("TURN", "5D", "5D", "Deemed Supply under Schedule I (without consideration)", "", _ADD, V, OPTIONAL, "5O+", {}),
+    ("TURN", "5F", "5F", "Trade Discounts not deductible for levy of GST", "", _ADD, V, OPTIONAL, "5O+", {}),
+    ("TURN", "5J", "5J", "Credit notes not admissible u/s 34", "", _ADD, V, OPTIONAL, "5O+", {}),
+    ("TURN", "5M+", "5M", "Adjustments in turnover u/s 15 (difference due to valuation)", "", _ADD, V, OPTIONAL, "5O+", {}),
+    ("TURN", "5N+", "5N", "On account of foreign exchange rate fluctuation", "", _ADD, V, OPTIONAL, "5O+", {}),
     ("TURN", "5O+", "5O", "Other Additions", "", _ADD, V, ALWAYS, "", {}),
-    ("TURN", "5E", "5E", "Credit notes issued after the end of the year but reflected in the annual return", "", _LESS, V, OPTIONAL, "5O-", {}),
+    ("TURN", "5E", "5E", "Credit Notes issued after the end of the FY but included in annual return", "", _LESS, V, OPTIONAL, "5O-", {}),
     ("TURN", "5G", "5G", "Turnover from April 2017 to June 2017", "", _LESS, V, _ONLY_2017, "5O-", {"note": "Before GST. Only in FY 2017-18"}),
-    ("TURN", "5H", "5H", "Unbilled revenue at the end of the year", "", _LESS, V, OPTIONAL, "5O-", {}),
-    ("TURN", "5I", "5I", "Unadjusted advances at the beginning of the year", "", _LESS, V, OPTIONAL, "5O-", {}),
-    ("TURN", "5K", "5K", "Supply of goods by SEZ units to DTA units", "", _LESS, V, OPTIONAL, "5O-", {}),
+    ("TURN", "5H", "5H", "Revenue accounted in the CY but Invoice not issued in the CY", "", _LESS, V, OPTIONAL, "5O-", {}),
+    ("TURN", "5I", "5I", "Advance, tax paid in earlier years, Invoice issued in the CY", "", _LESS, V, OPTIONAL, "5O-", {}),
+    ("TURN", "5K", "5K", "Supplies to DTA units by SEZ", "", _LESS, V, OPTIONAL, "5O-", {}),
     ("TURN", "5L", "5L", "Turnover for the period under composition scheme", "", _LESS, V, OPTIONAL, "5O-", {}),
-    ("TURN", "5M-", "5M", "Adjustments under section 15 and its rules", "", _LESS, V, OPTIONAL, "5O-", {}),
-    ("TURN", "5N-", "5N", "Adjustments for foreign exchange fluctuations", "", _LESS, V, OPTIONAL, "5O-", {}),
+    ("TURN", "5M-", "5M", "Adjustments in turnover u/s 15 (difference due to valuation)", "", _LESS, V, OPTIONAL, "5O-", {}),
+    ("TURN", "5N-", "5N", "On account of foreign exchange rate fluctuation", "", _LESS, V, OPTIONAL, "5O-", {}),
     ("TURN", "5O-", "5O", "Other Deductions", "", _LESS, V, ALWAYS, "", {}),
     ("TURN", "5P", "5P", "Adjusted Total Turnover", "", "TOTAL", V, ALWAYS, "", {}),
     ("TURN", "5Q", "5Q", "Total Turnover as per GSTR-9", "", "", V, ALWAYS, "", {}),
-    ("TURN", "5R", "5R", "Un-reconciled difference in Total Turnover", "", "TOTAL", V, ALWAYS, "", {}),
-    ("TURN", "T6", "6", _REASONS, "", "", "text", ALWAYS, "5R", {}),
+    ("TURN", "5R", "5R", "Un-reconciled difference in Total Turnover", "", "TOTAL", V, ALWAYS, "", {"note": "= 5Q less 5P"}),
+    ("TURN", "T6", "6", f"{_REASONS} in Total Turnover", "", "", "text", ALWAYS, "5R", {}),
     ("TAXT", "7A", "7A", "Adjusted Total Turnover (from 5P above)", "", "TOTAL", V, ALWAYS, "", {}),
     ("TAXT", "7B", "7B", "Exempted, Nil Rated, Non-GST supplies, No-Supply turnover", "", _LESS, V, ALWAYS, "", {}),
     ("TAXT", "7C", "7C", "Zero rated supplies without payment of tax", "", _LESS, V, ALWAYS, "", {}),

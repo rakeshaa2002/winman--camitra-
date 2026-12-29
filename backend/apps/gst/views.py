@@ -18,7 +18,7 @@ from apps.core.exceptions import BusinessRuleError
 from apps.core.models import Client
 from apps.core.views import require_firm
 
-from . import einvoice, entries, history, hsn_list, registrations, rules, services, settings, vault
+from . import einvoice, entries, history, hsn_list, lists, registrations, rules, services, settings, vault
 from .adapters import adapter
 from .models import FORM_NAMES, PORTALS, GstCredential, GstCredentialUse, GstPortalRequest, GstRegistration, GstReturn, GstSession, PortalRow
 from .periods import Period, financial_year
@@ -313,5 +313,5 @@ def tables(request):
     """Figures and states as they hold on ?on= (today if not said)."""
     require_firm(request)
     on = _day(request.query_params["on"], "On") if request.query_params.get("on") else timezone.localdate()
-    return reply({"on": on, "gst_rates": [r.normalize() for r in rules.options("gst_rate", on)], "limited_rates": [r for r in rules.options("gst_rate", on) if rules.limited_since(r, on)], "b2cl_threshold": rules.value("b2cl_threshold", on), "b2cl_label": rules.b2c_large_label(on),
+    return reply({"on": on, "gst_rates": [r.normalize() for r in lists.rates(on)], "limited_rates": [r for r in lists.rates(on) if rules.limited_since(r, on)], "b2cl_threshold": rules.value("b2cl_threshold", on), "b2cl_label": rules.b2c_large_label(on),
                      "states": [{"code": s.code, "name": s.name, "registers": s.registers} for s in rules.states(on)]})

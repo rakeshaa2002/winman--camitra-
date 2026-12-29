@@ -16,7 +16,7 @@ from django.utils import timezone
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import audit_event
 
-from . import carried, entries, forms, history, ims_issued, reconcile, rules, setoff, sums
+from . import carried, entries, forms, history, ims_issued, lists, reconcile, rules, setoff, sums
 from .models import FORM_NAMES, WHITE, GstCellRule, GstChallan, GstFigure, GstInterState, GstInward, GstPayment, GstRegistration, GstReturn
 from .periods import MONTH, QUARTER, Period
 from .reading import once
@@ -83,13 +83,34 @@ def heading(said: str) -> dict:
     return {"key": said, "label": said, "kind": "heading", "cells": {}}
 
 
-def _columns(names) -> list[dict]:
+def blank(key: str) -> dict:
+    """An empty row, as the form has it between two parts."""
+    return {"key": key, "label": "", "kind": "blank", "cells": {}}
+
+
+def within(level: int, *rows: dict) -> list[dict]:
+    """The same rows, further to the right."""
+    return [{**r, "level": level} for r in rows]
+
+
+def totalled(rows: list[dict]) -> list[dict]:
+    """Each row with its total over the heads of tax."""
+    for r in rows:
+        there = [r["cells"][h]["value"] for h in HEADS if h in r["cells"]]
+        if there:
+            r["cells"]["tax"] = {"value": None if all(v is None for v in there) else sum((v or ZERO for v in there), ZERO), "editable": False}
+    return rows
+
+
+def _columns(names, said: dict | None = None) -> list[dict]:
     needs = {"igst": "show_igst", "cess": "show_cess"}
-    return [{"name": n, "label": NAMES[n], "needs": needs.get(n, "")} for n in names]
+    return [{"name": n, "label": (said or {}).get(n, NAMES[n]), "needs": needs.get(n, "")} for n in names]
 
 
-def _block(rows, columns=sums.VALUES, title="", ref="", notes=()) -> dict:
-    return {"title": title, "ref": ref, "columns": _columns(columns), "rows": rows, "notes": [n for n in notes if n]}
+def _block(rows, columns=sums.VALUES, title="", ref="", notes=(), first="", said: dict | None = None, quiet=False) -> dict:
+    """first: the heading over the names of the rows; said: other headings of columns; quiet: what is noted on a row stands
+    behind its (?), so that the table looks as the form does."""
+    return {"title": title, "ref": ref, "first": first, "quiet": quiet, "columns": _columns(columns, said), "rows": rows, "notes": [n for n in notes if n]}
 
 
 def _add(*of: dict) -> dict:
@@ -99,9 +120,9 @@ def _add(*of: dict) -> dict:
 # ---------------------------------------------------------------- GSTR-3B
 
 NETTING = "Total Taxable Value = Invoices + Debit notes - Credit notes + Advances received (invoices not issued in the same month) - Advances adjusted earlier against invoices."
-ECO = "Supplies through E-commerce operator u/s 9(5)*"
+ECO = "Supplies through E-commerce operator u/s 9(5)^"
 # The rows of the form: (number, name, columns), and a fourth where a later law brings one: see forms.in_force()
-OUT_ROWS = [("3.1(a)", "Outward taxable supplies (other than below)", sums.VALUES), ("3.1(b)", "Exports / SEZ supply (zero rated)", ("value", "igst", "cess")), ("3.1(c)", "Nil Rated / Exempted", ("value",)),
+OUT_ROWS = [("3.1(a)", "Outward taxable supplies - other than below", sums.VALUES), ("3.1(b)", "Exports/SEZ supply (zero rated)", ("value", "igst", "cess")), ("3.1(c)", "Nil Rated / Exempted Supplies", ("value",)),
             ("3.1(e)", "Non-GST outward supplies", ("value",)), ("3.1.1(ii)", ECO, ("value",))]
 FROM_SALES = ("3.1(a)", "3.1(b)", "3.1(c)", "3.1(e)", sums.BY_OPERATOR)  # the last only if GSTR-1 has such sales
 INWARD_RC = "3.1(d)"
@@ -271,16 +292,17 @@ def outward(sheet: Sheet) -> list[dict]:
     for r in rows:
         if set(r["cells"]) & set(HEADS):  # the others are entered with their value only
             r["cells"]["tax"] = {"value": sum((r["cells"][h]["value"] or ZERO for h in HEADS if h in r["cells"]), ZERO), "editable": False}
-    return [_block(rows, (*sums.VALUES, "tax"), notes=("* where tax is paid by the E-commerce operator", NETTING, correction_note(ret), ims_issued.note(ret), _fixed_note(ret, "3.1"),
+    return [_block(rows, (*sums.VALUES, "tax"), first="Nature of Supplies", said={"value": "Total Taxable Value"}, quiet=True, notes=(NETTING, "^ Only where the E-commerce operator pays the tax.", correction_note(ret), ims_issued.note(ret), _fixed_note(ret, "3.1"),
                                 filled and "Sales with reverse charge come over with their value only: the customer pays that tax. " + ("" if sums.BY_OPERATOR in filled else "GSTR-1 has nothing under 'Operator pays the tax u/s 9(5)', so that row is typed.")))]
 
 
-ITC_AVAILABLE = [("4(A)(1)", "Import of Goods", ("igst", "cess")), ("4(A)(2)", "Import of Services", ("igst", "cess")), ("4(A)(3)", "Other inward supplies liable to reverse charge", HEADS), ("4(A)(4)", "ISD credits", HEADS), ("4(A)(5)", "Others", HEADS)]
-ITC_REVERSED = [("4(B)(1)", "As per rules 38, 42, 43 and s.17(5)", HEADS), ("4(B)(2)", "Others", HEADS)]
+ITC_AVAILABLE = [("4(A)(1)", "Import of Goods", ("igst", "cess")), ("4(A)(2)", "Import of Services", ("igst", "cess")), ("4(A)(3)", "Other Inward supplies liable to reverse charge", HEADS), ("4(A)(4)", "ISD credits", HEADS), ("4(A)(5)", "Others", HEADS)]
+ITC_REVERSED = [("4(B)(1)", "As per rules 38, 42 & 43 of CGST Rules and section 17(5)", HEADS), ("4(B)(2)", "Others", HEADS)]
 ITC_OTHER = [("4(D)(1)", "ITC reversed earlier - reclaimed now", HEADS), ("4(D)(2)", "Ineligible ITC u/s 16(4) & ITC restricted due to State mismatch", HEADS)]
 
 
 RECONCILED = "Net ITC Available (after reconciliation)"
+ONLY_2B = "Rule 36(4): credit can be taken only for what is in GSTR-2B. What the reconciliation leaves is entered under 'ITC available'."
 
 
 def suggested_itc(ret: GstReturn) -> dict[str, dict]:
@@ -304,10 +326,10 @@ def itc(sheet: Sheet) -> list[dict]:
     available, reversed_ = itc_values(sheet)
     given = suggested_itc(sheet.ret)
     line = lambda of: [{**sheet.row(key, said, columns, given.get(key), from_="the reconciliation with GSTR-2B"), "ref": key} for key, said, columns in rows_of(of, sheet.ret)]  # noqa: E731
-    return [_block([heading("ITC available"), *line(ITC_AVAILABLE), shown("4(A)", "Total", available, "sub"), heading("ITC Reversed"), *line(ITC_REVERSED), shown("4(B)", "Total", reversed_, "sub"),
-                    {**shown("4(C)", "Net ITC Available", itc_net(sheet), "total"), "ref": "4(C)"}, heading("Other Details"), *line(ITC_OTHER),
-                    _reconciled(sheet)], HEADS,
-                   notes=("ITC reclaimed now is also part of 'Others' under ITC available. The row under Other Details only tells the portal how much of it is.",)), *_ledgers(sheet)]
+    return [_block(totalled([heading("ITC available"), *line(ITC_AVAILABLE), shown("4(A)", "Total", available, "sub"), heading("ITC Reversed"), *line(ITC_REVERSED), shown("4(B)", "Total", reversed_, "sub"),
+                    {**shown("4(C)", "Net ITC Available", itc_net(sheet), "total"), "ref": "4(C)"}, blank("-1"), heading("Other Details"), *line(ITC_OTHER),
+                    blank("-2"), _reconciled(sheet)]), (*HEADS, "tax"), said={"tax": "Total"}, quiet=True,
+                   notes=(ONLY_2B, "ITC reclaimed now is also part of 'Others' under ITC available. The row under Other Details only tells the portal how much of it is.",)), *_ledgers(sheet)]
 
 
 def _ledgers(sheet: Sheet) -> list[dict]:
@@ -351,7 +373,7 @@ def _reconciled(sheet: Sheet) -> dict:
     off = off_reconciled(sheet)
     if off:
         note += f" Net ITC Available above is different: {said_off(off)}."
-    return {**shown("reconciled", f"{RECONCILED}: GSTR-2B vs Books, {period.label}, {made}", result["total"], "sub", note), "go": "reconcile"}
+    return {**shown("reconciled", RECONCILED, result["total"], "sub", f"GSTR-2B vs Books, {period.label}, {made}. {note}"), "go": "reconcile", "off": bool(off)}
 
 
 EXEMPT_INWARD = [("5(1)", "Composition, Exempt and Nil rated supplies"), ("5(2)", "Non-GST supplies")]
@@ -364,21 +386,32 @@ def exempt_inward(sheet: Sheet) -> list[dict]:
     rows.append(shown("total", "Total", {c: sum((of[c] for of in held.values()), ZERO) for c in WHERE_FROM}, "total"))
     for r in rows:
         r["cells"]["total"] = {"value": sum((r["cells"][c]["value"] or ZERO for c in WHERE_FROM), ZERO), "editable": False}
-    return [{"title": "", "ref": "5", "columns": [*({"name": c, "label": f"{said} supplies"} for c, said in WHERE_FROM.items()), {"name": "total", "label": "Total"}], "rows": rows, "notes": []}]
-
-
-TO_CHANGE = "Once GSTR-1 is filed: to change, file GSTR-1A."
-
-
-def typed_inter_state(ret: GstReturn):
-    """Refuses to have rows of table 3.2 entered while they come from GSTR-1."""
-    if states_fixed(ret):
-        raise BusinessRuleError(f"These rows come from GSTR-1. Correct them there. {TO_CHANGE}", code="read_only")
-    if inter_state(ret) is not None:
-        raise BusinessRuleError("These rows come from GSTR-1. Correct them there." if by_itself(ret) else "These rows come from GSTR-1. Turn off 'Auto-fill values based on GSTR-1 data' to type them.")
+    return [{"title": "", "ref": "5", "first": "Nature of Supply", "columns": [*({"name": c, "label": said} for c, said in WHERE_FROM.items()), {"name": "total", "label": "Total"}], "rows": rows, "notes": []}]
 
 
 KINDS = [v for v, _ in GstInterState._meta.get_field("customer_kind").choices]
+
+
+def states_of(ret: GstReturn) -> list[dict]:
+    """Table 3.2 as it stands: what the sales give, each row as it was typed over, and what was only typed. "row" is what was
+    typed, "given" what the sales have; the figures beside them are those that hold."""
+    given = {(r["customer_kind"], r["place_of_supply"]): r for r in inter_state(ret) or []}
+    typed = {(r.customer_kind, r.place_of_supply): r for r in GstInterState.objects.filter(ret=ret)} if ret.pk else {}
+    order = {code: i for i, (code, _) in enumerate(lists.pairs(lists.STATE))}
+    out = []
+    for key in sorted({*given, *typed}, key=lambda k: (KINDS.index(k[0]), order.get(k[1], len(order)), k[1])):
+        row, of = typed.get(key), given.get(key)
+        held = {"taxable_value": row.taxable_value, "igst": row.igst} if row else {v: of[v] for v in ("taxable_value", "igst")}
+        out.append({"customer_kind": key[0], "place_of_supply": key[1], **held, "row": row, "given": of})
+    return out
+
+
+def states_to_send(ret: GstReturn) -> list[dict]:
+    """Table 3.2 of the file for the portal. Where the portal takes it from GSTR-1, what is typed here is for checking only and
+    never goes into the file."""
+    if states_fixed(ret):
+        return inter_state(ret) or []
+    return [{k: r[k] for k in ("customer_kind", "place_of_supply", "taxable_value", "igst")} for r in states_of(ret)]
 
 
 def inter_state(ret: GstReturn) -> list[dict] | None:
@@ -478,12 +511,13 @@ def challans_paid(ret: GstReturn) -> dict[str, dict]:
     return out
 
 
-CREDIT_OF = {"igst": "IGST", "cgst": "Central", "sgst": "State", "cess": "Cess"}
+CREDIT_OF = {"igst": "IGST", "cgst": "Central Tax", "sgst": "State Tax", "cess": "Cess"}
+SET_OFF_HOW = "Tax that came out below zero in an earlier period is taken off first. Then credit is used, IGST credit before the others. Cash pays what is left, and all of the reverse charge tax."
 PLANNING = "For planning only: how much cash will be needed. It is not sent to the portal, which works out its own set-off."
 
 
 def _uses(sheet: Sheet, best: dict) -> list[dict]:
-    return [{"key": f"6.use.{c}", "label": f"{CREDIT_OF[c]} ITC", "cells": {t: sheet.worked(f"6.use.{c}.{t}", f"{CREDIT_OF[c]} credit against {NAMES[t]}", best[c, t], "use") for t in taxes}} for c, taxes in USES.items()]
+    return [{"key": f"6.use.{c}", "label": f"{CREDIT_OF[c]} ITC", "level": 2, "pink": True, "cells": {t: sheet.worked(f"6.use.{c}.{t}", f"{CREDIT_OF[c]} credit against {NAMES[t]}", best[c, t], "use") for t in taxes}} for c, taxes in USES.items()]
 
 
 def _worked_row(sheet: Sheet, key: str, field: str, said: str, values: dict, group: str, note: str = "", kind: str = "") -> dict:
@@ -493,7 +527,8 @@ def _worked_row(sheet: Sheet, key: str, field: str, said: str, values: dict, gro
 
 
 def setoff_form(sheet: Sheet) -> list[dict]:
-    """In three parts: the set-off as the form has it, what the cash balance is made of, and how the interest is worked out."""
+    """In four parts: the set-off as the form has it, what it comes to, what the cash balance is made of, and how the interest is
+    worked out."""
     ret, n = sheet.ret, set_off(sheet)
     whole = {"whole": True, "low": 0}
     ontime = ret.due_date and rules.applies("no_interest_on_ledger_cash", ret.due_date)
@@ -503,23 +538,30 @@ def setoff_form(sheet: Sheet) -> list[dict]:
     split = sheet.why(c["key"] for r in uses for c in r["cells"].values())
     wrong = wrong_split(n)
     from_portal = any(v is not None for v in n["of_portal"].values())
-    rows = [
-        heading("Credit"), sheet.row("6.open", "ITC Opening balance", HEADS, **whole), _worked_row(sheet, "current", "6.current", "Current period ITC", n["of_period"], "current", "Net ITC Available, in whole rupees"),
-        heading("Cash available"), sheet.row("6.cash", "Tax", HEADS, **whole), sheet.row("6.cashint", "Interest", HEADS, low=0), sheet.row("6.cashfee", "Late Fee", ("cgst", "sgst"), **whole),
-        heading("Tax"), _worked_row(sheet, "tax", "6.tax", "Outward Tax Payable", n["outward_tax"], "tax"),
-        _worked_row(sheet, "negative", carried.NEGATIVE["out"], "Negative Liability of previous period", n["brought"]["out"], "negative", "Tax that came out below zero earlier. It is taken off before any credit is used"),
-        *([shown("beyond", "ITC reversed beyond the credit", n["beyond"], note="More is reversed than there is credit, so the rest is owed like tax")] if any(n["beyond"].values()) else []),
-        shown("net", "Net Tax Payable", n["tax"], "sub"),
-        {**heading("ITC set off"), "change": "" if sheet.locked else "use", "note": ". ".join(x for x in ("IGST credit goes first and fully: against IGST, then Central and State Tax in any split. The split that needs the least cash is proposed", split, wrong and f"This split is not allowed any more: {wrong}") if x)}, *uses,
-        shown("after", "Outward tax paid in cash", n["after"], "sub", "What the credit leaves"),
-        *([_worked_row(sheet, "negative_rc", carried.NEGATIVE["reverse"], "Negative reverse charge liability of previous period", n["brought"]["reverse"], "negative_rc")] if any(n["negative_rc"].values()) or any(n["brought"]["reverse"].values()) else []),
-        shown("reverse", "Reverse charge tax", n["reverse"], note="Always in cash, never from credit"), shown("cash_tax", "Tax Paid in cash", n["cash_tax"], "total"),
-        {**sheet.row("6.interest", "Interest payable", HEADS, {h: n["counted"][h] if n["of_portal"][h] is None else n["of_portal"][h] for h in HEADS}, low=0, from_="the portal" if from_portal else f"{rate:f}% a year on the tax paid in cash. {said}"),
-         "note": "As the portal shows it: see below" if from_portal else f"{said}. How it is worked out is below"},
-        sheet.row("6.fee", "Late Fee payable", ("cgst", "sgst"), **whole),
+    rows = totalled([
+        sheet.row("6.open", "ITC Opening balance", HEADS, **whole), _worked_row(sheet, "current", "6.current", "Current period ITC", n["of_period"], "current", "Net ITC Available, in whole rupees"),
+        heading("Cash - available Balance"), *within(1, sheet.row("6.cash", "Tax", HEADS, **whole), sheet.row("6.cashint", "Interest", HEADS, low=0), sheet.row("6.cashfee", "Late Fee", ("cgst", "sgst"), **whole)),
+        {**heading("Tax payable & Set off"), "note": SET_OFF_HOW},
+        *within(1, {**_worked_row(sheet, "tax", "6.tax", "Outward Tax Payable", n["outward_tax"], "tax"), "pink": True},
+                {**_worked_row(sheet, "negative", carried.NEGATIVE["out"], "Negative Liability of previous tax period", n["brought"]["out"], "negative", "Tax that came out below zero earlier. It is taken off before any credit is used"), "pink": True},
+                *([shown("beyond", "ITC reversed beyond the credit", n["beyond"], note="More is reversed than there is credit, so the rest is owed like tax")] if any(n["beyond"].values()) else []),
+                shown("net", "Net Tax Payable", n["tax"], "sub"),
+                {**heading("ITC set off:"), "change": "" if sheet.locked else "use", "off": bool(wrong),
+                 "note": ". ".join(x for x in ("IGST credit goes first and fully: against IGST, then Central and State Tax in any split. The split that needs the least cash is proposed", split, wrong and f"This split is not allowed any more: {wrong}") if x)}),
+        *uses,
+        *within(1, {**shown("after", "Outward tax Paid in cash", n["after"], "sub", "What the credit leaves"), "pink": True},
+                *([_worked_row(sheet, "negative_rc", carried.NEGATIVE["reverse"], "Negative reverse charge liability of previous period", n["brought"]["reverse"], "negative_rc")] if any(n["negative_rc"].values()) or any(n["brought"]["reverse"].values()) else []),
+                shown("reverse", "Reverse charge tax", n["reverse"], note="Always in cash, never from credit")),
+        heading("Others set off"),
+        *within(2, {**sheet.row("6.interest", "Interest payable", HEADS, {h: n["counted"][h] if n["of_portal"][h] is None else n["of_portal"][h] for h in HEADS}, low=0, from_="the portal" if from_portal else f"{rate:f}% a year on the tax paid in cash. {said}"),
+                    "note": "As the portal shows it: see below" if from_portal else f"{said}. How it is worked out is below"},
+                sheet.row("6.fee", "Late Fee payable", ("cgst", "sgst"), **whole)),
+    ])
+    result = totalled([  # what follows from it: the form of the portal has no such rows
+        shown("cash_tax", "Tax Paid in cash", n["cash_tax"], "total"),
         shown("from_ledger", "Cash set off", n["from_ledger"], note="Tax, interest and late fee each from its own balance"), shown("short", "Shortfall (make payment)", n["short"], "total", _short_of(n)), shown("left", "ITC Closing balance carried forward", n["left"], "sub"),
         *([shown("carried", "Negative Liability carried forward", n["carried"], "sub")] if any(n["carried"].values()) else []),
-    ]
+    ])
     balance = [
         shown("typed", "Cash available: Tax, as entered above", sheet.heads("6.cash")), sheet.row("6.tds", "TDS Credit", ("igst", "cgst", "sgst"), **whole), sheet.row("6.tcs", "TCS Credit", ("igst", "cgst", "sgst"), **whole),
         *([shown("before", "Paid with PMT-06 for this quarter", n["before"], note=", ".join(f"{p.period.end:%B}" for p in paid_before(ret)))] if ret.period_type == QUARTER else []),
@@ -534,7 +576,8 @@ def setoff_form(sheet: Sheet) -> list[dict]:
         {**sheet.row("6.portalint", "Interest as the portal shows it", HEADS, low=0), "note": "The portal's figure is final. Entered here, it is taken above"},
         shown("off", "Difference (portal less worked out here)", difference),
     ]
-    return [_block(rows, HEADS, notes=(PLANNING, "Whole rupees only, except interest.")), _block(balance, HEADS, title="Cash balance: how it is made up"), _block(interest, HEADS, title="Interest: how it is worked out")]
+    whole_tax = (*HEADS, "tax")
+    return [_block(rows, whole_tax, said={"tax": "Total"}, quiet=True, notes=(PLANNING, "Whole rupees only, except interest.")), _block(result, whole_tax, title="What this comes to", said={"tax": "Total"}), _block(balance, HEADS, title="Cash balance: how it is made up"), _block(interest, HEADS, title="Interest: how it is worked out")]
 
 
 PARTS = {"tax": "Tax", "interest": "Interest", "fee": "Late fee"}
@@ -558,7 +601,8 @@ def wrong_split(n: dict) -> str:
 
 # ---------------------------------------------------------------- CMP-08 and GSTR-4
 
-COMPOSITION_ROWS = [("EXEMPT", "Supplier other than taxable supplies"), ("TRADER", "Manufacturer / Supplier (other than below)"), ("FOOD", "Supplier of food/drink for human use [6(b) of Sch. II]"), ("SERVICES", "Suppliers covered u/s 10(2A)")]
+RATE_OF_TAX = "Rate of Tax(%)"
+COMPOSITION_ROWS = [("EXEMPT", "Supplier - other than taxable supplies"), ("TRADER", "Manufacturer / Supplier (other than below)"), ("FOOD", "Supplier of food/drink for human use [6(b) of Schedule II]"), ("SERVICES", "Suppliers covered u/s 10(2A)")]
 INWARD_ROWS = [("in.B2B", "B2B RC"), ("in.URD", "URD RC"), ("in.IMPS", "Import of Services")]
 
 
@@ -587,7 +631,7 @@ def cmp08_values(sheet: Sheet) -> dict:
 
 def percent_of(category: str, on: dt.date) -> str:
     try:
-        return f"{rules.value('composition_rate', on, category).normalize():f}%"
+        return f"{rules.value('composition_rate', on, category).normalize():f}"
     except BusinessRuleError:
         return "-"
 
@@ -595,7 +639,7 @@ def percent_of(category: str, on: dt.date) -> str:
 def cmp08(sheet: Sheet) -> list[dict]:
     ret, n = sheet.ret, cmp08_values(sheet)
     if ret.nil:
-        return [_block([shown("total", "Tax & Interest payable", dict.fromkeys(HEADS, ZERO), "total")], HEADS, notes=("A nil statement: no supplies, no inward supplies with reverse charge and no tax in the quarter.",))]
+        return [_nil_statement(ret)]
     outs = []
     for k, said in COMPOSITION_ROWS:
         row = sheet.row(f"out.{k}", said, ("value",), low=0)
@@ -604,9 +648,29 @@ def cmp08(sheet: Sheet) -> list[dict]:
         outs.append(row)
     services = {**sheet.row("services", "Of these, services (not taken to return)", ("value",), low=0), "note": "For the limit on services of a composition taxpayer"}
     late = f"{n['late']} days late, on {pay_day(ret):%d-%m-%Y}" if n["late"] else f"Due on {ret.due_date:%d-%m-%Y}"
-    return [_block(outs + [services], title="Outward Supplies", ref="3(1)"), _block([sheet.row(k, said, ("value", "igst", "cess") if k == "in.IMPS" else sums.VALUES, twins=True, low=0) for k, said in INWARD_ROWS], title="Inward Supplies with reverse charge", ref="3(2)"),
-            _block([shown("due", "Total Tax payable", n["due"], "sub"), {**sheet.row("interest", "Interest payable", HEADS, n["counted"], low=0, from_="the days after the due date"), "note": late}, shown("total", "Tax & Interest payable", n["total"], "total"),
-                    sheet.row("paid", "Tax & Interest paid", HEADS, low=0)], HEADS, title="Tax", ref="3(3) to 3(5)", notes=("Composition tax is paid in cash. There is no credit to set off.",))]
+    rows = [*outs, heading("Inward Supplies"), *within(1, *(sheet.row(k, said, ("value", "igst", "cess") if k == "in.IMPS" else sums.VALUES, twins=True, low=0) for k, said in INWARD_ROWS)),
+            shown("due", "Total Tax payable", n["due"], "sub"), {**sheet.row("interest", "Interest payable", HEADS, n["counted"], low=0, from_="the days after the due date"), "note": late}, shown("total", "Tax & Interest payable", n["total"], "total"),
+            sheet.row("paid", "Tax & Interest paid", HEADS, low=0)]
+    return [{**_statement(rows), "notes": ["Inward supplies: only those on which the client pays the tax by reverse charge. Composition tax is paid in cash. There is no credit to set off."]},
+            _block([services], ("value",), title="Not taken to the return", first="For the limit on services", quiet=True)]
+
+
+def _statement(rows: list[dict]) -> dict:
+    """The quarterly statement as one table."""
+    return {**_block(totalled(rows), (*sums.VALUES, "tax"), ref="3", first="Outward Supplies", quiet=True), "rate_label": RATE_OF_TAX}
+
+
+def _nil_statement(ret: GstReturn) -> dict:
+    """The same rows, and nothing can be typed in them."""
+    none, no_tax = dict.fromkeys(sums.VALUES, ZERO), dict.fromkeys(HEADS, ZERO)
+    rows = [{**shown(f"out.{k}", said, none), "rate": percent_of(k, ret.period_end)} for k, said in COMPOSITION_ROWS]
+    rows += [heading("Inward Supplies"), *within(1, *(shown(k, said, none) for k, said in INWARD_ROWS)), shown("due", "Total Tax payable", no_tax, "sub"), shown("interest", "Interest payable", no_tax), shown("total", "Tax & Interest payable", no_tax, "total"), shown("paid", "Tax & Interest paid", no_tax)]
+    return {**_statement(rows), "notes": ["A nil statement: no supplies, no inward supplies with reverse charge and no tax in the quarter."]}
+
+
+def nil_question(ret: GstReturn) -> dict:
+    """What stands over the statement, with the list it is answered from."""
+    return {"label": lists.NAMES[lists.NIL_STATEMENT], "value": "yes" if ret.nil else "no", "options": lists.options(lists.NIL_STATEMENT)}
 
 
 def gstr4_outward(sheet: Sheet) -> list[dict]:
@@ -622,7 +686,7 @@ def gstr4_outward(sheet: Sheet) -> list[dict]:
         row["cells"].update({h: {"value": v, "editable": False} for h, v in tax.items()})
         rows.append(row), taxes.append(tax)
     inward = dict.fromkeys(HEADS, ZERO)
-    for g in GstInward.objects.filter(ret=ret).exclude(inward_kind="B2B").prefetch_related("lines"):
+    for g in GstInward.objects.filter(ret=ret).exclude(inward_kind__in=("B2B", "URDN")).prefetch_related("lines"):
         for x in g.lines.all():
             for h in HEADS:
                 inward[h] += getattr(x, h) + (x.state_cess if h == "cess" else ZERO)
@@ -638,7 +702,7 @@ def gstr4_outward(sheet: Sheet) -> list[dict]:
         note = "Only this GSTIN. Aggregate turnover is that of all GSTINs of the PAN: add the others." if turnover is not None else "Of all GSTINs of the PAN."
     last = sheet.row("turnover", f"Aggregate turnover of FY {fy}", ("value",), None if turnover is None else {"value": turnover}, low=0, from_=from_)
     last["note"] = note
-    return [_block([last], ("value",), title="Last year", ref="3"), _block(rows, ("value", "cgst", "sgst"), title="Rate-wise Outward supplies", ref="6", notes=("A total for each rate, without customers. It starts from the four quarterly statements.",)),
+    return [_block([last], ("value",), title="Last year", ref="3"), {**_block(rows, ("value", "cgst", "sgst"), title="Rate-wise Outward supplies", ref="6", notes=("A total for each rate, without customers. It starts from the four quarterly statements.",)), "rate_label": RATE_OF_TAX},
             _block([shown("inward", "Tax on inward supplies with reverse charge", inward), shown("due", "Tax of the year", due, "sub"), shown("stated", "Declared with CMP-08", stated), shown("rest", "Still payable (negative: declared too much)", {h: due[h] - stated[h] for h in HEADS}, "total")],
                    HEADS, title="Against the quarterly statements", ref="5")]
 

@@ -311,6 +311,25 @@ Files: `backend/apps/tds/demo.py`, `demo.json`, `management/commands/seed_tds_de
 
 Surrender Registration: not needed. Format Wizard: the matching of the columns of one's own Excel (5T). Paste from Excel: in every table (2T). View previous returns: the quarters of every year on the page of the TAN (2T). PDF Digital Signer and Merge: no route for a DSC, files go out and come back; Part A and B are joined (8T). User Generated List: not built; the filters of the lists and the nine reports are there. **Transaction Based Report: not built, please say what it is needed for.** Form 12BA: with Part B (8T). NIL return: 6T. Online Correction: TRACES only, a person does it there. Add Challan: type C9 (7T).
 
+## After the manager's video of 28-12-2026
+
+The video (157 seconds, no sound) walks through Winman's entry screens for Tax Year 2026-27: forms 138, 140, 144 and 143, quarter by quarter, with the tabs Deductor, Deductees, Challans and Deductions. All of these were here already (2T). They were compared screen by screen. What differed, and what was done:
+
+- **The old number beside the new one**: "138 (24Q)", "140 (26Q)", "144 (27Q)", "143 (27EQ)" in the Form box and in the line under the head of a return, and in the list of forms of a TAN. The old number is read from the row of the same purpose under the Act before (`law.earlier_number`); none is written in code. A year of the old forms shows no second number.
+- **Surcharge and cess apart on 138 and 144**, on a challan and on a deduction, as on 24Q and 27Q. Section 4.3 of the prompt had them for the old forms only, because the official format of 2026-27 has one figure for the three. They are boxes one may leave empty. In the return file the three are written as their sum (challan: "Total tax Deducted"; row: "Total Tax Deducted" and "Total Tax Deposited"). The payment codes of a challan add up to its tax, as before. 140 and 143 still take one figure. The official utility (FVU 1.2) takes a 138 and a 144 made this way without an error.
+- **A firm without a TAN** saw only tiles with zeros on the TDS page and did not find the screens. It now reads how to begin: add the TAN, pick the form and the quarter, fill the tabs in turn.
+
+Left as they are, and why:
+
+- Building and City of the deductor for 2026-27: the official format has no place for them (it has Post office, District and Country). The building is typed with the door number.
+- "Details for Form 123 [12BA]" on the employee: here the statement of perquisites is made from the Salary tab.
+- The Salary tab is there in every quarter, with a note; Winman shows it in quarter 4 only.
+- "Bank Codes": here the BSR codes used before are offered. There is no serial "ID No." column on employees and deductions.
+
+Files: `backend/apps/tds/law.py`, `returns.py`, `challans.py`, `deductions.py`, `making/writer.py`; `frontend/src/tdsApi.ts`, `pages/Tds.tsx`, `pages/TdsReturn.tsx`, `pages/TdsTan.tsx`. No migration and no seeding.
+
+Tests: `tests/test_tds_known_numbers.py`, 13 tests, two of them with the official utility. All tests of income tax, GST and TDS in one run: **1,693 tests, 1,692 passed**. The one that did not is the stopwatch of `test_6_6_five_hundred_rows_are_quick` (6.8 seconds against 5, with the PC busy for the whole run; 1.9 and 3.0 seconds for the test when run by itself, twice). Its count of database questions passed (28-12-2026).
+
 ## Decisions (tell me if one should be different)
 
 1. Code 1011 is, in the official list, the joint development agreement (table 3(ii)), not the purchase of property as the prompt has it. Property is reported in Form 141 only, so its code stays empty.

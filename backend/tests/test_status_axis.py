@@ -225,7 +225,7 @@ def test_no_rate_or_limit_is_typed_into_the_code():
     root = Path(__file__).resolve().parents[1] / "apps"
     banned = {75000, 50000, 60000, 12500, 1.25, 0.22, 0.35, 0.30, 0.12, 0.04, 125000, 150000, 200000, 400000, 250000, 1200000, 500000,
               30000, 25000, 15000, 1500, 750000, 2000000, 2500000, 3500000, 0.14, 0.10, 12.5, 18.5}
-    seeds = {"seed_data.py", "sheet_seed.py", "picker_catalogue.py", "seed_taxrules.py"}
+    seeds = {"seed_data.py", "seed_lists.py", "sheet_seed.py", "picker_catalogue.py", "seed_taxrules.py"}
     allowed = {("parser.py", "0.12"), ("parser.py", "0.10"), ("parser.py", "0.35"), ("parser.py", "0.30")}  # confidence of a reading, not tax
     found = []
     for path in root.rglob("*.py"):

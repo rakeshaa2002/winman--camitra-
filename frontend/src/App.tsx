@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, auth } from "./api";
 import Login from "./pages/Login";
 import Clients from "./pages/Clients";
@@ -23,7 +23,6 @@ import GstMasters from "./pages/GstMasters";
 import { GstComparison, GstOnlyIn2a } from "./pages/GstChecks";
 import GstHome from "./pages/GstHome";
 import GstIms from "./pages/GstIms";
-import GstReconcile from "./pages/GstReconcile";
 import GstScreen from "./pages/GstScreen";
 import Tds from "./pages/Tds";
 import TdsBring from "./pages/TdsBring";
@@ -105,6 +104,13 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** The purchases are a table of the return now. What led to their page before leads there still. */
+function ToPurchases() {
+  const { id } = useParams(), p = new URLSearchParams(useLocation().search);
+  p.set("table", p.get("only") || (p.get("view") === "notes" ? "P_NOTES" : "P_B2B")); p.delete("only");
+  return <Navigate to={`/gst/${id}?${p}`} replace />;
+}
+
 function Private({ children }: { children: React.ReactNode }) {
   if (!auth.token) return <Navigate to="/login" replace />;
   return <Shell>{children}</Shell>;
@@ -149,7 +155,7 @@ export default function App() {
       <Route path="/gst/imports/:id" element={<Private><GstImport /></Private>} />
       <Route path="/gst/:id" element={<Private><GstScreen /></Private>} />
       <Route path="/gst/:id/home" element={<Private><GstHome /></Private>} />
-      <Route path="/gst/:id/reconcile" element={<Private><GstReconcile /></Private>} />
+      <Route path="/gst/:id/reconcile" element={<ToPurchases />} />
       <Route path="/gst/:id/ims" element={<Private><GstIms /></Private>} />
       <Route path="/gst/:id/comparison" element={<Private><GstComparison /></Private>} />
       <Route path="/gst/:id/only-in-2a" element={<Private><GstOnlyIn2a /></Private>} />

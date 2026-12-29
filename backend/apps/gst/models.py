@@ -65,7 +65,6 @@ PORTAL_STATES = [(NOT_SENT, "Not on the portal"), (SENT, "On the portal"), (EDIT
 WHITE, YELLOW, PINK = "white", "yellow", "pink"
 
 WITH_TAX, WITHOUT_TAX = ("SEWP", "EXPWP", "WPAY"), ("SEWOP", "EXPWOP", "WOPAY")  # zero-rated supplies, by whether tax was paid on them
-SUPPLY_TYPES = [("R", "Regular"), ("SEWP", "SEZ, with payment of tax"), ("SEWOP", "SEZ, without payment of tax"), ("DE", "Deemed export")]
 
 GST_PORTAL, EINVOICE_PORTAL, GSP_PORTAL = "GST_PORTAL", "EINVOICE_PORTAL", "GSP"
 PORTALS = [(GST_PORTAL, "GST portal"), (EINVOICE_PORTAL, "e-Invoice portal"), (GSP_PORTAL, "GST Suvidha Provider")]
@@ -96,6 +95,26 @@ def money(**kwargs):
 
 def percent(**kwargs):
     return models.DecimalField(max_digits=7, decimal_places=3, default=0, **kwargs)
+
+
+class Listed(models.CharField):
+    """A column with a dropdown. What can be chosen is in the table of lists (GstListItem, lists.py) under this number, so it is
+    not written down here a second time; for the database it is a text like any other."""
+    def __init__(self, *args, of: str = "", **kwargs):
+        self.of = of
+        super().__init__(*args, **kwargs)
+
+    def deconstruct(self):
+        name, _, args, kwargs = super().deconstruct()
+        return name, "django.db.models.CharField", args, kwargs
+
+    def said(self, value) -> str:
+        from . import lists
+        return next((found for code in self.of.split() if (found := lists.said(code, value)) != str(value)), str(value or ""))
+
+    def contribute_to_class(self, cls, name, **kwargs):
+        super().contribute_to_class(cls, name, **kwargs)
+        setattr(cls, f"get_{name}_display", lambda row: self.said(getattr(row, name)))
 
 
 def once_at_a_time(name: str, *same: str) -> ExclusionConstraint:
@@ -149,17 +168,26 @@ class GstState(BaseModel):
         return f"{self.code} {self.name}"
 
 
-class GstUnit(BaseModel):
-    """Units of quantity the portal knows (UQC)."""
-    code = models.CharField(max_length=3, unique=True)
-    name = models.CharField(max_length=40)
+class GstListItem(BaseModel):
+    """One entry of one dropdown: its place, its text, and what is stored for it and sent to the portal. See lists.py."""
+    SOURCES = [("S", "Seen on a screen"), ("V", "Seen in a video"), ("L", "From the rules or the portal"), ("A", "Provisional, to be asked"), ("H", "Added by hand")]
+
+    list_code = models.CharField(max_length=8)
+    sort_order = models.PositiveSmallIntegerField()
+    label = models.CharField(max_length=160, blank=True, default="")
+    portal_code = models.CharField(max_length=30, blank=True, default="", help_text="What is stored, and sent to the portal where it is sent")
+    valid_from = models.DateField()
+    valid_to = models.DateField(null=True, blank=True)
+    source = models.CharField(max_length=1, choices=SOURCES, default="H")
+    note = models.CharField(max_length=300, blank=True, default="", help_text="The law behind it, or what a CA has to confirm")
 
     class Meta:
-        db_table = "gst_unit"
-        ordering = ["name"]
+        db_table = "gst_list_item"
+        ordering = ["list_code", "sort_order"]
+        constraints = [once_at_a_time("gst_list_item_once_at_a_time", "list_code", "portal_code"), in_order("gst_list_item_dates")]
 
     def __str__(self):
-        return f"{self.code} {self.name}"
+        return f"{self.list_code} {self.label}"
 
 
 class GstFormRule(BaseModel):
@@ -501,6 +529,7 @@ class GstReturn(_ForAPeriod):
     set_off_ref = models.CharField(max_length=40, blank=True, default="", help_text="Debit entry number of the set-off")
     completed_at = models.DateTimeField(null=True, blank=True)
     optional_items = models.BooleanField(default=False, help_text="Annual forms: the items that are optional in this year are entered too")
+    hidden = models.BooleanField(default=False, help_text="GSTR-1A, IFF: the tick on the screen was taken away. What is in it stays")
     with_9c = models.BooleanField(null=True, blank=True, help_text="GSTR-9: whether GSTR-9C has to be furnished, as long as the turnover is not known. Blank: not said")
     frozen = models.JSONField(null=True, blank=True, help_text="Annual forms: every figure as it was filed. GSTR-3B: the sales it was checked with, and what it leaves to the next one. What was worked out from other returns stays what it was")
 
@@ -519,23 +548,32 @@ class GstReturn(_ForAPeriod):
         return self.requests.filter(status__in=UNANSWERED, released_at=None)
 
     def shut(self) -> str:
-        """GSTR-1A and GSTR-9C: why nothing can be entered in it. GSTR-1A corrects what was filed, so there has to be a filed
-        GSTR-1 of its period, and it closes with GSTR-3B. GSTR-9C is held against GSTR-9 as it was filed. For every other form,
-        and while it is open: ''."""
+        """GSTR-1A and GSTR-9C: why nothing can be entered in it. GSTR-1A closes with GSTR-3B; before GSTR-1 is filed it can be
+        prepared, but not sent (early()). GSTR-9C is held against GSTR-9 as it was filed. For every other form, and while it is
+        open: ''."""
         if self.form == "GSTR9C":
             first = GstReturn.objects.filter(registration=self.registration_id, form="GSTR9", period_start=self.period_start, period_end=self.period_end).first()
             if first is None or first.filed_on is None:
                 return f"GSTR-9 {self.period.label} is not filed yet. The portal opens GSTR-9C only after it, and GSTR-9C is held against it as it was filed."
         if self.form != "GSTR1A":
             return ""
-        held = {r.form: r for r in GstReturn.objects.filter(registration=self.registration_id, form__in=("GSTR1", "GSTR3B"), period_start=self.period_start, period_end=self.period_end)}
-        first, summary = held.get("GSTR1"), held.get("GSTR3B")
+        summary = self._beside("GSTR3B")
         if summary is not None and summary.filed_on:
             return (f"{summary} was filed on {summary.filed_on:%d-%m-%Y}, and GSTR-1A can only be filed before it. Correct what was filed by an amendment in GSTR-1 of a later period. "
                     "If GSTR-1A was filed on the portal before that, take back here that GSTR-3B was filed, enter GSTR-1A, and record both.")
-        if first is None or first.filed_on is None:
-            return f"GSTR-1 {self.period.label} is not filed yet. Correct it there: GSTR-1A is for what was filed."
         return ""
+
+    def early(self) -> str:
+        """GSTR-1A: why it cannot be uploaded yet, although it can be prepared. It corrects what was filed, so there has to be a
+        filed GSTR-1 of its period. For every other form: ''."""
+        if self.form != "GSTR1A":
+            return ""
+        first = self._beside("GSTR1")
+        return "" if first is not None and first.filed_on else f"GSTR-1 {self.period.label} is not filed yet. GSTR-1A is for what was filed: it can be prepared here, and uploaded after GSTR-1 is filed."
+
+    def _beside(self, form: str) -> GstReturn | None:
+        """The return of another form for the same period."""
+        return GstReturn.objects.filter(registration=self.registration_id, form=form, period_start=self.period_start, period_end=self.period_end).first()
 
     def lock(self) -> dict | None:
         """Why nothing in it can be changed just now, and where to go about it. None: it can be changed."""
@@ -917,7 +955,7 @@ class GstInvoice(EInvoiced, Amendment, PortalRow):
     doc_date = models.DateField()
     counterparty_name = models.CharField(max_length=200, blank=True, default="")
     place_of_supply = models.CharField(max_length=2)
-    supply_type = models.CharField(max_length=6, default="R", choices=SUPPLY_TYPES)
+    supply_type = Listed(max_length=6, default="R", of="DD-23")
     reverse_charge = models.BooleanField(default=False)
     igst_same_state = models.BooleanField(default=False, help_text="Declared: IGST applies although supplier and recipient are in the same state")
     ecom_gstin = models.CharField(max_length=15, blank=True, default="", help_text="GSTIN of the e-commerce operator it was sold through")
@@ -1008,7 +1046,7 @@ class GstExport(EInvoiced, Amendment, PortalRow):
     doc_no = models.CharField(max_length=16)
     doc_date = models.DateField()
     counterparty_name = models.CharField(max_length=200, blank=True, default="")
-    export_type = models.CharField(max_length=5, default="WPAY", choices=[("WPAY", "With payment of tax"), ("WOPAY", "Without payment of tax (bond or LUT)")])
+    export_type = Listed(max_length=5, default="WPAY", of="DD-25")
     port_code = models.CharField(max_length=6, blank=True, default="")
     shipping_bill_no = models.CharField(max_length=15, blank=True, default="")
     shipping_bill_date = models.DateField(null=True, blank=True)
@@ -1027,7 +1065,6 @@ class GstExportLine(RateLine):
         db_table = "gst_export_line"
 
 
-NOTE_TYPES = [("C", "Credit note"), ("D", "Debit note")]
 
 
 class AboutInvoice(models.Model):
@@ -1052,9 +1089,9 @@ class GstNote(EInvoiced, Amendment, AboutInvoice, PortalRow):
     counterparty_gstin = models.CharField(max_length=15)
     doc_date = models.DateField()
     counterparty_name = models.CharField(max_length=200, blank=True, default="")
-    note_type = models.CharField(max_length=1, choices=NOTE_TYPES, default="C")
+    note_type = Listed(max_length=1, default="C", of="DD-22")
     place_of_supply = models.CharField(max_length=2)
-    supply_type = models.CharField(max_length=6, default="R", choices=SUPPLY_TYPES)
+    supply_type = Listed(max_length=6, default="R", of="DD-23")
     reverse_charge = models.BooleanField(default=False)
     igst_same_state = models.BooleanField(default=False)
     invoice_value = money()
@@ -1083,8 +1120,8 @@ class GstNoteUnregistered(EInvoiced, Amendment, AboutInvoice, PortalRow):
     doc_no = models.CharField(max_length=16)
     doc_date = models.DateField()
     counterparty_name = models.CharField(max_length=200, blank=True, default="")
-    note_type = models.CharField(max_length=1, choices=NOTE_TYPES, default="C")
-    note_on = models.CharField(max_length=6, default="B2CL", choices=[("B2CL", "Inter-state consumer invoice (B2CL)"), ("EXPWP", "Export, with payment of tax"), ("EXPWOP", "Export, without payment of tax")])
+    note_type = Listed(max_length=1, default="C", of="DD-22")
+    note_on = Listed(max_length=6, default="B2CL", of="DD-26")
     place_of_supply = models.CharField(max_length=2)
     invoice_value = money()
 
@@ -1142,7 +1179,7 @@ class GstOperatorSupply(PeriodAmendment, PortalRow):
     VALUES = ("taxable_value", "igst", "cgst", "sgst", "cess")
     HAS_LINES = False
 
-    operator_kind = models.CharField(max_length=4, choices=[(TCS, "Operator collects TCS u/s 52"), (PAYS, "Operator pays the tax u/s 9(5)")])
+    operator_kind = Listed(max_length=4, of="DD-27")
     operator_gstin = models.CharField(max_length=15)
     taxable_value = money()
     igst = money()
@@ -1211,13 +1248,9 @@ class GstDocument(PortalRow):
     KEY_NAMES = {"nature": "Particulars", "from_no": "Sl. No. From"}
     VALUES = ("to_no", "total", "cancelled")
     HAS_LINES = False
-    DOCUMENTS = [("1", "Invoices for outward supply"), ("2", "Invoices for inward supply from unregistered person"), ("3", "Revised Invoice"), ("4", "Debit Note"), ("5", "Credit Note"),
-                 ("6", "Receipt voucher"), ("7", "Payment Voucher"), ("8", "Refund voucher")]
-    CHALLANS = [("9", "Delivery Challan for job work"), ("10", "Delivery Challan for supply on approval"), ("11", "Delivery Challan in case of liquid gas"),
-                ("12", "Delivery Challan in other cases, not by way of supply")]
     INVOICES, DEBIT_NOTES, CREDIT_NOTES = "1", "4", "5"
 
-    nature = models.CharField(max_length=2, choices=DOCUMENTS + CHALLANS)
+    nature = Listed(max_length=2, of="DD-21 DD-21C")
     from_no = models.CharField(max_length=16)
     to_no = models.CharField(max_length=16)
     total = models.PositiveIntegerField(default=0)
@@ -1233,21 +1266,23 @@ class GstDocument(PortalRow):
 class GstInward(PortalRow):
     """What a composition taxpayer bought in the year (GSTR-4), added up for a supplier, a state and a rate."""
     TABLE = "INW"
-    KEY = ("inward_kind", "counterparty_gstin", "counterparty_name", "supplier_state", "place_of_supply")
-    KEY_NAMES = {"inward_kind": "Kind of supply", "counterparty_gstin": "Supplier GSTIN", "counterparty_name": "Supplier", "supplier_state": "State of the supplier", "place_of_supply": "State of supply"}
+    KEY = ("inward_kind", "counterparty_gstin", "counterparty_name", "counterparty_pan", "supplier_state", "place_of_supply")
+    KEY_NAMES = {"inward_kind": "Reverse Charge", "counterparty_gstin": "GSTIN", "counterparty_name": "Supplier Name", "counterparty_pan": "PAN", "supplier_state": "State of the supplier", "place_of_supply": "State of supply"}
     VALUES = ()
-    KINDS = [("B2B", "From registered suppliers"), ("B2BR", "From registered suppliers, with reverse charge"), ("URD", "From unregistered suppliers, with reverse charge"), ("IMPS", "Import of Services")]
+    KINDS = [("B2B", "From registered suppliers"), ("B2BR", "From registered suppliers, with reverse charge"), ("URD", "From unregistered suppliers, with reverse charge"), ("URDN", "From unregistered suppliers"),
+             ("IMPS", "Import of Services")]
 
     inward_kind = models.CharField(max_length=4, choices=KINDS)
     counterparty_gstin = models.CharField(max_length=15, blank=True, default="")
     counterparty_name = models.CharField(max_length=200, blank=True, default="")
+    counterparty_pan = models.CharField(max_length=10, blank=True, default="")  # of a supplier without a GSTIN
     supplier_state = models.CharField(max_length=2)
     place_of_supply = models.CharField(max_length=2)
 
     class Meta:
         db_table = "gst_inward"
         ordering = ["counterparty_name", "counterparty_gstin"]
-        constraints = [models.UniqueConstraint(fields=["ret", "inward_kind", "counterparty_gstin", "counterparty_name", "supplier_state", "place_of_supply"], name="gst_inward_once_per_return")]
+        constraints = [models.UniqueConstraint(fields=["ret", "inward_kind", "counterparty_gstin", "counterparty_name", "counterparty_pan", "supplier_state", "place_of_supply"], name="gst_inward_once_per_return")]
 
 
 class GstInwardLine(RateLine):
@@ -1316,6 +1351,7 @@ class GstCell(BaseModel):
     converted_at = models.DateTimeField(null=True, blank=True)
     converted_by = models.ForeignKey("core.User", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     entered_value = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
+    reason = models.CharField(max_length=300, blank=True, default="", help_text="Why another figure than the portal's is right here")
 
     class Meta:
         db_table = "gst_cell"
@@ -1445,7 +1481,7 @@ class GstInwardDocument(BaseModel):
     SOURCES = [(BOOKS, "Purchases in the books"), (S2A, "GSTR-2A"), (S2B, "GSTR-2B")]
     KINDS = [("INV", "Invoice"), ("CN", "Credit note"), ("DN", "Debit note"), ("ISD", "Credit from an input service distributor"), ("BOE", "Bill of entry"), ("TDS", "Tax deducted or collected")]
     KEY = ("doc_kind", "supplier_gstin", "doc_no", "doc_date", "amended")
-    VALUES = ("supplier_name", "place_of_supply", "reverse_charge", "invoice_value", "itc_available", "itc_reason", "supplier_filed_on", "irn", "original_no", "original_date")
+    VALUES = ("supplier_name", "place_of_supply", "supply_type", "reverse_charge", "invoice_value", "itc_available", "itc_reason", "supplier_filed_on", "irn", "original_no", "original_date")
 
     registration = models.ForeignKey(GstRegistration, on_delete=models.PROTECT, related_name="inward_documents")
     source = models.CharField(max_length=6, choices=SOURCES)
@@ -1467,6 +1503,9 @@ class GstInwardDocument(BaseModel):
     itc_reason = models.CharField(max_length=200, blank=True, default="")
     supplier_filed_on = models.DateField(null=True, blank=True)
     irn = models.CharField(max_length=64, blank=True, default="")
+    supply_type = Listed(max_length=6, default="R", of="DD-23")
+    availability = Listed(max_length=7, of="DD-18", blank=True, default="", help_text="Answered with the purchase, before there was a row to match. It goes over into that row")
+    remarks = models.CharField(max_length=300, blank=True, default="", help_text="Written with the purchase, in the same way")
 
     class Meta:
         db_table = "gst_inward_document"
@@ -1502,7 +1541,6 @@ RECON_STATES = [(MATCHED, "Matched"), (PARTLY, "Partially Matched"), (TWOB_ONLY,
 TAX, DETAILS = "TAX", "INVOICE_DETAILS"
 MISMATCHES = [(TAX, "The amounts differ"), (DETAILS, "Something that identifies the invoice differs")]
 YES, NO, PENDING = "YES", "NO", "PENDING"
-AVAILABILITY = [(YES, "Yes"), (NO, "No"), (PENDING, "Pending")]
 
 
 class GstReconciliation(FirmScopedModel):
@@ -1531,7 +1569,7 @@ class GstReconRow(models.Model):
     copy: a return that was filed keeps what it was filed with. Written by reconcile.py only, which also keeps the log."""
     ORIGINS = [(TWOB, "GSTR-2B"), (BOOKS, "Books")]
     KEY = ("doc_kind", "supplier_gstin", "doc_no", "doc_date", "amended")
-    FACTS = ("supplier_name", "place_of_supply", "reverse_charge", "invoice_value", "itc_available", "itc_reason", "original_no", "original_date")
+    FACTS = ("supplier_name", "place_of_supply", "supply_type", "reverse_charge", "invoice_value", "itc_available", "itc_reason", "original_no", "original_date")
     AMOUNTS = ("taxable_value", "igst", "cgst", "sgst", "cess")
 
     recon = models.ForeignKey(GstReconciliation, on_delete=models.CASCADE, related_name="rows")
@@ -1546,6 +1584,7 @@ class GstReconRow(models.Model):
     # what else it says
     supplier_name = models.CharField(max_length=200, blank=True, default="")
     place_of_supply = models.CharField(max_length=2, blank=True, default="")
+    supply_type = Listed(max_length=6, default="R", of="DD-23")
     reverse_charge = models.BooleanField(default=False)
     invoice_value = money()
     itc_available = models.CharField(max_length=1, blank=True, default="", help_text="What GSTR-2B says about the credit: Y, N or T")
@@ -1564,7 +1603,7 @@ class GstReconRow(models.Model):
     partner = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     apart = models.JSONField(default=list, blank=True, help_text="Books row: keys of 2B rows somebody said are other invoices")
     # what was decided
-    availability = models.CharField(max_length=7, choices=AVAILABILITY, blank=True, default="", help_text="ITC Availability. Blank: a books row counts, a 2B row does not")
+    availability = Listed(max_length=7, of="DD-18", blank=True, default="", help_text="ITC Availability. Blank: a books row counts, a 2B row does not")
     claim_igst = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True, help_text="Only this much of it. Blank: all")
     claim_cgst = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
     claim_sgst = models.DecimalField(max_digits=17, decimal_places=2, null=True, blank=True)
@@ -1689,7 +1728,8 @@ class GstFormTransport(BaseModel):
 class GstSetting(BaseModel):
     """A GST setting at one scope, for every form or for one. Apart from the income tax settings, which approval of a
     computation copies (practice.SettingValue)."""
-    scope = models.CharField(max_length=14, choices=[("installation", "Installation"), ("firm", "Firm"), ("client", "Client"), ("return", "Return")])
+    scope = models.CharField(max_length=14, choices=[("installation", "Installation"), ("firm", "Firm"), ("client", "Client"), ("return", "Return"), ("user", "User")])
+    user = models.ForeignKey("core.User", null=True, blank=True, on_delete=models.CASCADE, related_name="gst_settings")
     firm = models.ForeignKey("core.Firm", null=True, blank=True, on_delete=models.CASCADE, related_name="gst_settings")
     client = models.ForeignKey("core.Client", null=True, blank=True, on_delete=models.CASCADE, related_name="gst_settings")
     ret = models.ForeignKey(GstReturn, null=True, blank=True, on_delete=models.CASCADE, related_name="gst_settings")
@@ -1700,10 +1740,11 @@ class GstSetting(BaseModel):
     class Meta:
         db_table = "gst_setting"
         constraints = [
-            models.UniqueConstraint(fields=["scope", "firm", "client", "ret", "key", "form"], name="gst_setting_once_per_scope", nulls_distinct=False),
+            models.UniqueConstraint(fields=["scope", "firm", "client", "ret", "user", "key", "form"], name="gst_setting_once_per_scope", nulls_distinct=False),
             models.CheckConstraint(name="gst_setting_belongs_to_its_scope", condition=(
-                Q(scope="installation", firm=None, client=None, ret=None) | Q(scope="firm", firm__isnull=False, client=None, ret=None)
-                | Q(scope="client", firm=None, client__isnull=False, ret=None) | Q(scope="return", firm=None, client=None, ret__isnull=False))),
+                Q(scope="installation", firm=None, client=None, ret=None, user=None) | Q(scope="firm", firm__isnull=False, client=None, ret=None, user=None)
+                | Q(scope="client", firm=None, client__isnull=False, ret=None, user=None) | Q(scope="return", firm=None, client=None, ret__isnull=False, user=None)
+                | Q(scope="user", firm=None, client=None, ret=None, user__isnull=False))),
         ]
 
 

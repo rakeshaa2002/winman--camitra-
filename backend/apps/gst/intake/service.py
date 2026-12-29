@@ -26,7 +26,7 @@ from apps.core.models import AuditLog, audit_event
 from apps.imports import staging
 from apps.imports.models import StagedImport, StagedItem, StagedPart, StagedRecord
 
-from .. import einvoice, entries, figures, forms, ims, reconcile, rules
+from .. import einvoice, entries, forms, ims, lists, reconcile, rules
 from .. import gstin as gst_number
 from ..models import COMPOSITION, FORM_NAMES, REGULAR, GstImsDocument, GstInwardDocument, GstRegistration
 from ..periods import QUARTER, Period
@@ -37,7 +37,7 @@ from .board import FIX, OUT, SUM, Board, period_of, return_of
 from .mapping import NA
 from .routing import AMOUNTS, ASKED, BOOKS, amount
 from .targets import DIFFERS, GRIDS, NEW, YES, cells_of
-from . import gstr4a, ims_json, portal_json, tally, typed, workbook  # noqa: F401  (they register themselves)
+from . import books, gstr4a, ims_json, portal_json, tally, typed, workbook  # noqa: F401  (they register themselves)
 
 FROM_FILE, FROM_PORTAL, BY_HAND = "Import from a file", "Fetch what the portal holds", "Type them in"
 SALES_KINDS = ("TALLY_SALES", "GSTR1_TALLY", "GSTR1_JSON", "GST_EXCEL")
@@ -71,6 +71,7 @@ def offers(reg: GstRegistration, form: str, period: Period) -> list[dict]:
         add("GSTR4A_EXCEL", "PORTAL", "GSTR-4A of the four quarters (Excel)", "The portal makes GSTR-4A for a quarter, GSTR-4 is for the year: all four are added up.", ".xlsx,.zip", Period.each(QUARTER, period.start, period.end))
     elif form == BOOKS:
         add("TALLY_PURCHASES", "FILE", "Tally: Purchase Register (Excel)", f"Export the register with '{mapping.SETTING}' set to Yes. What each ledger is, you say once; it is kept for the client.", EXCEL)
+        add("GST_EXCEL", "FILE", "Excel workbook with the sheets B2B, B2B-RC and Dr notes-B2B", "Made with the Excel icon of GSTR-2B, and filled in. Its lines are put on the sheets for typing.", EXCEL)
         add(typed.KIND, "FILE", "Sheets for B2B, B2B-RC and Dr / Cr notes-B2B", "For a client without a register to export. Type, or paste from Excel. A sheet that is not finished waits for you.", "")
     elif form == "GSTR2B":
         add("GSTR2B_JSON", "PORTAL", "GSTR-2B (JSON)", "The statement of input credit the portal made for this period, out of what suppliers filed until then. If the portal has made it anew, fetch it again: decisions already made stay.", JSON_FILES)
@@ -142,13 +143,13 @@ def start(reg: GstRegistration, form: str, day: dt.date, kind: str, origin: str,
         raise BusinessRuleError("Choose a file.")
     if len(files) > 1 and not (held["parts"] or held["several"]):
         raise BusinessRuleError("Choose one file.")
+    if form == BOOKS and kind == "GST_EXCEL":
+        return _from_workbook(reg, period, files[0])
     imp = _new(reg, form, period, kind, origin, ", ".join(f.name for f in files))
     if table:
         if kind != "GST_EXCEL" or table not in GRIDS:
             raise BusinessRuleError(f"'{table}' is not a table for Excel.")
         imp.layout = {"tables": [table]}
-    if form == "GSTR3B":
-        figures.typed_inter_state(return_of(imp))
     if kind in SALES_KINDS and origin == "FILE":
         ret = return_of(imp)
         einvoice.fetched_first(ret, ["DOC" if table in ("DOC", "CHALLAN") else table if table == "HSN" else "ECO" if table.startswith("ECO") else "B2B"], anyway)
@@ -183,6 +184,17 @@ def _sheets_of(reg, form, period, kind) -> StagedImport:
         imp.save()
         staging.process(imp)
         audit_event(imp, "gst_import", f"Sheets opened to type in the purchases of {period.label}")
+    return imp
+
+
+def _from_workbook(reg, period, f) -> StagedImport:
+    """The lines of a workbook on the sheets for typing. Lines that are there already, not taken into the books yet, stay."""
+    check_size(f)
+    imp = _sheets_of(reg, BOOKS, period, typed.KIND)
+    there = list(imp.items.all())
+    changes = books.read(imp, f.name, f.read(), {s: max((i.sort_order for i in there if i.data["sheet"] == s), default=0) for s in typed.SHEETS})
+    _edit(imp, changes, note=f"From {f.name}"[:200])
+    audit_event(imp, "gst_import", f"Purchases of {period.label} from the workbook {f.name}"[:1000])
     return imp
 
 
@@ -229,8 +241,8 @@ def columns(imp: StagedImport, changes: list[dict] = (), sheet: str = "", row: i
         audit_event(imp, "gst_columns", f"Headings: sheet '{imp.layout.get('sheet')}', row {imp.layout.get('row')}.")
     if changes:
         before = {e["column"]: e for e in imp.layout["columns"]}
-        now = mapping.decide(imp.layout["columns"], changes, imp.layout["rates"])
-        _log(imp, [(f"column {e['column']}"[:100], _assigned(before[e["column"]]), _assigned(e), "") for e in now if _assigned(e) != _assigned(before[e["column"]])])
+        now = mapping.decide(imp.layout["columns"], changes, imp.layout["rates"], imp.kind)
+        _log(imp, [(f"column {e['column']}"[:100], _assigned(before[e["column"]], imp.kind), _assigned(e, imp.kind), "") for e in now if _assigned(e, imp.kind) != _assigned(before[e["column"]], imp.kind)])
         imp.layout = {**imp.layout, "columns": now}
         imp.save()
     if go:
@@ -246,8 +258,8 @@ def columns(imp: StagedImport, changes: list[dict] = (), sheet: str = "", row: i
     return imp
 
 
-def _assigned(e: dict) -> str:
-    said = dict(mapping.TO).get(e["to"], "")
+def _assigned(e: dict, kind: str) -> str:
+    said = dict(mapping.targets(kind)).get(e["to"], "")
     return f"{said}, {e['rate']}{'%' if e['rate'] != NA else ''}" if said and e["to"] in mapping.WITH_RATE and e["rate"] else said
 
 
@@ -357,7 +369,12 @@ def _edit(imp, changes, note="") -> StagedImport:
             log += [(f"{item.key} {c}", old, new, note or name) for c, old, new in _formula(item, column, value)]
             touched[item.key] = item
             continue
-        value = reader.read(item, column, value)
+        try:
+            value = reader.read(item, column, value)
+        except BusinessRuleError as exc:
+            if "where" in ch:  # of a workbook: say which cell it is
+                raise BusinessRuleError(f"{ch['where']}: {exc}") from None
+            raise
         if sheets_:
             for name, now in ({column: value} | typed.follow(names, item, column, value, given[item.key])).items():
                 was = str(cells_of(item).get(name, ""))
@@ -433,7 +450,7 @@ class _Reader:
             return ""
         try:
             if c["options"]:
-                found = next((o["value"] for o in c["options"] if text.lower() in (o["value"].lower(), o["label"].lower())), None)
+                found = lists.stored(lists.STATE, text) if c["kind"] == "state" else next((o["value"] for o in c["options"] if text.lower() in (o["value"].lower(), o["label"].lower())), None)
                 if found is None:
                     raise ValueError(f"'{text}' is not one of the list")
                 return found
@@ -441,7 +458,7 @@ class _Reader:
             if kind == "rate":
                 return NA if text.upper() == NA and self.imp.kind in boards.REGISTERS else f"{sheets.number(text.rstrip('%')).normalize():f}"
             if kind == "state":
-                return self.back.states.get(text.lower()) or self.back.states.get(text[:2]) or _not_a_state(text)
+                return lists.stored(lists.STATE, text) or _not_a_state(text)
             if kind in ("amount", "quantity", "number"):
                 return f"{sheets.number(text):f}"
             if kind == "date":
@@ -507,14 +524,14 @@ def columns_of(imp: StagedImport, dest: str) -> list[dict]:
         return [_column("doc_no", "Invoice No."), _column("doc_date", "Invoice Date", "date"), _column("counterparty_name", f"{who} Name"), _column("counterparty_gstin", "GSTIN", "gstin"), _column("invoice_value", "Invoice value", "amount"),
                 _column("gst_rate", "Tax Rate (%)", "rate", [(r, NA if r == NA else f"{r}%") for r in rates]), *(_column(n, NAMES[n], "amount") for n in AMOUNTS[:-1]), _column("cess", "Cess", "amount", asked=True),
                 _column("reverse_charge", ASKED["reverse_charge"], "yesno", [("yes", "Yes"), ("no", "No")], asked=True, hint=f"Does the {'customer' if sold else 'client'} pay the tax? The register does not say it"),
-                *([_column("supply_type", ASKED["supply_type"], "choice", routing.SUPPLY, asked=True, hint="Export, SEZ and deemed export come before the GSTIN. Without a rate of tax: nil rated, non-GST or exempted")] if sold else []),
+                *([_column("supply_type", ASKED["supply_type"], "choice", lists.supply_kinds(), asked=True, hint="Export, SEZ and deemed export come before the GSTIN. Without a rate of tax: nil rated, non-GST or exempted")] if sold else []),
                 _column("place_of_supply", ASKED["place_of_supply"], "state", _states(imp), asked=True), *([_column("ecom_gstin", "E-com GSTIN", "gstin")] if sold else [])]
     if imp.kind == typed.KIND:
         return typed.columns(imp, dest, _column, _states(imp))
     if dest in GRIDS:
         g, out = GRIDS[dest], []
         for c in g.columns:
-            if c.read_only and c.name != "supply_kind" or c.name == "span" and imp.period_type != QUARTER or c.name == "supplied_to" and not rules.applies("hsn_by_customer", imp.period_end) and imp.form != "GSTR9":
+            if c.read_only and c.name != "supply_kind" or c.kind == "action" or c.name == "span" and imp.period_type != QUARTER or c.name == "supplied_to" and not rules.applies("hsn_by_customer", imp.period_end) and imp.form != "GSTR9":
                 continue
             options = _states(imp) if c.kind == "state" else forms.kinds_of(g, c) if c.kind == "choice" else [("yes", "Yes"), ("no", "No")] if c.kind == "yesno" else _spans(imp) if c.kind == "span" else ()
             out.append(_column("item" if c.name == "item_id" else c.name, c.label, c.kind, options, read_only=c.name == "supply_kind"))
@@ -528,14 +545,14 @@ def columns_of(imp: StagedImport, dest: str) -> list[dict]:
                 _column("amended", "Amendment", "yesno", yes_no), _column("original_no", "Original No.")]
     if imp.form in STATEMENTS:
         return [_column("doc_kind", "Document", "choice", GstInwardDocument.KINDS), _column("counterparty_name", "Supplier"), _column("counterparty_gstin", "Supplier GSTIN", "gstin"), _column("doc_no", "No."), _column("doc_date", "Date", "date"), _column("invoice_value", "Value", "amount"),
-                _column("gst_rate", "Tax Rate (%)", "rate"), *(_column(n, NAMES[n], "amount") for n in AMOUNTS), _column("place_of_supply", "State of supply", "state", _states(imp)), _column("reverse_charge", "Reverse Charge", "yesno", [("yes", "Yes"), ("no", "No")]),
+                _column("gst_rate", "Tax Rate (%)", "rate"), *(_column(n, NAMES[n], "amount") for n in AMOUNTS), _column("place_of_supply", "State of supply", "state", _states(imp)), _column("reverse_charge", "Reverse Charge", "yesno", [("yes", "Yes"), ("no", "No")]), _column("supply_type", "Supply Type", "choice", lists.pairs(lists.NOTE_SUPPLY)),
                 *([_column("itc_available", "Credit available", "choice", [("Y", "Yes"), ("N", "No"), ("T", "Temporary")]), _column("itc_reason", "Why not")] if imp.form == "GSTR2B" else []), _column("supplier_filed_on", "Filed by the supplier on", "date"),
                 _column("amended", "Amendment", "yesno", [("yes", "Yes"), ("no", "No")]), _column("original_no", "Original No.")]
     return [_column("description", "Line of the form"), *(_column(n, NAMES[n], "amount") for n in AMOUNTS)]
 
 
 def _states(imp) -> list[tuple[str, str]]:
-    return [(s.code, f"{s.code} {s.name}") for s in rules.states(imp.period_end)]
+    return lists.pairs(lists.STATE)
 
 
 def _spans(imp) -> list[tuple[str, str]]:
@@ -568,8 +585,8 @@ def _columns_payload(imp) -> dict:
     entries = at.get("columns") or []
     open_ = mapping.undecided(entries)
     return {"sheets": at.get("sheets", []), "sheet": at.get("sheet", ""), "row": at.get("row", 1), "found": at.get("found", False), "by_hand": at.get("row_by_hand", False), "preview": at.get("preview", []), "no_gstin": at.get("no_gstin", False), "setting": mapping.SETTING,
-            "entries": [{**e, "sample": (at.get("samples") or {}).get(e["column"], ""), "needs_rate": e["to"] in mapping.WITH_RATE} for e in entries], "to": [{"value": v, "label": s} for v, s in mapping.TO], "rates": [*(at.get("rates") or []), NA],
-            "undecided": open_, "missing": mapping.missing(entries) if entries else [], "saved": {"version": held.version, "change": held.change, "at": held.created_at, "by": held.created_by.username if held.created_by_id else ""} if held else None}
+            "entries": [{**e, "sample": (at.get("samples") or {}).get(e["column"], ""), "needs_rate": e["to"] in mapping.WITH_RATE} for e in entries], "to": [{"value": v, "label": s} for v, s in mapping.targets(imp.kind)], "rates": [NA, *(at.get("rates") or [])],
+            "undecided": open_, "missing": mapping.missing(entries, imp.kind) if entries else [], "saved": {"version": held.version, "change": held.change, "at": held.created_at, "by": held.created_by.username if held.created_by_id else ""} if held else None}
 
 
 def _row(imp, b: Board, i: StagedItem) -> dict:

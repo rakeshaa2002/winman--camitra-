@@ -13,13 +13,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from . import sums
+from . import lists, sums
 from .models import DELETING, GstConsumerSale, GstDocument, GstExport, GstInvoice, GstLargeSale, GstNote, GstNoteUnregistered, GstReturn
 from .periods import QUARTER, financial_year
 from .reading import once
 
 INVOICES, DEBIT_NOTES, CREDIT_NOTES = GstDocument.INVOICES, GstDocument.DEBIT_NOTES, GstDocument.CREDIT_NOTES
-CALLED = dict(GstDocument.DOCUMENTS + GstDocument.CHALLANS)
 SHOWN = 8  # numbers named in a sentence
 DIGITS = re.compile(r"\d+|\D+")
 
@@ -167,7 +166,7 @@ def suggested(ret: GstReturn) -> list[dict]:
         for first, last, series, there in found_in(left):
             lacks, named = _missing(series, there) if series else (0, [])
             total = series.count if series else 1
-            out.append({"nature": nature, "label": CALLED[nature], "from_no": first, "to_no": last, "total": total, "found": len(there), "missing": lacks,
+            out.append({"nature": nature, "label": lists.named(nature), "from_no": first, "to_no": last, "total": total, "found": len(there), "missing": lacks,
                         "text": f"{len(there)} in this return." + (f" Not in it: {_named(named, lacks)}." if lacks else "")})
     return out
 
@@ -185,10 +184,10 @@ def remarks(ret: GstReturn) -> list[tuple[str, str]]:
         return out
     issued, consumers = numbers(ret), _sold_to_consumers(ret)
     for nature, left in _outside(ret).items():
-        out.append(("warning", f"{CALLED[nature]}: {_named(left, len(left))} {'is' if len(left) == 1 else 'are'} in this return but in no series here."))
+        out.append(("warning", f"{lists.named(nature)}: {_named(left, len(left))} {'is' if len(left) == 1 else 'are'} in this return but in no series here."))
     before = _before(ret, {r.nature for r in rows})
     for i, row in enumerate(rows):
-        called, series = f"{CALLED[row.nature]} {row.from_no} to {row.to_no}", between(row.from_no, row.to_no)
+        called, series = f"{row.get_nature_display()} {row.from_no} to {row.to_no}", between(row.from_no, row.to_no)
         if series is None:
             if row.from_no != row.to_no:
                 out.append(("note", f"{called}: these two are not the first and the last of one series, so nothing about it could be checked."))

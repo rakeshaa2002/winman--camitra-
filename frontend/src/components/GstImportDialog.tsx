@@ -7,9 +7,9 @@ import { gst } from "../gstApi";
 import type { ImportHead, Offer, SignIn } from "../gstApi";
 
 export default function GstImportDialog({ reg, title, offers, notConnected, first, onDone, onClose }: {
-  reg: number; title: string; offers: Offer[]; notConnected: string; /** begin with what the portal holds */ first?: "PORTAL"; onDone: (imp: ImportHead) => void; onClose: () => void;
+  reg: number; title: string; offers: Offer[]; notConnected: string; /** the one that was asked for */ first?: { kind?: string; origin?: string }; onDone: (imp: ImportHead) => void; onClose: () => void;
 }) {
-  const [at, setAt] = useState(() => Math.max(0, first ? offers.findIndex((o) => o.origin === first) : offers.length === 1 ? 0 : -1));
+  const [at, setAt] = useState(() => Math.max(0, first ? offers.findIndex((o) => (!first.kind || o.kind === first.kind) && (!first.origin || o.origin === first.origin)) : offers.length === 1 ? 0 : -1));
   const [picked, setPicked] = useState(!!first || offers.length === 1);
   const [files, setFiles] = useState<Record<string, File[]>>({});
   const [busy, setBusy] = useState(false);

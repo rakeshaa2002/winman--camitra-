@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from . import rules
-from .models import GstDocument, GstInward, PortalRow
+from . import lists, rules
+from .models import GstInward, PortalRow
 from .periods import QUARTER, Period
 
 AMENDING = "Make Amendments to return of earlier tax periods"
@@ -25,6 +25,11 @@ class Column:
     needs: str = ""  # the setting that hides it
     read_only: bool = False
     was: tuple[str, ...] = ()  # what the heading was before: an Excel file with the old one is still read
+    of: str = ""  # the list of its dropdown, where this table offers fewer than the column can hold
+    extra: bool = False  # not one of the usual columns: shown when it is asked for (View), or when something is in it
+    over: str = ""  # a line above the name, for a heading in two lines
+    pairs: tuple = ()  # what is kept for each entry of the list `of`, where the column asks a question about the row
+    ask: bool = False  # nothing is assumed: a new row is not taken before it is answered
 
 
 @dataclass(frozen=True)
@@ -38,6 +43,15 @@ class Grid:
     where: dict = field(default_factory=dict)  # which rows of the table belong to it, if that is not `fixed`
     ref: str = ""
 
+    @property
+    def heading(self) -> str:
+        """What stands above the block. The two kinds of operator are named by their list, which can be edited."""
+        return lists.said(lists.OPERATOR, self.fixed["operator_kind"]) if "operator_kind" in self.fixed else self.title
+
+    def which(self) -> dict:
+        """The rows that belong to it, as a query. Where it says {column}__of, a list says which."""
+        return {name.replace("__of", "__in"): sorted(lists.values(value)) if name.endswith("__of") else value for name, value in (self.where or self.fixed).items()}
+
 
 @dataclass(frozen=True)
 class Schedule:
@@ -50,15 +64,16 @@ class Schedule:
 
 
 C = Column
-GOODS = (C("item_id", "Goods / Service", "item", "From the master. HSN, unit and rate come with it, and the HSN-wise summary is made from it", True), C("quantity", "Quantity", "quantity", "In the unit of the goods. Not needed for services", True))
-RATE = C("gst_rate", "Tax Rate (%)", "rate", of_line=True)
+GOODS = (C("item_id", "Goods / Service", "item", "From the master. HSN, unit and rate come with it, and the HSN-wise summary is made from it", True, extra=True), C("quantity", "Quantity", "quantity", "In the unit of the goods. Not needed for services", True, extra=True))
+RATE = C("gst_rate", "Tax Rate(%)", "rate", of_line=True, was=("Tax Rate (%)",))
 TAXABLE = C("taxable_value", "Taxable value", "amount", of_line=True)
 TAXES = (C("igst", "IGST", "amount", "Worked out from the rate", True, "show_igst"), C("cgst", "Central Tax", "amount", "Worked out from the rate", True), C("sgst", "State Tax", "amount", "Worked out from the rate", True),
          C("cess", "Cess", "amount", "", True, "show_cess"))
 STATE = C("place_of_supply", "State of supply", "state", "Decides between IGST and Central Tax + State Tax. Filled from the GSTIN")
 REVERSE = C("reverse_charge", "Reverse Charge", "yesno", "The customer pays the tax", needs="show_reverse_charge")
-IN_STATE_IGST = C("igst_same_state", "IGST applicable despite Supplier and Recipient located in same State", "yesno", "Only where the law says so. The declaration is kept with the row", needs="show_igst")
+IN_STATE_IGST = C("igst_same_state", "IGST applicable despite Supplier and Recipient located in same State", "yesno", "Only where the law says so. The declaration is kept with the row", needs="show_igst", extra=True)
 OPERATOR = C("ecom_gstin", "E-com GSTIN", "gstin", "GSTIN of the e-commerce operator it was sold through")
+ACTION = C("action", "Action", "action", "Only for a row the portal has. Choose Delete, then upload: the portal deletes it, and after that it is gone here", read_only=True)
 RESTATED = "An amendment: as the document was filed. Everything of it comes in with every rate, and all of it is filed again, not only what changed"
 
 
@@ -69,7 +84,7 @@ def _amends(what="Invoice") -> tuple[Column, ...]:
 
 AMENDS = _amends()
 AMENDS_B2C = (C("original_period", "Original Period", "period", "An amendment: the period it was filed for. Every rate of that state and period comes in, and all of them are filed again"),
-              C("original_state", "Original State of supply", "state", "Period and state together are how the portal finds what was filed"))
+              C("original_state", "Original State of supply", "state", "Period and state together are how the portal finds what was filed. Left blank: the State of supply of the row", extra=True))
 AMENDS_ADVANCE = (C("original_period", "Original Period", "period", "An amendment: the period it was filed for. Every rate of that state and period comes in, and all of them are filed again"), AMENDS_B2C[1])
 AMENDS_OPERATOR = (C("original_period", "Original Period", "period", "An amendment: the period it was filed for. The whole amount is filed again, not only what changed"),
                    C("original_operator", "Original GSTIN of operator", "gstin", "Period and operator together are how the portal finds what was filed"))
@@ -87,9 +102,10 @@ def _invoice(what="Invoice", customer=True) -> tuple[Column, ...]:
             C("doc_date", f"{what} Date", "date"), C("invoice_value", f"{what} Value", "amount", "Left blank: worked out from the lines"))
 
 
-_NOTE = C("note_type", "Credit / Debit", "choice")
+_NOTE = C("note_type", "Type of document", "choice", was=("Credit / Debit",))
 _NOTES = "Enter the amounts as they are on the note, without a minus sign. Credit notes are subtracted by themselves."
 _SPLIT = (STATE, SPAN)
+TOTAL_TAXABLE = C("taxable_value", "Total Taxable value", "amount", of_line=True, was=("Taxable value",))
 _SERIES = (C("nature", "Particulars", "choice", was=("Nature of document",)), C("from_no", "Sl. No. From", was=("From No.",)), C("to_no", "Sl. No. To", was=("To No.",)),
            C("total", "Total count", "number", "Left blank: worked out from the two numbers", was=("Total number",)), C("cancelled", "Cancelled", "number"), C("net", "Net issued", "number", read_only=True))
 HSN_STATUS = C("hsn_status", "HSN status", "status", "Whether the portal will take the line. The return cannot be uploaded while one is not valid", read_only=True)
@@ -101,6 +117,8 @@ def _to_amend(key: str, label: str, ref: str, columns: str, since: str = "") -> 
 
 
 _NUMBER, _PERIOD = "'Original Invoice No.' and 'Original Invoice Date'", "'Original Period' and 'Original State of supply'"
+TO_SEZ = "Supplies u/s 7(5)(c) of the IGST Act (to an SEZ) are entered in SEZ / Deemed Exports."
+BY_IRN = "Invoices with an IRN are entered by the portal itself. For a GSTIN under e-invoicing, download the data of GSTR-1 first and add only what is missing."
 SCHEDULES = [
     _to_amend("B2B", "B2B", "9A", _NUMBER),
     _to_amend("SEZ", "SEZ / Deemed Exports", "9A", _NUMBER),
@@ -112,62 +130,70 @@ SCHEDULES = [
     _to_amend("ADV", "Advances received / adjusted", "11", _PERIOD),
     _to_amend("ECO", "Supplies through E-commerce operator", "14A", "'Original Period' and 'Original GSTIN of operator'", since="operator_table"),
     Schedule("B2B", "B2B - sales to registered persons", "4A, 4B, 4C",
-             (Grid("B2B", "B2B", (*_invoice(), *GOODS, RATE, TAXABLE, *TAXES, STATE, REVERSE, IN_STATE_IGST, OPERATOR, *AMENDS), fixed={"supply_type": "R"}),), (REPEAT,)),
+             (Grid("B2B", "B2B", (*_invoice(), RATE, TAXABLE, *TAXES, STATE, REVERSE, OPERATOR, ACTION, *AMENDS, *GOODS, IN_STATE_IGST), fixed={"supply_type": "R"}),), (REPEAT, TO_SEZ, BY_IRN)),
     Schedule("B2CL", "B2CL - sales to inter-state Consumers", "5A, 5B",
-             (Grid("B2CL", "B2CL", (*_invoice(customer=False), *GOODS, RATE, TAXABLE, TAXES[0], TAXES[3], STATE, OPERATOR, *AMENDS)),), (REPEAT,)),
+             (Grid("B2CL", "B2CL", (*_invoice(customer=False)[:2], STATE, *_invoice(customer=False)[2:], RATE, TAXABLE, TAXES[0], TAXES[3], *AMENDS, *GOODS, replace(OPERATOR, extra=True))),), (REPEAT,)),
     Schedule("EXP", "Exports", "6A",
-             (Grid("EXP", "EXP", (C("doc_no", "Invoice No."), C("counterparty_name", "Customer Name"), C("doc_date", "Invoice Date", "date"), C("export_type", "Tax paid", "choice"), C("invoice_value", "Invoice Value", "amount", "Left blank: worked out from the lines"),
-                                  *GOODS, RATE, TAXABLE, TAXES[0], TAXES[3], C("port_code", "Port code"), C("shipping_bill_no", "Shipping bill No."), C("shipping_bill_date", "Shipping bill date", "date"), *AMENDS)),), (REPEAT,)),
+             (Grid("EXP", "EXP", (C("doc_no", "Invoice No."), C("counterparty_name", "Customer Name"), C("doc_date", "Invoice Date", "date"), C("invoice_value", "Invoice Value", "amount", "Left blank: worked out from the lines"),
+                                  C("port_code", "Port Code", was=("Port code",)), C("shipping_bill_no", "Shipping Bill No.", was=("Shipping bill No.",)), C("shipping_bill_date", "Shipping Bill Date", "date", was=("Shipping bill date",)),
+                                  RATE, TAXABLE, TAXES[0], TAXES[3], C("export_type", "Type", "choice", was=("Tax paid",)), *AMENDS, *GOODS)),), (REPEAT,)),
     Schedule("SEZ", "SEZ / Deemed Exports", "6B, 6C",
-             (Grid("SEZ", "B2B", (*_invoice(), C("supply_type", "Kind of supply", "choice"), *GOODS, RATE, TAXABLE, *TAXES, STATE, IN_STATE_IGST, *AMENDS), where={"supply_type__in": ("SEWP", "SEWOP", "DE")}),),
+             (Grid("SEZ", "B2B", (*_invoice(), RATE, TAXABLE, *TAXES, STATE, REVERSE, OPERATOR, C("supply_type", "Type", "choice", of=lists.SEZ, was=("Kind of supply",)), ACTION, *AMENDS, *GOODS, IN_STATE_IGST), where={"supply_type__of": lists.SEZ}),),
              (REPEAT, "A supply to an SEZ always carries IGST. Supplies u/s 7(5)(c) of the IGST Act belong here too.")),
     Schedule("B2C", "B2C (others) - sales to Consumers excluding B2CL", "7",
-             (Grid("B2C", "B2C", (*_SPLIT, RATE, TAXABLE, *TAXES, *AMENDS_B2C), "Excluding through e-Com operator", fixed={"ecom_gstin": ""}, ref="7A(1), 7B(1)"),
-              Grid("B2CE", "B2C", (OPERATOR, *_SPLIT, RATE, TAXABLE, *TAXES, *AMENDS_B2C), "Sale through e-Commerce operator", where={"ecom_gstin__gt": ""}, ref="7A(2), 7B(2)")),
-             ("One row for each state and tax rate: the total, not each invoice. Enter it after debit notes are added and credit notes are taken off.",)),
+             (Grid("B2C", "B2C", (*_SPLIT, RATE, TOTAL_TAXABLE, *TAXES, *AMENDS_B2C), "Excluding through e-Com operator", fixed={"ecom_gstin": ""}, ref="7A(1), 7B(1)"),
+              Grid("B2CE", "B2C", (OPERATOR, *_SPLIT, RATE, TOTAL_TAXABLE, *TAXES, *AMENDS_B2C), "Sale through e-Commerce operator", where={"ecom_gstin__gt": ""}, ref="7A(2), 7B(2)")),
+             ("One row for each state and tax rate: the total, not each invoice. Enter it after debit notes are added and credit notes are taken off.", "An amendment needs everything of that state and month again, not only what changed.")),
     Schedule("ECO", "Supplies through E-commerce operator", "14",
-             (Grid("ECOT", "ECO", _OPERATOR_COLUMNS, "Operator collects TCS u/s 52", fixed={"operator_kind": "TCS"}, ref="14(a)"),
-              Grid("ECOP", "ECO", _OPERATOR_COLUMNS, "Operator pays the tax u/s 9(5)", fixed={"operator_kind": "PAYS"}, ref="14(b)")),
+             (Grid("ECOT", "ECO", _OPERATOR_COLUMNS, fixed={"operator_kind": "TCS"}, ref="14(a)"),
+              Grid("ECOP", "ECO", _OPERATOR_COLUMNS, fixed={"operator_kind": "PAYS"}, ref="14(b)")),
              ("One row for each operator: the total of the period.", "u/s 52: these sales stay in B2B, B2CL and B2C (others) as well. This table only says through whom they went, so they are not counted twice in the total of the return.",
               "u/s 9(5): the operator pays the tax. Enter these sales here only. They go to table 3.1.1(ii) of GSTR-3B."), since="operator_table"),
     Schedule("NIL", "Exempt / non-taxable supplies", "8",
              (Grid("NIL", "NIL", (C("supply_kind", "Supplies", "choice", read_only=True), C("nil_rated", "Nil Rated", "amount"), C("non_gst", "Non-GST", "amount"), C("exempted", "Other Exempted", "amount"))),),
              ("Nil rated: the rate is 0%. Exempted: freed by a notification. Non-GST: outside GST, such as petrol or liquor for drinking.",)),
     Schedule("CDNR", "Credit notes / Debit notes - Regd. persons", "9B",
-             (Grid("CDNR", "CDNR", (*_invoice("Note"), _NOTE, C("supply_type", "Kind of supply", "choice"), *GOODS, RATE, TAXABLE, *TAXES, STATE, REVERSE, IN_STATE_IGST, *AGAINST, *_amends("Note"))),), (_NOTES, REPEAT.replace("An invoice", "A note").replace("Invoice No.", "Note No."))),
+             (Grid("CDNR", "CDNR", (_NOTE, *_invoice("Note"), RATE, TAXABLE, *TAXES, STATE, REVERSE, C("supply_type", "Kind of supply", "choice"), *AGAINST, *_amends("Note"), *GOODS, IN_STATE_IGST)),), (_NOTES, REPEAT.replace("An invoice", "A note").replace("Invoice No.", "Note No."))),
     Schedule("CDNUR", "Credit notes / Debit notes - B2CL & Exports", "9B",
-             (Grid("CDNUR", "CDNUR", (*_invoice("Note", False), _NOTE, C("note_on", "About", "choice"), *GOODS, RATE, TAXABLE, TAXES[0], TAXES[3], STATE, *AGAINST, *_amends("Note"))),),
+             (Grid("CDNUR", "CDNUR", (_NOTE, *_invoice("Note", False), C("note_on", "Note against", "choice", was=("About",)), STATE, RATE, TAXABLE, TAXES[0], TAXES[3], *AGAINST, *_amends("Note"), *GOODS)),),
              (_NOTES, "Notes about other sales to consumers have no place here: take them off, or add them, in B2C (others).")),
     Schedule("ADV", "Advances received / adjusted", "11A, 11B",
              (Grid("ADVR", "ADV", (*_SPLIT, RATE, C("taxable_value", "Advance received", "amount", of_line=True), *TAXES, *AMENDS_ADVANCE), "Advances received, invoice not issued in the same period", fixed={"advance_kind": "RECEIVED"}, ref="11A(1), 11A(2)"),
               Grid("ADVA", "ADV", (*_SPLIT, RATE, C("taxable_value", "Advance adjusted", "amount", of_line=True), *TAXES, *AMENDS_ADVANCE), "Advances of earlier periods, adjusted against invoices of this one", fixed={"advance_kind": "ADJUSTED"}, ref="11B(1), 11B(2)")),
              ("Tax is due on advances for services only, not for goods.",)),
     Schedule("HSN", "HSN-wise summary of outward supplies", "12",
-             (Grid("HSN", "HSN", (C("supplied_to", "Supplies to", "choice"), C("description", "Description", "text", "The portal fills this from the HSN code and discards what is entered here. No need to spend time on it"), C("hsn_code", "HSN", "hsn", "Choose it from the list: type digits or words"),
-                                  C("uqc", "Unit of measurement", "unit", "Not needed for services"), C("quantity", "Total Quantity", "quantity", "Not needed for services"), C("gst_rate", "Tax Rate", "rate", was=("Rate of Tax",)),
+             (Grid("HSN", "HSN", (C("supplied_to", "Supplies to", "choice"), C("description", "Description", "goods", "Choose it from the Goods/Services List: HSN, unit and rate come with it. The portal fills this from the HSN code and discards what is entered here. No need to spend time on it"), C("hsn_code", "HSN", "hsn", "Choose it from the list: type digits or words"),
+                                  C("uqc", "Unit of measurement", "unit", "Not needed for services"), C("quantity", "Total Quantity", "quantity", "Not needed for services"), C("gst_rate", "Tax Rate (%)", "rate", was=("Rate of Tax", "Tax Rate")),
                                   C("taxable_value", "Total Taxable Value", "amount", was=("Taxable Value",)), *[replace(t, of_line=False, hint="") for t in TAXES]), where={"supplied_to__in": ("", "B2B", "B2C")}),)),
     Schedule("DOC", "Documents issued", "13",
-             (Grid("DOC", "DOC", _SERIES, "Documents", where={"nature__in": [c for c, _ in GstDocument.DOCUMENTS]}),
-              Grid("CHALLAN", "DOC", _SERIES, "Delivery Challans", where={"nature__in": [c for c, _ in GstDocument.CHALLANS]})),
+             (Grid("DOC", "DOC", _SERIES, "Nature of document", where={"nature__of": lists.DOCUMENT}),
+              Grid("CHALLAN", "DOC", _SERIES, "Delivery Challan", where={"nature__of": lists.CHALLAN})),
              ("One line for each series of numbers. Total count is worked out from the first and the last number; type another one if that is not right.",)),
 ]
 # How the columns of B2B, notes and exports differ from another's is in the tables above; the rest of the forms:
-_SUPPLIER = (C("counterparty_name", "Supplier", "supplier"), C("counterparty_gstin", "Supplier GSTIN", "gstin"))
+_SUPPLIER = (C("counterparty_name", "Supplier Name", "supplier", was=("Supplier",)), C("counterparty_gstin", "GSTIN", "gstin", was=("Supplier GSTIN",)))
+_WHERE = replace(STATE, hint="The client's own state, if nothing else is said", extra=True)
+# On the screen the two tables of registered suppliers are one, with this column; the form has them as 4A and 4B
+BY_REVERSE = C("inward_kind", "Reverse Charge", "choice", "Whether the client pays the tax", of=lists.REVERSE, pairs=("B2B", "B2BR"))
+FROM_UNREGISTERED = ("URDN", "URD")
+NET_OF = "Net of credit notes, debit notes and advances."
 GSTR4 = [
-    Schedule("INW_B2B", "B2B - purchases from registered suppliers", "4A, 4B",
-             (Grid("INW_B2B", "INW", (*_SUPPLIER, STATE, RATE, TAXABLE, *TAXES), "Other than reverse charge", fixed={"inward_kind": "B2B"}, ref="4A"),
-              Grid("INW_B2BR", "INW", (*_SUPPLIER, STATE, RATE, TAXABLE, *TAXES), "With reverse charge", fixed={"inward_kind": "B2BR"}, ref="4B"))),
-    Schedule("INW_URD", "URD - purchases from unregistered suppliers", "4C",
-             (Grid("INW_URD", "INW", (C("counterparty_name", "Supplier"), C("supplier_state", "State of the supplier", "state"), STATE, RATE, TAXABLE, *TAXES), fixed={"inward_kind": "URD"}),), ("Only purchases on which you pay the tax by reverse charge.",)),
+    Schedule("INW_B2B", "B2B - Purchases from regd. persons", "4A, 4B",
+             (Grid("INW_B2B", "INW", (*_SUPPLIER, RATE, TAXABLE, *TAXES, _WHERE), "Other than reverse charge", fixed={"inward_kind": "B2B"}, ref="4A"),
+              Grid("INW_B2BR", "INW", (*_SUPPLIER, RATE, TAXABLE, *TAXES, _WHERE), "With reverse charge", fixed={"inward_kind": "B2BR"}, ref="4B")), (NET_OF,)),
+    Schedule("INW_URD", "URD - Purchases from unregistered persons", "4C",
+             (Grid("INW_URD", "INW", (C("counterparty_name", "Supplier Name", was=("Supplier",)), C("counterparty_pan", "PAN", "pan", "If the supplier has one"),
+                                      C("inward_kind", "Reverse Charge", "choice", "Yes: the client pays the tax. No: no tax is entered", of=lists.REVERSE, pairs=FROM_UNREGISTERED, ask=True), RATE, TAXABLE, *TAXES,
+                                      C("supplier_state", "State of the supplier", "state", "The client's own state, if nothing else is said", extra=True), _WHERE), where={"inward_kind__in": FROM_UNREGISTERED}),), (NET_OF,)),
     Schedule("INW_IMPS", "Import of Services", "4D", (Grid("INW_IMPS", "INW", (STATE, RATE, TAXABLE, TAXES[0], TAXES[3]), fixed={"inward_kind": "IMPS"}),)),
 ]
 INTER_STATE = Schedule("IST", "Outward Inter-state taxable supplies details (not taken to return)", "3.2",
-                       (Grid("IST", "IST", (C("customer_kind", "Supplied to", "choice"), STATE, C("taxable_value", "Taxable value", "amount"), C("igst", "IGST", "amount", needs="show_igst"))),))
-_HSN_YEAR = (C("description", "Description", "text", "From the HSN code"), C("hsn_code", "HSN", "hsn", "Choose it from the list: type digits or words"), C("is_service", "Service", "yesno"), C("uqc", "Unit of measurement", "unit", "Not needed for services"), C("quantity", "Total Quantity", "quantity", "Not needed for services"),
+                       (Grid("IST", "IST", (C("customer_kind", "Supplied to", "choice"), STATE, C("taxable_value", "Total Taxable Value", "amount", was=("Taxable value",)), C("igst", "IGST", "amount", needs="show_igst"))),))
+_HSN_YEAR = (C("description", "Description", "text", "From the HSN code"), C("hsn_code", "HSN", "hsn", "Choose it from the list: type digits or words"), C("is_service", "Service", "yesno", extra=True), C("uqc", "Unit of measurement", "unit", "Not needed for services"), C("quantity", "Total Quantity", "quantity", "Not needed for services"),
              C("taxable_value", "Taxable Value", "amount"), C("gst_rate", "Rate of Tax", "rate"), *[replace(t, of_line=False, hint="") for t in TAXES])
 # the other schedules of the annual forms are in tables (GstFormSchedule): these two have rows that are added
-GSTR9 = [Schedule("HSN", "HSN-wise summary of outward supplies", "17", (Grid("HSN_OUT", "HSN", _HSN_YEAR, fixed={"supplied_to": ""}),)),
-         Schedule("HSNI", "HSN-wise summary of inward supplies", "18", (Grid("HSN_IN", "HSN", _HSN_YEAR, fixed={"supplied_to": "INW"}),))]
+GSTR9 = [Schedule("HSN", "HSN-wise summary", "17", (Grid("HSN_OUT", "HSN", _HSN_YEAR, "Outward Supplies", fixed={"supplied_to": ""}, ref="17"),)),
+         Schedule("HSNI", "HSN-wise summary of inward supplies", "18", (Grid("HSN_IN", "HSN", _HSN_YEAR, "Inward Supplies (optional)", fixed={"supplied_to": "INW"}, ref="18"),))]
 SETOFF = "Set off of Tax paid & ITC against Tax payable"
 # schedules of GSTR-3B and the others with fixed rows: key, name, table of the form (figures.py has the rows)
 # (key, name, number in the form), and a fourth where the law brought it in later: the rule that says from when on it is there
@@ -245,14 +271,17 @@ def label(form: str, key: str, period: Period) -> str:
 
 def rows_of(grid: Grid, ret):
     model: type[PortalRow] = PortalRow.tables()[grid.table]
-    return model.objects.filter(ret=ret, **(grid.where or grid.fixed))
+    return model.objects.filter(ret=ret, **grid.which())
 
 
 def kinds_of(grid: Grid, column: Column) -> list[tuple[str, str]]:
     """What can be chosen in a column of this block."""
+    if column.pairs:  # "No" and "Yes" of the list, each with what it means for the row
+        return [(kept, said) for kept, (_, said) in zip(column.pairs, lists.pairs(column.of), strict=False)]
     allowed = grid.where.get(f"{column.name}__in")
-    found = PortalRow.tables()[grid.table]._meta.get_field(column.name).choices
+    narrower = column.of or grid.where.get(f"{column.name}__of", "")
+    found = lists.pairs(narrower) if narrower else lists.of_field(PortalRow.tables()[grid.table]._meta.get_field(column.name))
     return [(v, said) for v, said in found if allowed is None or v in allowed]
 
 
-assert {k for k, _ in GstInward.KINDS} == {g.fixed["inward_kind"] for s in GSTR4 for g in s.grids}
+assert {k for k, _ in GstInward.KINDS} == {k for s in GSTR4 for g in s.grids for k in (g.where.get("inward_kind__in") or [g.fixed["inward_kind"]])}

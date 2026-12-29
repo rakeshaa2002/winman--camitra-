@@ -22,11 +22,11 @@ from django.utils import timezone
 from apps.core.exceptions import BusinessRuleError
 from apps.imports.models import StagedItem
 
-from .. import entries, forms, ims, rules
+from .. import entries, forms, ims, lists, rules
 from .. import gstin as gst_number
 from ..models import EDITED, NOT_SENT, SENT, GstCell, GstImsDocument, GstInwardDocument, GstInwardDocumentLine, GstItem, GstReturn, PeriodAmendment, PortalRow, _plain
 from ..reading import once
-from .routing import AMOUNTS, BOOKS
+from .routing import AMOUNTS, BOOKS, EXPORTS, kind_of
 
 NEW, SAME, DIFFERS = "NEW", "SAME", "DIFFERS"
 YES = ("yes", "y", "true", "1")
@@ -96,7 +96,7 @@ class ReturnRows:
         grid = GRIDS[dest]
         sched = next((s for s in forms.OF_FORM.get(self.ret.form, []) if grid in s.grids), None)
         name = forms.label(self.ret.form, sched.key, self.ret.period) if sched else dest
-        return f"{name}: {grid.title}" if grid.title else name
+        return f"{name}: {grid.heading}" if grid.heading else name
 
     def ref(self, dest: str) -> str:
         grid = GRIDS[dest]
@@ -120,6 +120,9 @@ class ReturnRows:
         grid = GRIDS[dest]
         model = PortalRow.tables()[grid.table]
         names = {*model.KEY, *model.VALUES, *model.LINKS}
+        if cells.get("supply_type"):  # one list in the books, two columns in the return
+            kind = kind_of(cells)[0]
+            cells = {**cells, "supply_type": kind, **({"export_type": kind} if kind in EXPORTS else {})}
         head = {k: v for k, v in cells.items() if k in names and k not in LINE_NAMES or k in names and not model.HAS_LINES}
         if cells.get("span"):
             head["supply_from"], _, head["supply_to"] = str(cells["span"]).partition("|")
@@ -160,6 +163,8 @@ class ReturnRows:
         for column in grid.columns:
             if column.kind == "choice" and not column.read_only and column.name in first and first[column.name] not in dict(forms.kinds_of(grid, column)) and first[column.name] not in ("", None):
                 raise BusinessRuleError(f"{column.label}: '{first[column.name]}' is not one of the list.")
+            if column.ask and first.get(column.name) in (None, ""):
+                raise BusinessRuleError(f"{column.label}: choose from the list.")
             if column.kind == "choice" and column.name not in first and column.name not in grid.fixed and grid.table not in ("HSN", "NIL"):
                 first[column.name] = forms.kinds_of(grid, column)[0][0]
         if "ecom_gstin__gt" in grid.where and not first.get("ecom_gstin"):
@@ -312,7 +317,7 @@ class Documents:
             unit.lines.append({"gst_rate": rate, **{n: entries._number(x.get(n), LABELS[n]).quantize(Decimal("0.01")) for n in AMOUNTS}})
         state = c.get("place_of_supply", "")
         if state:
-            rules.state(state, max(day, self.period.start))
+            unit.warnings += entries.state_there(state, day)
         if self.source == BOOKS and kind == "INV":
             for x in unit.lines:
                 if state == self.reg.state_code and (not number or gst_number.state_of(number) == state) and x["igst"]:
@@ -323,7 +328,8 @@ class Documents:
                 unit.warnings.append("No tax on it. If the client pays the tax by reverse charge, set Reverse Charge to Yes: it belongs in B2B RC, not in B2B.")
         value = entries._number(c.get("invoice_value"), "Invoice value").quantize(Decimal("0.01"))
         unit.head = {"supplier_name": c.get("counterparty_name", "")[:200], "place_of_supply": state, "reverse_charge": str(c.get("reverse_charge", "")).lower() in YES, "invoice_value": value or sum((sum(v for k, v in x.items() if k != "gst_rate") for x in unit.lines), Decimal(0)),
-                     "itc_available": c.get("itc_available", ""), "itc_reason": c.get("itc_reason", "")[:200], "supplier_filed_on": filed, "irn": c.get("irn", ""), "original_no": c.get("original_no", ""), "original_date": original}
+                     "itc_available": c.get("itc_available", ""), "itc_reason": c.get("itc_reason", "")[:200], "supplier_filed_on": filed, "irn": c.get("irn", ""), "original_no": c.get("original_no", ""), "original_date": original,
+                     "supply_type": lists.stored(lists.NOTE_SUPPLY, c["supply_type"]) or "R" if c.get("supply_type") else "R"}
         unit.row = GstInwardDocument(registration=self.reg, source=self.source, period_type=self.period.type, period_start=self.period.start, period_end=self.period.end, doc_kind=kind, supplier_gstin=number, doc_no=no, doc_date=day,
                                      amended=c.get("amended") == "yes", **unit.head)
         unit.name = no
@@ -336,7 +342,7 @@ class Documents:
         if unit.there is None:
             unit.state = NEW
             return
-        names = {"supplier_name": "Supplier", "place_of_supply": "State of supply", "reverse_charge": "Reverse Charge", "invoice_value": "Invoice value", "itc_available": "ITC available"}
+        names = {"supplier_name": "Supplier", "place_of_supply": "State of supply", "reverse_charge": "Reverse Charge", "supply_type": "Supply Type", "invoice_value": "Invoice value", "itc_available": "ITC available"}
         unit.changes = [{"column": n, "label": said, "old": _said(_plain(getattr(unit.there, n))), "new": _said(_plain(unit.head[n]))} for n, said in names.items() if _plain(getattr(unit.there, n)) != _plain(unit.head[n])]
         unit.changes += line_changes([{f: getattr(x, f) for f in ("gst_rate", *AMOUNTS)} for x in unit.there.lines.all()], unit.lines)
         unit.state = DIFFERS if unit.changes else SAME
@@ -387,7 +393,7 @@ class ImsDocuments(Documents):
         except ValueError:
             raise BusinessRuleError("Date: this is not a date.") from None
         if c.get("place_of_supply"):
-            rules.state(c["place_of_supply"], max(day, self.period.start))
+            unit.warnings += entries.state_there(c["place_of_supply"], day)
         money = lambda n, said: entries._number(c.get(n), said).quantize(Decimal("0.01"))  # noqa: E731
         amounts = {n: money(n, LABELS[n]) for n in AMOUNTS}
         unit.head = {"original_no": c.get("original_no", "")[:30], "original_date": original, "place_of_supply": c.get("place_of_supply", ""), "invoice_value": money("invoice_value", "Value") or sum(amounts.values(), Decimal(0)), **amounts}

@@ -71,7 +71,7 @@ def assigned(api, imp):
 def filled(api, imp):
     """The usual values, the kind of the exempted sale, and the state of the two inter-state sales to consumers."""
     post(api, imp, "usual")
-    return change(api, imp, {"key": "R11:NA", "column": "supply_type", "value": "EXM"}, *({"key": k, "column": "place_of_supply", "value": "27"} for k in ("R9:18", "R10:18")))
+    return change(api, imp, {"key": "R11:NA", "column": "supply_type", "value": "EXM:INTRA"}, *({"key": k, "column": "place_of_supply", "value": "27"} for k in ("R9:18", "R10:18")))
 
 
 def tabs(data):
@@ -454,20 +454,20 @@ def test_excel_goes_out_and_comes_back(make_reg, api, goods_book):
     add(api, ret, "B2C", place_of_supply="29", gst_rate="18", taxable_value="500")
     raw = excel(api, reg)
     wb = load_workbook(io.BytesIO(raw))
-    assert wb.sheetnames[:12] == ["Index", "B2B", "B2CL", "EXP", "SEZ, DE", "B2CS others", "B2CS e-com", "EXEMP", "CDNR", "CDNUR", "AT received", "AT adjusted"] and wb["Lists"].sheet_state == "hidden"
+    assert wb.sheetnames[:12] == ["Index", "B2B", "B2CL", "Exports", "SEZ and Deemed Exports", "B2CS others", "B2CS e-com", "Exempt and Non taxable", "Cr notes-regd. persons", "Cr notes-B2CL", "Cr notes-Exports", "Advances received"] and wb["Lists"].sheet_state == "hidden"
     assert [c.value for c in wb["B2B"][4]][:2] == ["A-1", "Infosys Ltd"] and wb["B2B"].max_row >= 5 and [r[1].value for r in wb["Index"].iter_rows(min_row=5)][:2] == ["B2B", "B2CL"]
     imp = start(api, reg, "GST_EXCEL", [upload("all.xlsx", raw)])
     going = show(api, imp)["going"]
     assert (going["new"], going["same"], going["differs"], going["fix"]) == (0, 2, 0, 0)
     # one table, changed in Excel: a number more, another amount
     wb = load_workbook(io.BytesIO(excel(api, reg, table="B2B")))
-    assert [s.title for s in wb if s.sheet_state == "visible"] == ["B2B"]
+    assert [s.title for s in wb if s.sheet_state == "visible"] == ["B2B", "Help"]
     sheet, heads = wb["B2B"], [c.value for c in wb["B2B"][3]]
     at = lambda name: heads.index(name) + 1  # noqa: E731
     sheet.cell(4, at("Taxable value"), 1500), sheet.cell(4, at("Central Tax"), 135), sheet.cell(4, at("State Tax"), 135), sheet.cell(4, at("Invoice Value"), 1980), sheet.cell(5, at("Invoice Value"), 1980)
-    for name, value in (("Invoice No.", "A-2"), ("GSTIN", CUSTOMER), ("Invoice Date", dt.datetime(2025, 4, 9)), ("Tax Rate (%)", 18), ("Taxable value", 100)):
+    for name, value in (("Invoice No.", "A-2"), ("GSTIN", CUSTOMER), ("Invoice Date", dt.datetime(2025, 4, 9)), ("Tax Rate(%)", 18), ("Taxable value", 100)):
         sheet.cell(6, at(name), value)
-    sheet.cell(7, at("Invoice No."), "A-2"), sheet.cell(7, at("Tax Rate (%)"), 5), sheet.cell(7, at("Taxable value"), 10)  # one more rate: the rest is as above
+    sheet.cell(7, at("Invoice No."), "A-2"), sheet.cell(7, at("Tax Rate(%)"), 5), sheet.cell(7, at("Taxable value"), 10)  # one more rate: the rest is as above
     out = io.BytesIO()
     wb.save(out)
     imp = start(api, reg, "GST_EXCEL", [upload("b2b.xlsx", out.getvalue())], table="B2B")
@@ -482,7 +482,7 @@ def test_the_format_only_is_empty_and_the_sheets_follow_the_form(make_reg, api):
     ret = opened(reg, day=DAY(2025, 4, 30))
     sale(ret, "S-1", doc_date="2025-04-05", counterparty_name="=HYPERLINK(1)")
     wb = load_workbook(io.BytesIO(excel(api, reg, data=0)))
-    assert wb["B2B"].cell(4, 1).value is None and wb["B2B"].data_validations.count > 3 and wb["EXEMP"].cell(4, 1).value == "To registered persons, Inter-State"
+    assert wb["B2B"].cell(4, 1).value is None and wb["B2B"].data_validations.count > 3 and wb["Exempt and Non taxable"].cell(4, 1).value == "To registered persons, Inter-State"
     assert {"B2CS others", "B2CS e-com"} <= set(wb.sheetnames)
     full = load_workbook(io.BytesIO(excel(api, reg)))
     assert full["B2B"].cell(4, 2).value == "=HYPERLINK(1)" and full["B2B"].cell(4, 2).data_type == "s"  # text, not a formula
@@ -624,7 +624,7 @@ def test_l_the_log_has_every_change_of_the_grid(make_reg, api, preparer):
     change(api, imp, {"key": "sum:B2C:29::18", "column": "taxable_value", "value": "=ROWS()-100"})
     log = api.get(f"/api/gst/imports/{imp}/log").data
     said = {(x["line"], x["column"], x["old"], x["new"]) for x in log}
-    assert {("R6:18", "Taxable value", "1000", "1100"), ("R7:18", "Left out", "No", "Yes"), ("sum:B2C:29::18", "Taxable value", "=ROWS()", "=ROWS()-100"), ("R11:NA", "Supply Type", "", "EXM"), ("R6:18", "Reverse Charge", "", "no")} <= said
+    assert {("R6:18", "Taxable value", "1000", "1100"), ("R7:18", "Left out", "No", "Yes"), ("sum:B2C:29::18", "Taxable value", "=ROWS()", "=ROWS()-100"), ("R11:NA", "Supply Type", "", "EXM:INTRA"), ("R6:18", "Reverse Charge", "", "no")} <= said
     assert all(x["user"] == preparer.username for x in log if x["line"]) and any(x["note"].startswith("Columns as in version 1") for x in log) and any(x["what"].startswith("The usual value") for x in log)
     def cells():
         return {(i.key, c): v for i in StagedItem.objects.filter(staged=imp) for c, v in {**i.data["cells"], **i.data.get("formulas", {})}.items()}

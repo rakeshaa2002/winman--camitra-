@@ -5,7 +5,7 @@ from decimal import Decimal as D
 import pytest
 from openpyxl import load_workbook
 
-from apps.gst import amend, entries, gstin, hsn_list, registrations, rules, sums
+from apps.gst import amend, entries, gstin, hsn_list, lists, registrations, rules, sums
 from apps.gst.adapters import Job, gstn_json
 from apps.gst.models import GstAdvance, GstOperatorSupply, GstRateParam
 from gst_files import day, gstr1 as gstr1_file, sales_register, upload
@@ -38,12 +38,19 @@ def test_0_the_list_in_a_return_goes_by_the_day_of_the_invoice(api, make_reg):
     assert "40" not in rates and "few_since" not in rates["28"]
 
 
-@pytest.mark.parametrize("day, rate, said", [("2025-09-21", 28, ""), ("2025-09-22", 28, "only a few notified items"), ("2025-09-22", 12, "only a few notified items"), ("2025-09-21", 40, "not a rate of GST"), ("2025-09-22", 40, ""), ("2025-09-22", 18, "")])
+@pytest.mark.parametrize("day, rate, said", [("2025-09-21", 28, ""), ("2025-09-22", 28, "only a few notified items"), ("2025-09-22", 12, "only a few notified items"), ("2025-09-22", 40, ""), ("2025-09-22", 18, "")])
 def test_0_the_warning_goes_by_the_day_of_the_invoice(api, make_reg, day, rate, said):
     ret = registrations.open_return(make_reg(), "GSTR1", DAY(2025, 9, 1))
     done = add(api, ret, "B2B", doc_no="A1", counterparty_gstin=CUSTOMER, doc_date=day, gst_rate=rate, taxable_value=1000)["done"]
     told = [w for w in done["warnings"] if "notified items" in w or "not a rate" in w]
     assert (said in told[0]) if said else not told
+
+
+def test_0_a_rate_that_was_not_there_yet_is_refused(api, make_reg):
+    """A warning before Stage 7G (C5: a value outside the list is refused). 40% is in the list from 22-09-2025."""
+    ret = registrations.open_return(make_reg(), "GSTR1", DAY(2025, 9, 1))
+    said = add(api, ret, "B2B", expect=400, doc_no="A1", counterparty_gstin=CUSTOMER, doc_date="2025-09-21", gst_rate=40, taxable_value=1000)
+    assert said["code"] == "not_in_list" and "40% is not a rate of GST on 21-09-2025" in said["detail"]
 
 
 def test_0_an_old_invoice_amended_later_keeps_the_old_rates(make_reg):
@@ -84,7 +91,7 @@ def test_1_sales_through_an_operator_are_a_table_of_their_own(api, make_reg):
     add(api, ret, "B2C", place_of_supply="29", gst_rate=18, taxable_value=5000)
     add(api, ret, "ECO", "ECOT", operator_gstin=FLIP, taxable_value=4000, cgst=360, sgst=360)
     held = add(api, ret, "ECO", "ECOP", operator_gstin=RIDE, taxable_value=700, cgst=0, sgst=0)
-    assert [b["title"].split(" u/s ")[0] for b in held["blocks"]] == ["Operator collects TCS", "Operator pays the tax"] and [len(lines(held, i)) for i in (0, 1)] == [1, 1]
+    assert [b["title"] for b in held["blocks"]] == ["Liable to collect tax u/s 52 (TCS)", "Liable to pay tax u/s 9(5)"] and [len(lines(held, i)) for i in (0, 1)] == [1, 1]
     # what came back can be more than what was sold
     back = add(api, ret, "ECO", "ECOT", operator_gstin=RIDE, taxable_value=-50, cgst=-4.5, sgst=-4.5)
     assert {r["operator_gstin"]: r["taxable_value"] for r in lines(back)} == {FLIP: "4000.00", RIDE: "-50.00"}
@@ -264,7 +271,7 @@ def test_6_a1_a2_the_corrected_figures():
     limit = lambda *d: rules.value("b2cl_threshold", DAY(*d))  # noqa: E731
     assert (limit(2024, 7, 31), limit(2024, 8, 1), limit(2025, 4, 1), limit(2026, 12, 27)) == (250000, 100000, 100000, 100000)
     main = {D(x) for x in ("0", "0.25", "1.5", "3", "5", "18", "40")}
-    assert main <= set(rules.options("gst_rate", DAY(2025, 9, 22))) and D(40) not in rules.options("gst_rate", DAY(2025, 9, 21))
+    assert main <= set(lists.rates(DAY(2025, 9, 22))) and D(40) not in lists.rates(DAY(2025, 9, 21))
 
 
 def test_1_sales_with_an_operator_but_nothing_in_table_14_is_said(api, make_reg):

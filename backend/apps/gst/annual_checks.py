@@ -133,6 +133,11 @@ def _of_9c(ret, n: annual.Gstr9c) -> tuple[list, list]:
             errors.append(_said(line.schedule, total.ref, f"{total.ref} {total.label}: {amounts}. Its reason in table {line.ref} is missing.", "Say what the difference comes from, for example 'Round off'. It does not have to be zero.", "reason"))
         elif said and not off:
             warnings.append(_said(line.schedule, total.ref, f"Table {line.ref} has a reason, but there is no difference in {total.ref}.", ""))
+    for key in annual.NAMED:
+        line = n.lines[key]
+        bare = [v for i in n.others(key) if (v := n.sheet.number(f"{key}~{i}.value")) and not n.texts.get(f"{key}~{i}")]
+        if bare:
+            errors.append(_said(line.schedule, line.ref, f"{line.ref} {line.label}: Rs {rules.rupees(sum(bare))} without a name.", "Say in the row what it is.", "unnamed"))
     errors += [_said("CERT", who, what, do, "certification") for who, what, do in certify.problems(ret)]
     taken = {k: v for k, v in (n.first.frozen["for_9c"] if n.first else {}).items()}
     changed = sorted({n.lines[k.rpartition(".")[0]].ref for k in taken if (c := n.sheet.portal.get(k)) and c.converted})

@@ -79,16 +79,16 @@ ca-mitra/
     src/api.ts, types.ts    typed API client
     src/pages/              Login, Clients, ClientPage, Computations, Sheet, ItrInfo, Imports, ImportReview, PostFiling,
                             PipelinePage, ReferencePage (where to enter), SettingsPage, Gst (all GSTINs), GstScreen (one GSTIN, one period), GstImport (one import), GstMasters,
-                            GstReconcile (GSTR-2B vs Books), GstChecks (the comparison before filing, and what is only in GSTR-2A),
+                            GstHome, GstIms, GstChecks (the comparison before filing, and what is only in GSTR-2A),
                             GstAnnualPipeline (GSTR-9, 9C and DRC-03 of every client)
     src/components/         PickerMenu (the one drop-down), ScheduleDrawer (any schedule, nested to any depth),
                             StatementDrawer (a read-only working, e.g. 234C), AisDrawer (AIS comparison), UploadBox,
                             PortalCard (26AS / AIS / TIS of a client), IssuesPanel + Checks (errors and warnings),
                             ChallanDrawer, FilingDialog, AfterFilingDrawer, ClientForm,
-                            Finder (Ctrl+F), ChangesDrawer, SettingsTable, OptionDialog; for GST: GstSchedule + GstGrid (rows), GstForm + FixedRows
+                            Finder (Ctrl+F), ChangesDrawer, SettingsTable, OptionDialog; for GST: GstWindow, GstBar (menus), GstRows (main screen), GstSchedule + CellGrid + CellList (rows), GstForm + FixedRows
                             (fixed rows), GstPayment (PMT-06), GstDialogs, GstinDialogs, GstCard, GstSettings, MasterForm, Combo, useLostKeys;
-                            for its imports: GstImportDialog, GstMapping, StagingGrid, GstImportParts (document, report, log), GstExcel, GstDrift, GstInward;
-                            GstPurchase (correct a purchase from the reconciliation); GstFiling (the steps to the portal, history, records), GstAmend, GstChallans, GstKept;
+                            for its imports: GstImportDialog, GstMapping, StagingGrid, GstImportParts (document, report, log), GstDrift, GstInward;
+                            GstPurchases (B2B, B2B RC, notes), GstYearly (the year), GstPurchase (one purchase with several rates), PasteWindow; GstFiling (the steps to the portal, history, records), GstAmend, GstChallans, GstKept;
                             GstAnnual (next year's returns, adjustments, certification, yearly reconciliations, the whole form)
 ```
 
@@ -443,7 +443,7 @@ cannot approve their own computation, and a filed computation keeps a frozen sna
 - `with reading(): once(key, make)`: the same for entries, only around code that changes nothing.
 - A new page with a list: load what belongs to each line together with the list (`select_related`, `prefetch_related`, or one query for all of them), never one by one. `tests/test_speed.py` holds this for the change log and the yearly GST list.
 
-## GST (Stages 0G to 5G)
+## GST (Stages 0G to 7G)
 
 "GST" in the menu lists every GSTIN; one opens on its return screen. Income tax is not touched by any of it. GSTR-1, IFF, GSTR-1A, GSTR-3B
 and GSTR-9 go the whole way to the portal and back. GSTR-9C goes through GSTN's offline utility (see below). CMP-08 and GSTR-4 are filed on the portal, and
@@ -529,7 +529,7 @@ A column with an amount in it is never hidden.
 
 **Keys**: F11 or Enter opens a schedule, F12 or Esc closes it, on the income tax sheet too.
 
-**Long tables.** From 150 rows only those near the screen are drawn (`useNear` in GstGrid.tsx), so that typing stays quick; Ctrl+F of the browser
+**Long tables.** From 150 rows only those near the screen are drawn (`useNear.ts`), so that typing stays quick; Ctrl+F of the browser
 then finds only what is drawn. Tried with 1,000 invoices.
 
 **One client, several GSTINs.** A GSTIN is checked (check character, PAN of the client) and files by itself. What it is (regular,
@@ -639,8 +639,8 @@ and worked-out cells are refused as well. Table 3.1 has a "Total Tax" column. "I
 the portal has; the two rows of before were added together by migration `gst.0012`.
 
 **Inter-state supplies (`grid.py`, `figures._states`).** Three blocks: to unregistered persons, to composition taxable persons, to UIN holders. The
-kind comes from "Registered as" in the list of customers. A UIN is accepted there; its last character is not checked. From November 2025
-the table is read only and filled from GSTR-1, GSTR-1A and IFF: "Once GSTR-1 is filed: to change, file GSTR-1A."
+kind comes from "Registered as" in the list of customers. A UIN is accepted there; its last character is not checked. What is sent from November
+2025 comes from GSTR-1, GSTR-1A and IFF alone (Stage 7G below).
 
 **Set-off (`setoff.py`, `figures.set_off`).** The use of the credit with the least cash is proposed. IGST credit goes first and has to be used up before
 the others; Central credit never pays State tax, nor the other way round; reverse-charge tax is paid in cash. A split that breaks one of these is
@@ -678,8 +678,8 @@ part those lines were on the screen but not in the file. What was sent is kept w
 ### Purchases and the reconciliation (Stage 6G, Part E)
 
 **B2B and B2B RC (`recon_screen.py`).** One screen for both, with the four steps and "Next". The columns stand in the order of the brief, with Total tax,
-Remarks, Mismatch Reason and Origin; the first three stay while the rest is scrolled (on a narrow screen only the first). "Others" has a list: credit not
-taken this month, all rows, the revised purchase register, pending rows. A remark belongs to the document, like its answer.
+Remarks, Mismatch Reason and Origin; the first three stay while the rest is scrolled (on a narrow screen only the first). "Others" has a list: all
+2B, the revised purchase register, all books, ITC pending, all rows. A remark belongs to the document, like its answer.
 
 **Credit and debit notes** have a table of their own without the steps. They are still counted, and found, in the four steps as well.
 
@@ -726,6 +726,30 @@ period, due date, status, ARN, documents. The forms themselves are not built. Th
 
 **Table layouts.** A fixed row of GSTR-3B can name the dated rule it depends on (`figures.rows_of`), like the tables of GSTR-1. The rules proposed from the
 return of April 2027 are not built: they are proposals.
+
+### The format of the GST screens (Stage 7G)
+
+The brief is `reference/gst-pack/STAGE-7G-PROMPT.txt`, what was built and tested is in `PROGRESS.md` beside it. Where it differs from the parts above, it wins.
+
+**The server says what a screen looks like, the browser draws it.** `mainrows.py` has the rows of the monthly and annual screen (three columns:
+Particulars, Value, Return filing stage), `menu.py` the menu bar, the menus under the icons and "Forms", `preferences.py` the settings and what one person has
+switched on (`View > Show tax columns`).
+
+**Dropdowns (`lists.py`, `seed_lists.py`, table `gst_list_item`).** Every list DD-01 to DD-44: text, order, the code of the portal, valid from and to, and where
+it comes from (S seen, V video, L law or portal, A asked and still provisional). Change one in the administration (`/admin/gst/gstlistitem/`); `seed_gst`
+leaves changed entries alone. A value outside the list is refused in the cell, in a paste from Excel and by the API (`not_in_list`). `CellList.tsx` is the only
+dropdown of the GST tables.
+
+**Windows (`GstWindow.tsx`).** Every table opens over the main screen with the same toolbar, one empty row at the end of each block, the note and OK. `CellGrid.tsx`
+draws tables whose rows are typed, `FixedRows.tsx` those with fixed rows, `GstPurchases.tsx` and `GstYearly.tsx` the purchases. Rows are pasted from Excel through
+`pasting.py`: it says first what would be entered, then enters all of it or nothing.
+
+**Purchases (`purchases.py`).** They can be typed before GSTR-2B is there, with the answer "ITC Availability" and the remarks; both go over to the reconciliation
+when it is (`reconcile.work`).
+
+**Table 3.2 of GSTR-3B** can be typed in every period. From November 2025 the upload carries only what GSTR-1 gives; a typed figure that differs is a warning.
+
+**A figure of the portal (pink)** is changed only by "Change..." with a reason, in every form.
 
 ### GST points for the CA to confirm (`apps/gst/seed_data.py`)
 

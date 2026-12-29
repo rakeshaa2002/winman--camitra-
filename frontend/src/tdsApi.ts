@@ -12,13 +12,13 @@ export interface Tan {
 export interface TanList { tans: Tan[]; types: Choice2[]; users: { value: number; label: string }[]; can: Rights }
 export interface YearOf { fy: string; label: string; law: string }
 export interface Quarter { quarter: number; period: string; return: number | null; status: string; status_label: string; kind: string; number: number; rows: number; tax: string; due_date: string | null; begun_yet: boolean }
-export interface TanYear extends Tan { years: YearOf[]; can: Rights; fy: string; forms: { purpose: string; form: string; title: string; quarters: Quarter[] }[] }
+export interface TanYear extends Tan { years: YearOf[]; can: Rights; fy: string; forms: { purpose: string; form: string; earlier: string; title: string; quarters: Quarter[] }[] }
 export interface Header {
-  id: number; tan_id: number; tan: string; demo: boolean; client: number; client_name: string; branch: string; deductor_type: string; purpose: string; fy: string; quarter: number; law: string; form: string; title: string; certificate: string;
+  id: number; tan_id: number; tan: string; demo: boolean; client: number; client_name: string; branch: string; deductor_type: string; purpose: string; fy: string; quarter: number; law: string; form: string; earlier: string; title: string; certificate: string;
   words: Record<string, string>; act: string; period: { start: string; end: string; label: string }; number: number; kind: string; nil: boolean; nil_reason: string; status: string; status_label: string; locked: boolean; due_date: string | null; late: boolean; salary: boolean;
   chain: { id: number; number: number; label: string; status: string; status_label: string; locked: boolean }[];
   totals: { rows: number; amount: string; tax: string; no_challan: number; challans: number; deposited: string; used: string; used_here: string; balance: string };
-  tans: { id: number; label: string }[]; years: YearOf[]; forms: { purpose: string; form: string; title: string }[]; can: Rights;
+  tans: { id: number; label: string }[]; years: YearOf[]; forms: { purpose: string; form: string; earlier: string; title: string }[]; can: Rights;
 }
 export interface Box { key: string; label: string; size: number; kind: string; needed: boolean; hint: string; options: Choice2[] }
 export type BoxValues = Record<string, string | boolean>;

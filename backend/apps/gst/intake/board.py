@@ -23,7 +23,7 @@ from ..models import FORM_NAMES, GstReturn
 from ..periods import Period
 from ..reading import reading
 from . import formulas, routing
-from .routing import AMOUNTS, BOOKS, COLUMN_OF, amount
+from .routing import AMOUNTS, BOOKS, COLUMN_OF, amount, kind_of
 from .targets import DIFFERS, NEW, SAME, Cells, Documents, ImsDocuments, ReturnRows, Unit, cells_of
 
 LINE, SUM = "line", "sum"
@@ -187,7 +187,8 @@ class Board:
     def _sum_key(self, dest: str, c: dict) -> tuple[str, dict]:
         """(name of the added-up line this one goes into, what identifies it)"""
         if dest == "NIL":
-            kind = f"{'INTR' if c['place_of_supply'] != self.reg.state_code else 'INTRA'}{'B2B' if c.get('counterparty_gstin') else 'B2C'}"
+            inter = kind_of(c)[1] == "INTER" if kind_of(c)[1] else c["place_of_supply"] != self.reg.state_code
+            kind = f"{'INTR' if inter else 'INTRA'}{'B2B' if c.get('counterparty_gstin') else 'B2C'}"
             return f"sum:NIL:{kind}", {"supply_kind": kind}
         rate = f"{amount(c, 'gst_rate').normalize():f}"
         if dest.startswith("INW"):
@@ -226,7 +227,7 @@ class Board:
     def rows_sum(self, key: str, column: str) -> Decimal:
         rows = self.rows_of.get(key, []) if self.register else []
         if column in NIL_COLUMNS:
-            return sum((amount(cells_of(i), "taxable_value") for i in rows if COLUMN_OF[cells_of(i)["supply_type"]] == column), Decimal(0))
+            return sum((amount(cells_of(i), "taxable_value") for i in rows if COLUMN_OF[kind_of(cells_of(i))[0]] == column), Decimal(0))
         return sum((amount(cells_of(i), column) for i in rows), Decimal(0))
 
     def work_out(self, item: StagedItem) -> tuple[dict, set[int]]:

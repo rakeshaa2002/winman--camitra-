@@ -152,7 +152,7 @@ function Rows({ imp, busy, onTab, onChange, onUsual }: { imp: Import; busy: bool
 function Commit({ imp, going, busy, error, onCommit, onFetch }: {
   imp: Import; going: Going; busy: boolean; error: { text: string; code: string } | null; onCommit: (d: { overwrite?: boolean; clear?: boolean; confirm?: string; anyway?: boolean }) => Promise<boolean>; onFetch: () => void;
 }) {
-  const [overwrite, setOverwrite] = useState(imp.defaults?.overwrite ?? false); // a statement the portal made anew takes the place of the one before
+  const [overwrite, setOverwrite] = useState(imp.defaults?.overwrite || new URLSearchParams(window.location.search).has("overwrite")); // a statement the portal made anew takes the place of the one before
   const [clear, setClear] = useState(imp.defaults?.clear ?? false);
   const [asking, setAsking] = useState(false);
   const n = going.replaces.length, gone = going.removes.length;

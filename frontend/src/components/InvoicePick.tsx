@@ -10,6 +10,12 @@ import Combo from "./Combo";
 /** Which return and table the fields belong to. */
 export const Where = createContext<{ ret: number; table: string } | null>(null);
 
+/** The invoices a note can be about, narrowed down by what is typed. */
+export function useInvoicesOf(asked: string, gstin: string, noteOn: string): InvoiceOf[] {
+  const where = useContext(Where)!;
+  return useQuery({ queryKey: ["gst-invoices-of", where.ret, where.table, gstin, noteOn, asked], queryFn: () => gst.invoicesOf(where.ret, where.table, gstin, noteOn, asked), staleTime: 0, gcTime: 0, placeholderData: keepPreviousData }).data?.rows ?? [];
+}
+
 export default function InvoicePick({ text, gstin, noteOn, onText, onPick, onLeave, name, label, placeholder, autoFocus }: {
   text: string; /** the customer of the note, if known */ gstin: string; noteOn: string; name: string; label: string; placeholder?: string; autoFocus?: boolean;
   onText: (t: string) => void; onPick: (e: InvoiceOf) => void; onLeave?: () => void;

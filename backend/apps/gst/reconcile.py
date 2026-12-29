@@ -33,8 +33,8 @@ from apps.core.exceptions import BusinessRuleError
 from apps.core.models import AuditLog, audit_event
 from apps.imports.models import StagedImport
 
-from . import entries, matching, registrations, settings
-from .models import (AVAILABILITY, BOOKS, BOOKS_ONLY, MATCHED, NO, PARTLY, PENDING, TWOB, TWOB_ONLY, YES, GstInwardDocument, GstInwardDocumentLine, GstReconciliation, GstReconRow, GstRegistration, GstReturn)
+from . import entries, lists, matching, registrations, settings
+from .models import (BOOKS, BOOKS_ONLY, MATCHED, NO, PARTLY, PENDING, TWOB, TWOB_ONLY, YES, GstInwardDocument, GstInwardDocumentLine, GstReconciliation, GstReconRow, GstRegistration, GstReturn)
 from .periods import QUARTER, Period
 from .reading import once
 from .sums import HEADS, ZERO
@@ -222,7 +222,7 @@ def work(recon: GstReconciliation, onwards: bool = True, bring: bool = False) ->
     there = {(r.origin, _key(r)): r for r in recon.rows.all()}
     was, before = {r.pk: _values(r) for r in there.values()}, set(there)
     left_pending = {k for k, r in there.items() if r.availability == PENDING}
-    rows, own, told = dict(there), set(), []
+    rows, own, told, log = dict(there), set(), [], []
     for origin, doc in _documents(reg, recon.period):
         key = (origin, _key(doc))
         if key in own:  # in the books of two months of one quarter: once is enough
@@ -232,6 +232,11 @@ def work(recon: GstReconciliation, onwards: bool = True, bring: bool = False) ->
         if row is None:
             row = rows[key] = GstReconRow(recon=recon, origin=origin)
         _take_facts(row, doc)
+        for name in ("availability", "remarks"):  # said when the purchase was typed in, before it had a row
+            if getattr(doc, name) and not getattr(row, name):
+                setattr(row, name, getattr(doc, name))
+                log.append((row, name, "", getattr(doc, name), "Entered with the purchase"))
+    GstInwardDocument.objects.filter(pk__in={r.document_id for r, *_ in log}).update(availability="", remarks="")
     lost = [rows.pop(k) for k in [k for k, r in rows.items() if k not in own and r.pending_from is None]]
     if _bring(recon, rows, own, bring or recon.worked_at is None):
         told.append(BROUGHT)
@@ -241,7 +246,7 @@ def work(recon: GstReconciliation, onwards: bool = True, bring: bool = False) ->
     for key, r in list(rows.items()):
         if key not in own and r.origin == TWOB and not r.availability and r.mate is None:
             del rows[key]
-    log, lowered = [], {}
+    lowered = {}
     for r in rows.values():
         if r.origin == TWOB and r.mate is not None and r.availability:
             if not r.mate.availability:
@@ -357,21 +362,33 @@ def _log(recon, changes: list[tuple]):
 
 def _availability(value) -> str:
     text = str(value if value is not None else "").strip().upper()
-    if text not in ("", *dict(AVAILABILITY)):
-        raise BusinessRuleError(f"ITC Availability: Yes, No or Pending, not '{value}'.")
+    if text:
+        lists.must_have(lists.ITC, text)
     return text
 
 
 def _decided(row) -> dict:
     """What a person said about a row, by the names the log has for it."""
-    return {"availability": row.availability, **{h: getattr(row, c) for h, c in zip(HEADS, CLAIMS, strict=True)}, "remarks": row.remarks}
+    return {"availability": row.availability, **{h: getattr(row, c) for h, c in zip(HEADS, CLAIMS, strict=True)}, "remarks": row.remarks, "supply_type": row.supply_type}
+
+
+def _supply(row, value):
+    """What kind of supply a note of the books is about. In GSTR-2B the supplier has said it."""
+    kind = lists.stored(lists.NOTE_SUPPLY, value) if value not in (None, "") else "R"
+    if kind is None:
+        lists.must_have(lists.NOTE_SUPPLY, value, "Supply Type")
+    if row.origin == TWOB:
+        raise BusinessRuleError(f"{said(row)}: the Supply Type comes from GSTR-2B and cannot be changed here.")
+    row.supply_type = kind
+    if row.document_id:
+        GstInwardDocument.objects.filter(pk=row.document_id).update(supply_type=kind)
 
 
 def _held_later(row):
     """A pending row that was decided in a later period cannot be decided a second time here: its credit would count twice."""
     for copy in row.carried_to.select_related("recon", "partner"):
         by = decides(copy)
-        what = dict(AVAILABILITY).get(by.availability, "counted")
+        what = lists.said(lists.ITC, by.availability) if by.availability else "counted"
         if by.availability != PENDING:
             raise BusinessRuleError(f"{said(row)}: this came over into {copy.recon.period.label} and was decided there ({what}). Set it to Pending there first.", code="decided_later")
         copy.recon.registration = row.recon.registration
@@ -404,6 +421,8 @@ def answer(recon: GstReconciliation, changes: list[dict]) -> GstReconciliation:
             _whole(row) if row.availability != YES or was["availability"] in (NO, PENDING) else None
         elif column in HEADS:
             _amount(row, column, value, (row.pk, TWIN.get(column)) not in given)
+        elif column == "supply_type":
+            _supply(row, value)
         elif column == "remarks":
             row.remarks = " ".join(str(value if value is not None else "").split())
             if len(row.remarks) > REMARK:
@@ -418,7 +437,7 @@ def answer(recon: GstReconciliation, changes: list[dict]) -> GstReconciliation:
         pending = pending or PENDING in (was["availability"], now["availability"])
         log += [(row, name, was[name], now[name], str(ch.get("note") or "")) for name in now if now[name] != was[name]]
         touched[row.pk] = row
-    GstReconRow.objects.bulk_update(touched.values(), ["availability", *CLAIMS, "remarks"], batch_size=500)
+    GstReconRow.objects.bulk_update(touched.values(), ["availability", *CLAIMS, "remarks", "supply_type"], batch_size=500)
     _log(recon, log)
     if pending:
         carry_on(recon)
@@ -449,9 +468,9 @@ def _amount(row, head: str, value, alone: bool = True):
 
 
 @transaction.atomic
-def answer_blank(recon: GstReconciliation, view: str, value: str) -> tuple[GstReconciliation, int]:
-    """The same answer for every row of a view that has none yet."""
-    changes = [{"row": r.pk, "column": "availability", "value": value, "note": "For all rows without an answer"} for r in rows_of(recon, view) if decides(r) is r and not r.availability]
+def answer_blank(recon: GstReconciliation, view: str, value: str, table: str = "") -> tuple[GstReconciliation, int]:
+    """The same answer for every row of a view (of one of the three tables) that has none yet."""
+    changes = [{"row": r.pk, "column": "availability", "value": value, "note": "For all rows without an answer"} for r in rows_of(recon, view) if decides(r) is r and not r.availability and (not table or table_of(r) == table)]
     return answer(recon, changes), len(changes)
 
 
@@ -485,22 +504,33 @@ def tell_apart(recon: GstReconciliation, row_id: int, apart: bool = True) -> lis
 @transaction.atomic
 def correct_purchase(recon: GstReconciliation, row_id: int, data: dict | None) -> list[str]:
     """Changes an invoice in the books of the client as they are kept here. None: takes it out. What was decided stays with it."""
-    from apps.imports.models import StagedItem
-
-    from .intake.targets import Documents, Unit, line_changes
     recon = _hold(recon)
     row = recon.rows.select_related("document").filter(pk=row_id, origin=BOOKS).first()
     if row is None or row.document is None:
         raise BusinessRuleError("This purchase is not in the books any more. Open the reconciliation again.", status_code=404)
-    doc, reg = row.document, recon.registration
+    doc = row.document
+    period = correct_document(recon.registration, doc, data, recon, row)
+    told = documents_changed(recon.registration, GstInwardDocument.BOOKS, period)
+    return [*told, *(work(recon) if not (recon.period_start <= period.start and period.end <= recon.period_end) else [])]
+
+
+def correct_document(reg, doc: GstInwardDocument, data: dict | None, recon: GstReconciliation | None = None, row: GstReconRow | None = None) -> Period:
+    """The same for a purchase that is in no reconciliation yet. The caller holds what it belongs to, and matches afterwards.
+    Returns the month in whose purchases it is."""
+    from apps.imports.models import StagedItem
+
+    from .intake.targets import Documents, Unit, line_changes
+    period, name = doc.period, said(row or doc)
     old = [{f: getattr(x, f) for f in ("gst_rate", *AMOUNTS)} for x in doc.lines.all()]
     if data is None:
-        audit_event(doc, "gst_purchase", f"Taken out of the purchases of {doc.period.label}: {said(row)}"[:1000], old={"lines": [{k: str(v) for k, v in x.items()} for x in old]})
-        _log(recon, [(row, "purchase", said(row), "", f"Taken out of the purchases of {doc.period.label}")])
+        audit_event(doc, "gst_purchase", f"Taken out of the purchases of {period.label}: {name}"[:1000], old={"lines": [{k: str(v) for k, v in x.items()} for x in old]})
+        if recon and row:
+            _log(recon, [(row, "purchase", name, "", f"Taken out of the purchases of {period.label}")])
         GstReconRow.objects.filter(document=doc, recon__in=_open_ones(reg)).delete()
         doc.delete()
     else:
-        head = {k: data.get(k) for k in ("doc_kind", "counterparty_gstin", "counterparty_name", "doc_no", "doc_date", "place_of_supply", "reverse_charge", "invoice_value")}
+        head = {k: data.get(k) for k in ("doc_kind", "counterparty_gstin", "counterparty_name", "doc_no", "doc_date", "place_of_supply", "reverse_charge", "invoice_value", "supply_type")}
+        head["supply_type"] = head["supply_type"] or doc.supply_type
         head["counterparty_gstin"] = "".join(str(head["counterparty_gstin"] or "").split()).upper()
         head = {**{k: "" if v is None else str(v) for k, v in head.items()}, "amended": "yes" if doc.amended else ""}
         lines = data.get("lines")
@@ -518,7 +548,7 @@ def correct_purchase(recon: GstReconciliation, row_id: int, data: dict | None) -
         labels = matching.NAMES
         changes = [(row, f"purchase {n}", getattr(doc, n), getattr(now, n), labels.get(n, n)) for n in (*KEY[:-1], "supplier_name", "place_of_supply", "reverse_charge", "invoice_value") if getattr(doc, n) != getattr(now, n)]
         changes += [(row, f"purchase {c['column']}", c["old"], c["new"], c["label"]) for c in line_changes(old, unit.lines)]
-        for name in (*KEY, "supplier_name", "place_of_supply", "reverse_charge", "invoice_value"):
+        for name in (*KEY, "supplier_name", "place_of_supply", "reverse_charge", "supply_type", "invoice_value"):
             setattr(doc, name, getattr(now, name))
         doc.save()
         doc.lines.all().delete()
@@ -526,9 +556,11 @@ def correct_purchase(recon: GstReconciliation, row_id: int, data: dict | None) -
         for r in GstReconRow.objects.filter(document=doc, recon__in=_open_ones(reg)):  # the decision goes with the invoice, also under its right number
             if not GstReconRow.objects.filter(recon=r.recon_id, origin=r.origin, **dict(zip(KEY, _key(doc), strict=True))).exclude(pk=r.pk).exists():
                 GstReconRow.objects.filter(pk=r.pk).update(**{n: getattr(doc, n) for n in KEY})
-        _log(recon, changes)
-    told = documents_changed(reg, GstInwardDocument.BOOKS, doc.period)
-    return [*told, *(work(recon) if not (recon.period_start <= doc.period_start and doc.period_end <= recon.period_end) else [])]
+        if recon and row:
+            _log(recon, changes)
+        elif changes:
+            audit_event(doc, "gst_purchase", f"Corrected in the purchases of {period.label}: {'; '.join(f'{label}: {was or chr(8212)} → {new or chr(8212)}' for _, _, was, new, label in changes)}"[:1000])
+    return period
 
 
 def _open_ones(reg) -> list[int]:
@@ -657,27 +689,42 @@ def complete(recon: GstReconciliation, done: bool = True) -> GstReconciliation:
 # ---------------------------------------------------------------- the rows of a view
 
 STEPS = [
-    ("partial", "Partially Matched", "GSTR-2B and Books rows are partially matching. Either rectify Books data or inform the seller to do an amendment. Also fill the 'ITC Availability' column."),
-    ("twob", "2B only (Not in Books)", "Matching Books rows are not found. Verify and fill the 'ITC Availability' column."),
-    ("books", "Books only (Not in 2B)", "Matching GSTR-2B rows are not found. Please check and rectify, or fill 'ITC Availability' as applicable."),
-    ("matched", "Matched", "Following books rows are matching with GSTR-2B. Verify and fill the 'ITC Availability' column."),
+    ("partial", "Partially Matched", "Step 1: these rows match only in part. Correct the books, or ask the seller for an amendment. Fill 'ITC Availability' too."),
+    ("twob", "2B only (Not in Books)", "Step 2: the books have no such invoice. Check it and fill 'ITC Availability'."),
+    ("books", "Books only (Not in 2B)", "Step 3: GSTR-2B has no such invoice. Check it, correct it, or fill 'ITC Availability'."),
+    ("matched", "Matched", "Step 4: these rows of the books match GSTR-2B. Check them and fill 'ITC Availability'."),
 ]
 PAIRS = ("partial", "matched", "all", "notes")  # both sides of an invoice are shown, one below the other
 STATUS_OF = {"partial": PARTLY, "twob": TWOB_ONLY, "books": BOOKS_ONLY, "matched": MATCHED}
 VIEWS = [
-    ("available", "ITC Available", "The credit that is taken this month."),
+    ("available", "ITC Available", "All rows whose credit is taken this month."),
     ("not_available", "ITC not Available", "Rows marked No: the credit is not taken, now or later."),
-    ("others", "Others", "Rows marked Pending, which come again next month, and rows of GSTR-2B without an answer. Their credit is not taken this month."),
 ]
-# the list in Others. The first is what Others opens with
-OTHERS_LIST = [
-    ("others", "Credit not taken this month", VIEWS[-1][2]),
-    ("all", "All rows", "Every row of this reconciliation, those of GSTR-2B and those of the books."),
-    ("register", "Revised Purchase register", "The purchases of this period as they stand after the reconciliation: those of the books with the corrections made here, and those only in GSTR-2B that were set to Yes. The Excel export of it helps to bring the client's own books in line."),
-    ("pending", "Pending rows", "Rows marked Pending. They come again in the next month, until they are answered with Yes or No."),
-]
+# the button that has a list of its own (DD-19), and what it opens with
+FIRST = "all"
+# what stands above the rows for each entry of that list
+OTHERS_SAY = {
+    "all_2b": "Every row of GSTR-2B.", "all_books": "Every row of the books, as they are kept here.", "all": "Every row of GSTR-2B and of the books. What belongs together stands together.",
+    "register": "The purchases as they stand now: every row of the books, and the rows of GSTR-2B set to Yes. Take it out with the Excel icon and bring the client's account books up to date where needed.",
+    "pending": "Rows marked Pending. They come again next month, until they are answered with Yes or No.",
+}
+TABLES = P_B2B, P_RC, P_NOTES = "P_B2B", "P_RC", "P_NOTES"  # the three tables of purchases, each a window of its own
 NOTES = ("notes", "Credit / Debit notes received", "The notes of the suppliers, from GSTR-2B and from the books. A credit note makes the credit smaller, a debit note makes it larger.")
-KNOWN = (*STATUS_OF, *(v for v, _, _ in (*VIEWS, *OTHERS_LIST, NOTES)))
+
+
+def others_list() -> list[tuple[str, str, str]]:
+    return [(key, label, OTHERS_SAY.get(key, "")) for key, label in lists.pairs(lists.OTHERS)]
+
+
+def known_views() -> tuple:
+    return (*STATUS_OF, *(v for v, _, _ in (*VIEWS, *others_list(), NOTES)))
+
+
+def table_of(row) -> str:
+    """In which of the three tables a document is: the side that carries the decision says it. An import of goods and the credit
+    of an input service distributor are with the ordinary purchases."""
+    by = decides(row)
+    return P_NOTES if is_note(row) or row.partner is not None and is_note(row.partner) else P_RC if by.reverse_charge else P_B2B
 
 
 def is_note(row) -> bool:
@@ -689,8 +736,10 @@ def _in_view(row, view: str) -> bool:
         return row.status == STATUS_OF[view]
     if view == "all":
         return True
-    if view == "notes":
-        return is_note(row) or row.partner is not None and is_note(row.partner)
+    if view == NOTES[0]:
+        return table_of(row) == P_NOTES
+    if view in ("all_2b", "all_books"):
+        return row.origin == (TWOB if view == "all_2b" else BOOKS)
     if decides(row) is not row:
         return False
     if view == "available":
@@ -701,12 +750,12 @@ def _in_view(row, view: str) -> bool:
         return row.availability == PENDING
     if view == "register":
         return not row.of_before if row.origin == BOOKS else counts(row)
-    return not counts(row) and row.availability != NO
+    return False
 
 
 def rows_of(recon: GstReconciliation, view: str, rows: list | None = None) -> list[GstReconRow]:
     """In pairs where there are two sides: the row of GSTR-2B, and that of the books right below it."""
-    if view not in KNOWN:
+    if view not in known_views():
         raise BusinessRuleError(f"There is no view '{view}'.")
     everything = _rows(recon) if rows is None else rows
     found = [r for r in everything if _in_view(r, view)]
@@ -745,7 +794,7 @@ def elsewhere(reg, rows: list[GstReconRow], period: Period) -> dict[int, str]:
             if d.pk == r.document_id:
                 continue
             there = taken.get(d.pk)
-            what = "See that its credit was not taken there" if there is None else "Its credit was taken there" if counts(there) else f"Marked {dict(AVAILABILITY)[there.availability]} there" if there.availability else "Not counted there"
+            what = "See that its credit was not taken there" if there is None else "Its credit was taken there" if counts(there) else f"Marked {lists.said(lists.ITC, there.availability)} there" if there.availability else "Not counted there"
             out[r.pk] = f"Also in the purchases of {d.period.label}. {what}."
             break
     return out

@@ -61,6 +61,15 @@ export default function Tds() {
       </PageHead>
       <TdsNav />
       {q.error && <div className="alert err">{errorText(q.error)}</div>}
+      {q.data && !all.length && <section className="card stack" data-part="begin">
+        <h3>How to begin</h3>
+        <ol style={{ margin: 0, paddingLeft: 22, lineHeight: 1.8 }}>
+          <li><b>Add the TAN</b> of a client. One client can have more than one TAN.</li>
+          <li><b>Pick the form and the quarter.</b> Salary, residents, non-residents and TCS each have their own form, for every quarter of the year.</li>
+          <li><b>Fill the tabs in turn:</b> Deductor, Employees or Deductees, Challans, Deductions. Then Check, Return file and Filing.</li>
+        </ol>
+        <div>{add || <span className="muted small">Ask somebody who may prepare returns to add the TAN.</span>}</div>
+      </section>}
       {!list ? <TdsBoard /> : <div className="table-wrap"><table className="list">
         <thead><tr><th>Client</th><th>TAN</th><th>Branch</th><th>Deductor type</th><th>In charge</th></tr></thead>
         <tbody>

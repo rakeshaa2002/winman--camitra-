@@ -1,7 +1,7 @@
 // Every GSTIN of the firm. From here to the returns of one.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AddGstin } from "../components/GstinDialogs";
 import PageHead, { EmptyRow } from "../components/PageHead";
 import { errorText } from "../format";
@@ -11,7 +11,8 @@ export default function Gst() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [text, setText] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [at, setAt] = useSearchParams();
+  const [adding, setAdding] = useState(at.has("add")); // "New" in the menu of a GSTIN leads here
   const q = useQuery({ queryKey: ["gst-registrations"], queryFn: gst.registrations });
   const t = text.trim().toLowerCase();
   const found = q.data?.registrations.filter((r) => !t || `${r.client_name} ${r.trade_name} ${r.gstin} ${r.state}`.toLowerCase().includes(t)) ?? [];
@@ -37,7 +38,7 @@ export default function Gst() {
             : <EmptyRow span={7} title="No GSTIN entered yet" action={<button className="btn primary" onClick={() => setAdding(true)}>Add GSTIN</button>}>Add the GSTIN of a client to begin their GST returns.</EmptyRow>)}
         </tbody>
       </table>
-      {adding && <AddGstin onCancel={() => setAdding(false)} onSaved={(r) => { qc.invalidateQueries({ queryKey: ["gst-registrations"] }); setAdding(false); nav(`/gst/${r.id}`); }} />}
+      {adding && <AddGstin onCancel={() => { setAdding(false); setAt({}, { replace: true }); }} onSaved={(r) => { qc.invalidateQueries({ queryKey: ["gst-registrations"] }); setAdding(false); nav(`/gst/${r.id}`); }} />}
     </div>
   );
 }

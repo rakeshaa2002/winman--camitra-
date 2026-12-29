@@ -224,7 +224,7 @@ def test_advances_and_documents(make_reg, api):
     held = add(api, ret, "DOC", nature="1", from_no="A1", to_no="A40", total=40, cancelled=2)
     assert lines(held)[0]["net"] == 38 and "not more than the total" in add(api, ret, "DOC", expect=400, nature="5", from_no="C1", to_no="C2", total=2, cancelled=3)["detail"]
     held = add(api, ret, "DOC", "CHALLAN", nature="9", from_no="D1", to_no="D5", total=5)
-    assert len(lines(held, 1)) == 1 and "choose from the list" in add(api, ret, "DOC", "CHALLAN", expect=400, nature="1", from_no="X", to_no="X", total=1)["detail"]
+    assert len(lines(held, 1)) == 1 and "Choose from the list" in add(api, ret, "DOC", "CHALLAN", expect=400, nature="1", from_no="X", to_no="X", total=1)["detail"]
 
 
 def test_amendment_columns_are_hidden_until_needed(make_reg, api):
@@ -312,7 +312,7 @@ def test_f_only_a_filed_gstr1_fills_gstr3b(make_reg, api, chief):
     held = api.get(url + "forms/OUT").data
     assert [cells(held, "3.1(a)")[c]["value"] for c in ("value", "igst", "cgst", "sgst")] == ["1800.00", "54.00", "90.00", "90.00"]  # with reverse charge the value only
     states = api.get(url + "schedules/IST").data
-    assert [(x["place_of_supply"], x["taxable_value"], x["igst"]) for x in lines(states)] == [("27", "300.00", "54.00")] and not states["blocks"][0]["can_add"]
+    assert [(x["place_of_supply"], x["taxable_value"], x["igst"]) for x in lines(states)] == [("27", "300.00", "54.00")] and states["blocks"][0]["can_add"]  # to be typed in for every period: Stage 7G, E2
     held = type_in(api, summary, "OUT", **{"3.1(a).value": 1900})
     assert cells(held, "3.1(a)")["value"]["typed_over"] and cells(held, "3.1(a)")["value"]["suggested"] == "1800.00"
     assert cells(type_in(api, summary, "OUT", **{"3.1(a).value": ""}), "3.1(a)")["value"]["value"] == "1800.00"
@@ -340,10 +340,10 @@ def test_gstr1a_is_said_beside_the_auto_fill(make_reg, api):
 def test_table_3_1_adds_up_and_the_netting_rule_is_said(make_reg, api):
     ret = opened(make_reg("29"), "GSTR3B")
     held = type_in(api, ret, "OUT", **{"3.1(a).value": 1000, "3.1(a).cgst": 90, "3.1(b).value": 50, "3.1(c).value": 7, "3.1(d).value": 100, "3.1(d).sgst": 9})
-    assert [r["label"] for r in held["blocks"][0]["rows"]] == ["Outward taxable supplies (other than below)", "Exports / SEZ supply (zero rated)", "Nil Rated / Exempted", "Non-GST outward supplies", "Supplies through E-commerce operator u/s 9(5)*", "Total",
+    assert [r["label"] for r in held["blocks"][0]["rows"]] == ["Outward taxable supplies - other than below", "Exports/SEZ supply (zero rated)", "Nil Rated / Exempted Supplies", "Non-GST outward supplies", "Supplies through E-commerce operator u/s 9(5)^", "Total",
                                                               "Inward supplies with reverse charge"]
     assert (cells(held, "total")["value"]["value"], cells(held, "total")["sgst"]["value"]) == ("1057.00", "90.00") and cells(held, "3.1(d)")["cgst"]["value"] == "9.00"  # equal halves follow each other
-    assert held["blocks"][0]["notes"][0].startswith("* where tax is paid by the E-commerce operator") and "Advances adjusted earlier against invoices" in held["blocks"][0]["notes"][1]
+    assert "Advances adjusted earlier against invoices" in held["blocks"][0]["notes"][0] and held["blocks"][0]["notes"][1].startswith("^ Only where the E-commerce operator pays the tax")
     held = type_in(api, ret, "ITC", **{"4(A)(5).igst": 500, "4(B)(1).igst": 120, "4(D)(1).igst": 30})
     assert cells(held, "4(C)")["igst"]["value"] == "380.00" and cells(held, "reconciled")["igst"]["value"] is None
     assert next(s for f in screens.screen(ret.registration, DAY(2025, 10, 1))["forms"] if f["form"] == "GSTR3B" for s in f["schedules"] if s["key"] == "IST")["label"].endswith("(not taken to return)")
@@ -412,7 +412,7 @@ def test_a_figure_of_the_portal_is_pink_and_not_typed_over(make_reg, api):
     entries.pull_cells(ret, {"4(A)(5).igst": D(900)})
     held = cells(api.get(f"/api/gst/returns/{ret.id}/forms/ITC").data, "4(A)(5)")["igst"]
     assert (held["value"], held["shade"], held["editable"], held["can_convert"]) == ("900.00", "pink", False, True)
-    assert "Convert to input" in type_in(api, ret, "ITC", expect=400, **{"4(A)(5).igst": 5})["detail"]
+    assert "Choose 'Change…'" in type_in(api, ret, "ITC", expect=400, **{"4(A)(5).igst": 5})["detail"]
     api.post(f"/api/gst/returns/{ret.id}/cells", {"key": "4(A)(5).igst", "do": "convert"}, format="json")
     held = cells(type_in(api, ret, "ITC", **{"4(A)(5).igst": 850}), "4(A)(5)")["igst"]
     assert (held["value"], held["converted"], held["portal_value"]) == ("850.00", True, "900.00") and GstCell.objects.get().converted_by.username == "prep"
@@ -434,9 +434,9 @@ def test_i_two_registrations_two_screens(two, api):
     assert small["surface"] == "COMPOSITION" and [f["label"] for f in small["forms"]] == [f"Self-assessed tax payment for Quarter-{n}" for n in (1, 2, 3, 4)] and small["opt_out"]["label"].startswith("Opt out of composition scheme")
     ret = opened(two[1], "CMP08")
     held = type_in(api, ret, "CMP", **{"out.TRADER.value": 100000, "out.FOOD.value": 20000, "out.SERVICES.value": 1000, "out.EXEMPT.value": 5, "in.B2B.igst": 18})
-    outward = held["blocks"][0]["rows"]
-    assert [(r["label"], r.get("rate")) for r in outward[:4]] == [("Supplier other than taxable supplies", "0%"), ("Manufacturer / Supplier (other than below)", "1%"), ("Supplier of food/drink for human use [6(b) of Sch. II]", "5%"), ("Suppliers covered u/s 10(2A)", "6%")]
-    assert [r["label"] for r in held["blocks"][1]["rows"]] == ["B2B RC", "URD RC", "Import of Services"]
+    outward = held["blocks"][0]["rows"]  # one table since Stage 7G, H2: the inward rows stand under the outward ones
+    assert [(r["label"], r.get("rate")) for r in outward[:4]] == [("Supplier - other than taxable supplies", "0"), ("Manufacturer / Supplier (other than below)", "1"), ("Supplier of food/drink for human use [6(b) of Schedule II]", "5"), ("Suppliers covered u/s 10(2A)", "6")]
+    assert [r["label"] for r in outward[5:8]] == ["B2B RC", "URD RC", "Import of Services"]
     due = cells(held, "due")
     assert (due["cgst"]["value"], due["sgst"]["value"], due["igst"]["value"]) == ("1030.00", "1030.00", "18.00")  # half of 1,000 + 1,000 + 60
 
@@ -525,8 +525,8 @@ def quarterly(make_reg):
 
 def test_k_the_first_months_have_a_payment_and_no_return(quarterly, api):
     held = api.get(f"/api/gst/registrations/{quarterly.id}/screen?on=2025-10-01").data
-    assert [f["form"] for f in held["forms"]] == ["IFF", "GSTR1"] and held["payment"]["label"] == "e-Payment (PMT-06)"
-    sales = held["forms"][1]
+    assert [f["form"] for f in held["forms"]] == ["GSTR3B", "IFF", "GSTR1", "GSTR2B"] and held["payment"]["label"] == "e-Payment (PMT-06)"  # Stage 7G, A9: with the tables of the quarter
+    sales = held["forms"][2]
     assert not [a for f in held["forms"] for a in f["actions"] if a["code"] in ("upload", "file") and f["form"] == "GSTR1"] and len(sales["schedules"]) == 12
     assert "entered against December 2025" in held["message"] and "can be filled now or in December" in held["message"]
     december = api.get(f"/api/gst/registrations/{quarterly.id}/screen?on=2025-12-01").data

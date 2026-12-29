@@ -39,7 +39,7 @@ export default function TdsTan() {
       {error && <div className="alert err" role="alert">{error}</div>}
       <div className="table-wrap"><table className="list quarter-table">
         <thead><tr><th>Form</th>{[1, 2, 3, 4].map((n) => <th key={n}>Quarter {n}</th>)}</tr></thead>
-        <tbody>{d.forms.map((f) => <tr key={f.purpose}><td><b>{f.form}</b><div className="muted small">{f.title}</div></td>
+        <tbody>{d.forms.map((f) => <tr key={f.purpose}><td><b>{f.form}</b>{f.earlier && <span className="muted"> ({f.earlier})</span>}<div className="muted small">{f.title}</div></td>
           {f.quarters.map((c) => <td key={c.quarter}><button className="quarter-cell" data-form={f.form} data-quarter={c.quarter} disabled={!c.begun_yet && !c.return} onClick={() => open(f.purpose, c.quarter, c.return)}>
             <span className="small muted">{c.period}</span>
             {c.status ? <><Status code={c.status} label={c.status_label} />{c.rows > 0 && <span className="small">{c.rows} {c.rows === 1 ? "row" : "rows"}, tax {inr(c.tax) || "0"}</span>}</> : <span className="muted">{c.begun_yet ? "Not started" : "Not begun yet"}</span>}

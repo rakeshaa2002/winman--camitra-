@@ -157,7 +157,7 @@ export default function GstIms() {
             <button className="btn" name="sent" disabled={!!busy || !n?.unsent || !day} onClick={() => run(() => gst.imsSent(id, on, day))}>They are on the portal now</button></div>
         </>}
       </>}
-      {open?.kind === "import" && d.fetch && <GstImportDialog reg={id} title={`Invoice Management System, ${d.period}`} offers={d.fetch.offers} notConnected={d.fetch.not_connected} first="PORTAL" onClose={() => setOpen(null)} onDone={(i) => nav(`/gst/imports/${i.id}`)} />}
+      {open?.kind === "import" && d.fetch && <GstImportDialog reg={id} title={`Invoice Management System, ${d.period}`} offers={d.fetch.offers} notConnected={d.fetch.not_connected} first={{ origin: "PORTAL" }} onClose={() => setOpen(null)} onDone={(i) => nav(`/gst/imports/${i.id}`)} />}
       {open?.kind === "log" && <ChangeLog about="every answer, and what came with a file of the portal" name={["gst-ims-log", id, on, side]} load={() => gst.imsLog(id, on, side)} onClose={() => setOpen(null)} />}
       {open?.kind === "many" && <RemarkDialog title={open.books ? `Accept ${open.rows.length} document${s(open.rows.length)} that match${open.rows.length === 1 ? "es" : ""} the books` : `${DO.find(([k]) => k === open.action)![1]}: ${open.rows.length} document${s(open.rows.length)}`} names={open.rows.map((x) => `${x.cells.doc_no}, ${x.cells.supplier_name || x.cells.supplier_gstin || x.cells.doc_kind}`)}
         remark={open.action !== "NONE"} onClose={() => setOpen(null)} onSend={(remark) => { const { action, rows } = open; setOpen(null); rows.forEach((x) => keep.current.add(x.key)); run((reduce) => gst.imsMany(id, on, rows.map((x) => x.id as number), action, remark, reduce)); }} />}

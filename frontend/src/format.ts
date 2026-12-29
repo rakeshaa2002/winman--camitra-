@@ -66,3 +66,29 @@ export function errorText(e: unknown): string {
 
 /** A value of a row in words for people: amounts with their separators, everything else as it is. */
 export const figure = (v: string, none = "-") => (/^-?\d+(\.\d+)?$/.test(v) ? inr(v) : v || none);
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-04-01" as 01-Apr-2026, the way the tables of a GST return write a day. */
+export function dayText(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(iso ?? "");
+  return m ? `${m[3]}-${MONTHS[Number(m[2]) - 1]}-${m[1]}` : "";
+}
+
+/** A day as people type it: 1-4-2026, 01/04/26, 1 Apr 2026, 010426, or only 1-4: then of the year that ends with `last`. Nothing: not a day. */
+export function readDay(text: string, last = ""): string | null {
+  const t = text.trim().toLowerCase();
+  let d = 0, m = 0, y = 0;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t), all = /^(\d\d)(\d\d)(\d\d|\d{4})$/.exec(t), some = /^(\d{1,2})[\s./-]+(\d{1,2}|[a-z]{3,9})(?:[\s./-]+(\d{4}|\d\d))?$/.exec(t);
+  if (iso) [y, m, d] = iso.slice(1).map(Number);
+  else if (all) [d, m, y] = all.slice(1).map(Number);
+  else if (some) {
+    d = Number(some[1]); y = Number(some[3] ?? 0);
+    m = /^\d/.test(some[2]) ? Number(some[2]) : MONTHS.findIndex((x) => some[2].startsWith(x.toLowerCase())) + 1;
+    if (!some[3]) { const [ly, lm] = (last || today()).split("-").map(Number); y = m > lm ? ly - 1 : ly; }
+  } else return null;
+  if (y < 100) y += 2000;
+  const on = new Date(Date.UTC(y, m - 1, d));
+  if (m < 1 || on.getUTCMonth() !== m - 1 || on.getUTCDate() !== d) return null;
+  return on.toISOString().slice(0, 10);
+}

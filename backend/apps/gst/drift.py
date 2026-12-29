@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from apps.imports.models import StagedImport
 
-from . import entries, forms, rules
+from . import entries, forms, lists
 from .models import DELETING, EDITED, FORM_NAMES, NOT_SENT, SENT, GstPortalRequest, GstReturn, PortalRow
 
 SHOWN = 6
@@ -32,15 +32,15 @@ def rows(ret: GstReturn) -> list[dict]:
             note = "What the portal has is not known here. Fetch what it holds to see the difference."
         elif not changes:
             note = "The figures are as on the portal again. It is uploaded once more to be safe."
-        grid = next((g for g in forms.ALL_GRIDS if g.table == row.TABLE and all(getattr(row, k) == v for k, v in g.fixed.items())), None)
+        grid = next((g for g in forms.ALL_GRIDS if g.table == row.TABLE and _belongs(row, g)), None)
         sched = next((s for s in forms.OF_FORM.get(ret.form, []) if any(g.table == row.TABLE and _belongs(row, g) for g in s.grids)), None)
-        out.append({"table": row.TABLE, "schedule": sched.key if sched else "", "label": forms.label(ret.form, sched.key, ret.period) if sched else grid.title if grid else row.TABLE, "id": row.pk, "name": entries.said_key(row), "party": getattr(row, "counterparty_name", ""), "state": row.portal_state, "state_label": row.get_portal_state_display(),
+        out.append({"table": row.TABLE, "schedule": sched.key if sched else "", "label": forms.label(ret.form, sched.key, ret.period) if sched else grid.heading if grid else row.TABLE, "id": row.pk, "name": entries.said_key(row), "party": getattr(row, "counterparty_name", ""), "state": row.portal_state, "state_label": row.get_portal_state_display(),
                     "sent_at": row.portal_sent_at, "error": row.portal_error, "changes": changes, "note": note, "irn": getattr(row, "irn", ""), "action": "Delete on the portal" if row.portal_state == DELETING else "Upload again"})
     return out
 
 
 def _belongs(row, grid) -> bool:
-    for name, value in (grid.where or grid.fixed).items():
+    for name, value in grid.which().items():
         field, _, how = name.partition("__")
         held = getattr(row, field)
         if how == "in" and held not in value or how == "gt" and not held > value or not how and held != value:
@@ -53,9 +53,9 @@ def _said(row, name: str, value) -> str:
         return ""
     if isinstance(value, bool):
         return "Yes" if value else "No"
-    choices = dict(type(row)._meta.get_field(name).choices or ())
+    choices = dict(lists.of_field(type(row)._meta.get_field(name)))
     if name in ("place_of_supply", "supplier_state") and value:
-        return f"{value} {rules.state(value, row.ret.period_end).name}"
+        return lists.said(lists.STATE, value)
     return str(choices.get(value, value))
 
 

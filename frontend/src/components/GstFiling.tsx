@@ -95,7 +95,7 @@ export default function GstFiling({ ret, auto, onClose, onOpenSchedule, onNext }
               {told && <Told done={told} onSchedule={onOpenSchedule} />}
             </section>
             {d.next_forms && d.next_forms.length > 0 && <section className="stack"><h3>What follows</h3><NextForms steps={d.next_forms} onGo={(s) => onNext?.(s)} /></section>}
-            <Others d={d} busy={busy} act={act} onKept={setKept} />
+            <Others d={d} busy={busy} act={act} onKept={setKept} start={auto} />
             <section className="stack">
               <h3>Uploads <span className="muted small">every attempt, with its own status and error report</span></h3>
               {d.history.length ? <History lines={d.history} onKept={setKept} onGiveUp={async (r, note) => { setBusy(true); setError(null); try { await gst.stopWaiting(r.id, note); await q.refetch(); everywhere(); } catch (e) { setError({ text: errorText(e) }); } finally { setBusy(false); } }} /> : <div className="muted small">Nothing was uploaded yet.</div>}
@@ -132,7 +132,7 @@ function Step({ d, last, busy, act, onKept, onRefresh }: { d: Filing; last?: Upl
   switch (n.code) {
     case "validate": return <form className="row" onSubmit={(e) => { e.preventDefault(); act("validate"); }}><Button /></form>;
     case "upload": return (
-      <form className="stack" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); act("upload", { understood: agreed }); }}>
+      <form className="stack" style={{ gap: 10 }} onSubmit={async (e) => { e.preventDefault(); if (await act("upload", { understood: agreed }) && d.opens) window.open(d.opens, "_blank", "noopener"); }}>
         {warning("upload")}
         {d.form !== "GSTR3B" && !annual && <div className="row facts"><span className="fact"><b>{d.goes.new}</b> new</span><span className="fact"><b>{d.goes.changed}</b> changed</span><span className="fact"><b>{d.goes.delete}</b> to delete</span><span className="fact"><b>{d.goes.on_portal}</b> on the portal already</span>{d.goes.amendments > 0 && <span className="fact"><b>{d.goes.amendments}</b> amendment{d.goes.amendments === 1 ? "" : "s"}</span>}{(d.goes.tables ?? []).map((t) => <span key={t} className="fact"><b>{t}</b> as a whole</span>)}</div>}
         {d.goes.said && <div className={`alert ${d.goes.replaces ? "warn" : "info"}`} role="status" data-replaces={d.goes.replaces}>{d.goes.said}</div>}
@@ -153,7 +153,7 @@ function Step({ d, last, busy, act, onKept, onRefresh }: { d: Filing; last?: Upl
       );
       return (
         <form className="stack" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); act("answer", { reference: String(f.get("reference") ?? ""), status: String(f.get("status") ?? "") }); }}>
-          <div className="row">{made}<span className="muted small">{utility ? "Enter these figures in GSTN's offline utility for GSTR-9C, have the file signed there, and upload it on the portal (Annual Return › GSTR-9C › Prepare offline). Then enter what the portal shows." : `Upload it on the portal (Returns › ${annual ? "Annual Return" : "Prepare offline"} › Upload). Then enter what the portal shows.`}</span></div>
+          <div className="row">{made}{d.opens && <a className="btn" href={d.opens} target="_blank" rel="noopener noreferrer">Open the GST website</a>}<span className="muted small">{utility ? "Enter these figures in GSTN's offline utility for GSTR-9C, have the file signed there, and upload it on the portal (Annual Return › GSTR-9C › Prepare offline). Then enter what the portal shows." : `Upload it on the portal (Returns › ${annual ? "Annual Return" : "Prepare offline"} › Upload). Then enter what the portal shows.`}</span></div>
           <div className="grid-2">
             <label className="field"><span>Reference id the portal gave</span><input className="input" name="reference" required maxLength={80} defaultValue={last?.reference ?? ""} key={last?.reference} /></label>
             <label className="field"><span>Status on the portal</span><select className="select" name="status" required defaultValue=""><option value="" disabled>Choose</option><option value="IN_PROGRESS">In progress</option><option value="PROCESSED">Processed</option><option value="PROCESSED_WITH_ERROR">Processed with error</option></select></label>
@@ -229,7 +229,7 @@ function Told({ done, onSchedule }: { done: StepDone; onSchedule?: () => void })
 }
 
 /** What is not the next step but can be done: send back, take back a set-off entered by mistake, reset on the portal. */
-function Others({ d, busy, act, onKept }: { d: Filing; busy: boolean; act: Act; onKept: (id: number) => void }) {
+function Others({ d, busy, act, onKept, start }: { d: Filing; busy: boolean; act: Act; onKept: (id: number) => void; /** the step that was asked for in the menu */ start?: string }) {
   const [keep, setKeep] = useState("");
   const [sure, setSure] = useState({ read: false, done: false });
   const back = d.state === "READY_TO_FILE" && !d.set_off.at, undo = !!d.set_off.at && !d.filed.on && d.can_ready, reset = d.reset?.can && !d.lock;
@@ -241,7 +241,7 @@ function Others({ d, busy, act, onKept }: { d: Filing; busy: boolean; act: Act; 
         <form className="row" onSubmit={(e) => { e.preventDefault(); act("back", { note: String(new FormData(e.currentTarget).get("note") ?? "") }); }}><input className="input grow" name="note" required placeholder="What has to be looked at again" aria-label="What has to be looked at again" /><button className="btn sm" disabled={busy}>Send back</button></form></details>}
       {undo && <details><summary>The set-off was entered here by mistake</summary>
         <form className="row" onSubmit={(e) => { e.preventDefault(); act("undo-setoff", { reason: String(new FormData(e.currentTarget).get("reason") ?? "") }); }}><input className="input grow" name="reason" required placeholder="Why. On the portal a set-off cannot be reversed" aria-label="Reason" /><button className="btn sm" disabled={busy}>Take it back here</button></form></details>}
-      {reset && d.reset && <details className="reset" data-reset><summary>Reset {d.form === "IFF" ? "IFF" : "GSTR-1"} on the portal</summary>
+      {reset && d.reset && <details className="reset" data-reset open={start === "reset" || undefined}><summary>Reset {d.form === "IFF" ? "IFF" : "GSTR-1"} on the portal</summary>
         <div className="stack" style={{ gap: 10, paddingTop: 8 }}>
           <div className="alert warn" role="alert">{d.reset.warning}{d.reset.einvoice && <b> This GSTIN is under e-invoicing.</b>}</div>
           <div className="stack" style={{ gap: 6 }}>

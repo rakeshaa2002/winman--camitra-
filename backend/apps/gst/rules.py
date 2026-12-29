@@ -110,14 +110,11 @@ def limited_warning(rate: Decimal, on: dt.date) -> str:
 def rate_choices(end: dt.date) -> list[dict]:
     """The rates of tax for the documents of a return. The rate goes by the day of the document, so each says from and until
     which day it can be picked, and since when it is kept for a few items only."""
-    latest = {}
-    for row in _table().get("gst_rate", []):
-        if row.valid_from <= end:
-            latest[row.option] = row
+    from . import lists
     out = []
-    for r in sorted(latest.values(), key=lambda r: r.value):
-        few = limited_since(r.value, end)
-        out.append({"value": f"{r.value.normalize():f}", "label": f"{r.value.normalize():f}%", "since": r.valid_from, **({"until": r.valid_to} if r.valid_to else {}), **({"few_since": few} if few else {})})
+    for r in lists.items(lists.RATE, lists.EVER, end):
+        few = limited_since(Decimal(r.portal_code), end)
+        out.append({"value": r.portal_code, "label": r.label, "since": r.valid_from, **({"until": r.valid_to} if r.valid_to else {}), **({"few_since": few} if few else {})})
     return out
 
 

@@ -16,10 +16,11 @@ from django.utils import timezone
 
 from apps.core.context import get_current_user
 from apps.core.exceptions import BusinessRuleError
+from apps.core.validators import is_valid_pan, normalise_pan
 
-from . import amend, history, hsn_list, links, rules, series
+from . import amend, history, hsn_list, links, lists, preferences, rules, series
 from . import gstin as gst_number
-from .models import (DELETING, EDITED, WITH_TAX, WITHOUT_TAX, Amending, GstCell, GstCellRule, GstCustomer, GstItem, GstReturn, GstState, GstSupplier, GstUnit, PortalRow, RateLine)
+from .models import (DELETING, EDITED, WITH_TAX, WITHOUT_TAX, Amending, GstCell, GstCellRule, GstCustomer, GstItem, GstReturn, GstState, GstSupplier, PortalRow, RateLine)
 from .reading import once
 from .tax import Rate
 
@@ -110,8 +111,8 @@ def _set(row: PortalRow, data: dict):
         else:
             value = writable(value).strip()
             value = value if name in AS_TYPED else value.upper()
-            if column.choices and value not in dict(column.choices) and not (column.blank and not value):
-                raise BusinessRuleError(f"{said}: choose from the list.")
+            if (known := lists.of_field(column)) and value not in dict(known) and not (column.blank and not value):
+                raise BusinessRuleError(f"{said}: '{value}' is not in the list. Choose from the list." if value else f"{said}: choose from the list.", code="not_in_list")
             if len(value) > column.max_length and name not in ("place_of_supply", "supplier_state"):  # a wrong state is said as such
                 raise BusinessRuleError(f"{said}: up to {column.max_length} characters.")
         setattr(row, name, value)
@@ -123,12 +124,12 @@ def _complete(ret: GstReturn, row: PortalRow):
     has = {*model.KEY, *model.VALUES}
     number = getattr(row, "counterparty_gstin", "") if "counterparty_gstin" in has else ""
     if number and not gst_number.problem(number, customer=row.TABLE != "INW"):
-        if not row.counterparty_name:
+        if not row.counterparty_name and preferences.fills():
             kind = GstSupplier if row.TABLE == "INW" else GstCustomer
             row.counterparty_name = once(("party", kind, seller.client_id), lambda: dict(kind.objects.filter(client=seller.client_id).values_list("gstin", "name"))).get(number, "")
         if row.TABLE == "INW":
             row.supplier_state = gst_number.state_of(number)
-        elif not row.place_of_supply:
+        elif not row.place_of_supply and preferences.fills():
             row.place_of_supply = gst_number.state_of(number)
     if row.TABLE == "INW":
         row.place_of_supply = row.place_of_supply or seller.state_code
@@ -142,7 +143,7 @@ def _complete(ret: GstReturn, row: PortalRow):
 def taxed_as(ret: GstReturn, row: PortalRow) -> str:
     """Which taxes a row carries. The state of supply decides; a declared exception on the row comes before it."""
     kinds = {getattr(row, name, "") for name in ("supply_type", "export_type", "note_on")}
-    if kinds & set(WITHOUT_TAX):
+    if kinds & set(WITHOUT_TAX) or getattr(row, "inward_kind", "") == "URDN":  # bought from somebody who charges no tax, and the client pays none
         return NO_TAX
     if row.TABLE in ("B2CL", "CDNUR", "EXP") or kinds & set(WITH_TAX) or getattr(row, "igst_same_state", False):
         return IGST
@@ -202,7 +203,7 @@ def said_key(row: PortalRow) -> str:
             value = GstState.objects.filter(code=value).values_list("name", flat=True).last() or value
         elif name == "gst_rate":
             value = f"{value.normalize():f}%"
-        elif type(row)._meta.get_field(name).choices:
+        elif lists.of_field(type(row)._meta.get_field(name)):
             value = getattr(row, f"get_{name}_display")()
         shown.append(str(value))
     return " / ".join(shown)
@@ -210,10 +211,21 @@ def said_key(row: PortalRow) -> str:
 
 # ---------------------------------------------------------------- what cannot be right, and what should be looked at
 
-def _state(row, name: str, on: dt.date):
-    if not getattr(row, name):
-        raise BusinessRuleError(f"{label(type(row), name)} is missing.")
-    rules.state(getattr(row, name), on)
+def _state(row, name: str, on: dt.date) -> list[str]:
+    """In the list of states, or outside India. A territory that was merged is taken with a warning: the supply may be older."""
+    code, said = getattr(row, name), label(type(row), name)
+    if not code:
+        raise BusinessRuleError(f"{said} is missing.")
+    return state_there(code, on, said)
+
+
+def state_there(code: str, on: dt.date, said: str = "State of supply") -> list[str]:
+    if not lists.has(lists.STATE, code):
+        if code not in {s.code for s in rules.states(on)}:  # outside India, or the Centre: the portal has a code for them, the dropdown does not
+            lists.must_have(lists.STATE, code, said)
+        return []
+    last = lists.ended(lists.STATE, code, on)
+    return [f"{said}: {lists.said(lists.STATE, code)} is there for supplies up to {last:%d-%m-%Y} only."] if last else []
 
 
 def _check(ret, row) -> list[str]:
@@ -234,9 +246,9 @@ def _check(ret, row) -> list[str]:
     if row.TABLE == "ECO":
         _check_operator(ret, row)
     if "place_of_supply" in has:
-        _state(row, "place_of_supply", period.end)
+        warnings += _state(row, "place_of_supply", getattr(row, "original_to", None) or getattr(row, "original_date", None) or getattr(row, "doc_date", None) or period.start)
     if row.TABLE == "INW":
-        _state(row, "supplier_state", period.end)
+        warnings += _state(row, "supplier_state", period.start)
     if getattr(row, "igst_same_state", False) and row.place_of_supply != ret.registration.state_code:
         row.igst_same_state = False
         warnings.append("The supply is inter-state, so IGST applies without the declaration. It was set back to No.")
@@ -331,7 +343,7 @@ def _unit_of(row):
     """Goods have a unit, services have neither unit nor quantity."""
     if row.is_service:
         row.uqc, row.quantity = "", Decimal(0)
-    elif row.uqc not in once("units", lambda: set(GstUnit.objects.values_list("code", flat=True))):
+    elif row.uqc not in lists.values(lists.UNIT):
         raise BusinessRuleError("Unit of measurement is needed for goods. Choose it from the list.")
     if row.cgst != row.sgst:
         raise BusinessRuleError("Central Tax and State Tax are equal halves.")
@@ -355,13 +367,17 @@ def _check_series(ret, row) -> list[str]:
 
 def _check_inter_state(ret, row) -> list[str]:
     if row.place_of_supply == ret.registration.state_code:
-        raise BusinessRuleError("State of supply: only supplies to other states belong here.")
+        return [f"{lists.said(lists.STATE, row.place_of_supply)} is the client's own state: a supply there is not inter-state."]
     return []
 
 
 def _check_inward(ret, row) -> list[str]:
-    if row.inward_kind == "URD" and not row.counterparty_name:
-        raise BusinessRuleError("Supplier: enter the name.")
+    if row.inward_kind in ("URD", "URDN"):
+        if not row.counterparty_name:
+            raise BusinessRuleError("Supplier Name: enter the name.")
+        row.counterparty_pan = normalise_pan(row.counterparty_pan)
+        if row.counterparty_pan and not is_valid_pan(row.counterparty_pan):
+            raise BusinessRuleError(f"PAN: '{row.counterparty_pan}' is not a PAN. It has five letters, four digits and a letter.", code="pan")
     return []
 
 
@@ -380,9 +396,9 @@ def _lines(ret, row, lines) -> tuple[list[dict], list[str]]:
     """Reads the lines and works out the tax of each. An amount that is given is kept: an invoice may round differently."""
     # the rate goes by the day of the document; an amendment keeps the rates of the day of its original
     on = next((d for d in (getattr(row, name, None) for name in ("original_date", "original_to", "doc_date", "supply_to")) if d), ret.period_end)
-    known, out, warnings = rules.options("gst_rate", on), [], []
+    known, out, warnings = lists.rates(on), [], []
     columns = {f.name: f for f in RateLine._meta.local_fields if hasattr(f, "decimal_places")}
-    taxes, need = taxed_as(ret, row), None
+    taxes, need, fills = taxed_as(ret, row), None, preferences.fills_tax(ret)
     for given in lines:
         stray = set(given) - {*LINE, "id"}
         if stray:
@@ -397,12 +413,12 @@ def _lines(ret, row, lines) -> tuple[list[dict], list[str]]:
                     raise BusinessRuleError(f"{item.description}: its HSN {item.hsn_code} has {len(item.hsn_code)} digits; a sale to a registered customer needs {need.digits}. {need.why} Correct it in the master.", code="hsn_digits")
         line = {name: _number(given.get(name), label(type(row), name)) for name in RATES}
         if line["gst_rate"] not in known:
-            warnings.append(f"{line['gst_rate'].normalize():f}% is not a rate of GST on {on:%d-%m-%Y}.")
+            raise BusinessRuleError(f"{label(type(row), 'gst_rate')}: {line['gst_rate'].normalize():f}% is not a rate of GST on {on:%d-%m-%Y}. Choose from the list.", code="not_in_list")
         elif few := rules.limited_warning(line["gst_rate"], on):
             warnings.append(few)
         rate = Rate(line["gst_rate"], line["cess_rate"], line["state_cess_rate"], line["cess_per_unit"]) if taxes != NO_TAX else Rate()
         tax = rate.on(line["taxable_value"], line["quantity"], taxes == IGST)
-        amounts = {name: _number(given[name], label(type(row), name)) if given.get(name) not in (None, "") else tax[name] for name in RateLine.AMOUNTS}
+        amounts = {name: _number(given[name], label(type(row), name)) if given.get(name) not in (None, "") else tax[name] if fills else Decimal(0) for name in RateLine.AMOUNTS}
         _right_tax(taxes, amounts)
         for name in ("igst", "cgst"):
             if abs(amounts[name] - tax[name]) > 1:
@@ -521,8 +537,8 @@ def _changed(ret, old: dict, given: dict) -> dict:
                 if given.get(name) in (None, ""):
                     line[name] = getattr(item, name)
     if set(given) & {"item_id", *RATES}:
-        again = ["igst", "cgst", "sgst"]
-        if any(_number(line.get(name), name) for name in ("cess_rate", "cess_per_unit", "state_cess_rate")):
+        again = ["igst", "cgst", "sgst"] if preferences.fills_tax(ret) else []
+        if again and any(_number(line.get(name), name) for name in ("cess_rate", "cess_per_unit", "state_cess_rate")):
             again += ["cess", "state_cess"]  # a cess that was typed as an amount has no rate and stays
         line.update({name: given.get(name, "") for name in again})
     return line
@@ -600,7 +616,7 @@ def fixed_by_portal(ret: GstReturn, key: str) -> str:
 
 
 @transaction.atomic
-def convert(ret: GstReturn, key: str) -> GstCell:
+def convert(ret: GstReturn, key: str, reason: str = "") -> GstCell:
     """Turns a figure of the portal into an input. This is the only way to one, and it is on record who took it."""
     ret.hold_open()
     cell = _cell(ret, key)
@@ -608,9 +624,18 @@ def convert(ret: GstReturn, key: str) -> GstCell:
     if why:
         raise BusinessRuleError(why, code="fixed")
     if not cell.converted:
-        cell.converted_at, cell.converted_by = timezone.now(), get_current_user()
+        cell.converted_at, cell.converted_by, cell.reason = timezone.now(), get_current_user(), reason[:300]
         cell.save()
     return cell
+
+
+@transaction.atomic
+def change_portal(ret: GstReturn, key: str, value, reason: str) -> GstCell:
+    """Another figure than the portal's, on purpose and with the reason: how a pink cell is changed on the screen."""
+    if not reason.strip():
+        raise BusinessRuleError("Say why another figure than the portal's is right here.", code="no_reason")
+    convert(ret, key, reason.strip())
+    return enter(ret, key, value)
 
 
 @transaction.atomic
@@ -618,7 +643,7 @@ def enter(ret: GstReturn, key: str, value) -> GstCell:
     ret.hold_open()
     cell = _cell(ret, key)
     if not cell.converted:
-        raise BusinessRuleError("The portal worked this figure out. Choose 'Convert to input' on the cell before typing another.", code="portal_figure")
+        raise BusinessRuleError("The portal worked this figure out. Choose 'Change…' on the cell and say why another one is right.", code="portal_figure")
     cell.entered_value = _number(value, key).quantize(Decimal("0.01"))
     cell.save()
     return cell
@@ -630,6 +655,7 @@ def give_back(ret: GstReturn, key: str) -> GstCell:
     ret.hold_open()
     cell = _cell(ret, key)
     cell.entered_value = cell.converted_at = cell.converted_by = None
+    cell.reason = ""
     cell.save()
     return cell
 
@@ -658,7 +684,7 @@ def row_json(row: PortalRow, locked: bool = False) -> dict:
 
 def cell_json(ret: GstReturn, cell: GstCell, locked: bool = False) -> dict:
     fixed = fixed_by_portal(ret, cell.key)
-    return {"key": cell.key, "value": cell.value, "portal_value": cell.portal_value, "converted": cell.converted, "converted_by": cell.converted_by.username if cell.converted_by_id else "",
+    return {"key": cell.key, "value": cell.value, "portal_value": cell.portal_value, "converted": cell.converted, "why": cell.reason, "converted_by": cell.converted_by.username if cell.converted_by_id else "",
             "shade": cell.shade, "editable": cell.converted and not locked, "can_convert": not (cell.converted or fixed or locked), "fixed": fixed, "pulled_at": cell.pulled_at}
 
 

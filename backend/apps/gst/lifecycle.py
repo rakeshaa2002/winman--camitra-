@@ -147,8 +147,7 @@ def summary_figures(ret: GstReturn) -> dict:
     out = figures.outward_values(sheet, figures._from_sales(ret))
     itc = {key: sheet.heads(key, figures.suggested_itc(ret).get(key)) for key, _, _ in figures.rows_of([*figures.ITC_AVAILABLE, *figures.ITC_REVERSED, *figures.ITC_OTHER], ret)}
     by_rule = {h: sum((itc[k][h] for k in itc if k.startswith("4(B)") and k != "4(B)(2)"), ZERO) for h in HEADS}
-    states = figures.inter_state(ret)
-    states = states if states is not None else list(PortalRow.tables()["IST"].objects.filter(ret=ret).values("customer_kind", "place_of_supply", "taxable_value", "igst"))
+    states = figures.states_to_send(ret)
     n = figures.set_off(sheet)
     return {"outward": out, "states": states, "itc": itc, "reversed_by_rule": by_rule, "itc_net": figures.itc_net(sheet), "interest": n["interest"], "fee": n["fee"],
             "exempt": {key: {c: sheet.number(f"{key}.{c}") for c in ("inter", "intra")} for key, _ in figures.EXEMPT_INWARD}}
@@ -596,6 +595,8 @@ def next_step(ret: GstReturn, last: GstPortalRequest | None = None) -> dict:
         return say("answer" if by_hand else "check", "Enter the portal's answer" if by_hand else "Check status", "The portal is checking the upload. Until its answer is here, nothing in the return can be changed.", request=last.id)
     state = ret.state
     if state == VALIDATED:
+        if ret.early():  # that GSTR-1 was filed was taken back after this one was checked
+            return say("upload", "e-Return Upload", enabled=False, why=ret.early())
         goes = what_goes(ret)
         if ret.form == "GSTR9C":
             return say("upload", "Upload", "Every figure by its table, for GSTN's offline utility. There the file is made and signed; then it is uploaded on the portal.")
@@ -619,7 +620,7 @@ def next_step(ret: GstReturn, last: GstPortalRequest | None = None) -> dict:
         return say("copy", "Attach the filed return" if ret.arn else "Enter the acknowledgement number", "The return as it was filed (PDF) is kept with it, so nobody has to remember to keep a copy.")
     if state == COMPLETED:
         return say("", "Completed", enabled=False, why="Filed, and what came back is kept.")
-    shut = ret.shut()
+    shut = ret.shut() or ret.early()
     return say("validate", "Validate", "Runs every check that can run here, before anything goes to the portal.", enabled=not shut, why=shut)
 
 
@@ -661,13 +662,14 @@ def history(ret: GstReturn) -> list[dict]:
 
 def status(ret: GstReturn, user) -> dict:
     """Everything about the way of this return to the portal, for the page of its steps."""
-    from . import compare, pay
+    from . import compare, pay, preferences
+    from .menu import LOGIN
     if ret.form not in FORMS:
         raise BusinessRuleError(f"{FORM_NAMES[ret.form]} is filed on the portal and recorded here as filed.", code="no_lifecycle", status_code=404)
     way, rule, copy = way_of(ret), rule_of(ret), filed_copy_of(ret)
     setting = settings.auto_copy(ret.firm_id, ret.registration.client_id, ret)
     out = {**brief(ret), "return": ret.id, "form": ret.form, "name": str(ret), "gstin": ret.registration.gstin, "registration": ret.registration_id, "on": ret.period_end, "lock": ret.lock(),
-           "way": {"by_hand": way["by_hand"], "why": way["why"], "chosen": way["chosen"]}, "goes": what_goes(ret),
+           "way": {"by_hand": way["by_hand"], "why": way["why"], "chosen": way["chosen"]}, "goes": what_goes(ret), "opens": LOGIN if way["by_hand"] and preferences.on(preferences.OPEN_SITE, ret.firm_id) else "",
            "rule": {"at": rule.no_return_at, "words": rule.sentences, "replaces": rule.upload_replaces, "law": rule.law_reference} if rule else None,
            "history": history(ret), "kept": [kept.head(k) for k in ret.kept.select_related("created_by")[:200]],
            "ready": {"at": ret.ready_at, "by": ret.ready_by.username if ret.ready_by_id else "", "note": ret.ready_note}, "can_ready": bool(getattr(user, "can_approve", False)),

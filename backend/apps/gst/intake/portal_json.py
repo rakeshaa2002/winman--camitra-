@@ -16,9 +16,8 @@ from decimal import Decimal
 from apps.imports.models import StagedImport, StagedPart
 from apps.imports.staging import Reading, Unreadable, left_out, register
 
-from .. import annual, annual_file
+from .. import annual, annual_file, lists
 from ..entries import writable
-from ..models import SUPPLY_TYPES, GstDocument
 from ..periods import MONTH, Period, financial_year
 from ..sums import HEADS
 from . import sheets
@@ -162,7 +161,7 @@ def sales(t: Taking, part, doc: dict, own: str):
         for x in rows_of(c.get("inv")):
             kind = text(x.get("inv_typ")) or "R"
             dest = "B2B" if kind == "R" else "SEZ"
-            more = {} if kind in dict(SUPPLY_TYPES) else {"problem": f"Invoice type '{kind}' is not in this software.", "reason": "SHAPE_MISMATCH", "todo": "Enter it on the portal."}
+            more = {} if kind in lists.values(lists.NOTE_SUPPLY) else {"problem": f"Invoice type '{kind}' is not in this software.", "reason": "SHAPE_MISMATCH", "todo": "Enter it on the portal."}
             t.document("b2b", dest, part, facts_of({"ctin": c.get("ctin")}, x), {**_head(x, "inum", "idt"), "counterparty_gstin": text(c.get("ctin")).upper(), "supply_type": kind, "reverse_charge": _yes(x.get("rchrg")), "ecom_gstin": text(x.get("etin")), **_in_state(x, own, kind)}, [line(i) for i in rows_of(x.get("itms"))], **more)
     for c in rows_of(doc.get("b2cl")):
         for x in rows_of(c.get("inv")):
@@ -196,7 +195,7 @@ def sales(t: Taking, part, doc: dict, own: str):
     for kind in rows_of((doc.get("doc_issue") or {}).get("doc_det")):
         number = text(kind.get("doc_num"))
         for x in rows_of(kind.get("docs")):
-            t.document("doc_issue", "DOC" if number in dict(GstDocument.DOCUMENTS) else "CHALLAN", part, facts_of({"doc_num": number, "doc_typ": kind.get("doc_typ")}, x),
+            t.document("doc_issue", "DOC" if number in lists.values(lists.DOCUMENT) else "CHALLAN", part, facts_of({"doc_num": number, "doc_typ": kind.get("doc_typ")}, x),
                        {"nature": number, "from_no": text(x.get("from")), "to_no": text(x.get("to")), "total": text(x.get("totnum")), "cancelled": text(x.get("cancel")) or "0"}, [({}, {})])
     for section, value in doc.items():
         if isinstance(value, list | dict) and value and (section in NOT_TAKEN or section not in KNOWN):
@@ -300,7 +299,7 @@ class Gstr2b(Statement):
     def _head(self, x: dict, number: str, kind: str) -> dict:
         why = text(x.get("rsn"))
         return {"doc_kind": kind, "doc_no": text(x.get(number)).upper(), "doc_date": day(x.get("dt")), "invoice_value": text(x.get("val")), "place_of_supply": text(x.get("pos")), "reverse_charge": _yes(x.get("rev")), "itc_available": text(x.get("itcavl")),
-                "itc_reason": self.REASONS.get(why, why), "irn": text(x.get("irn"))}
+                **({"supply_type": of} if (of := text(x.get("suptyp") or x.get("inv_typ") or (x.get("typ") if number == "inum" else ""))) in lists.values(lists.NOTE_SUPPLY) else {}), "itc_reason": self.REASONS.get(why, why), "irn": text(x.get("irn"))}
 
     def _lines(self, x: dict) -> list:
         """By rate if the statement has it. Since it no longer gives the rates, only the sum: the rate then stays blank."""

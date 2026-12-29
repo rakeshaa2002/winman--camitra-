@@ -21,7 +21,9 @@ from decimal import Decimal
 
 from django.db.models import Count, Sum
 
-from . import figures, matching, reconcile, rules, settings, yearend
+from apps.core.exceptions import BusinessRuleError
+
+from . import figures, lists, matching, reconcile, rules, settings, yearend
 from .models import BOOKS, BOOKS_ONLY, MATCHED, PARTLY, TWOB, TWOB_ONLY, GstInwardDocument, GstInwardDocumentLine, GstReconRow
 from .periods import YEAR, Period
 from .reading import reading
@@ -52,6 +54,7 @@ class Row:
     reverse_charge: bool
     invoice_value: Decimal
     period: str
+    period_end: object
     itc_available: str = ""
     itc_reason: str = ""
     filed_on: object = None
@@ -66,13 +69,19 @@ class Row:
     mismatch_reason: str = ""
     differs: list = field(default_factory=list)
     mate: object = None
+    pending_from: object = None
+    availability: str = ""
+    remarks: str = ""
+    supply_type: str = ""
+    taken: dict | None = None  # the credit that was taken for it, by tax
+    taken_in: list = field(default_factory=list)
 
 
 assert {"status", "mismatch_reason", "differs", "mate", "apart"} <= {f.name for f in fields(Row)}  # what matching.match() reads and writes
 
 
 def _row(origin: str, d: GstInwardDocument) -> Row:
-    out = Row(origin, d.pk, *(getattr(d, n) for n in COPIED), d.period.label, d.itc_available, d.itc_reason, d.supplier_filed_on)
+    out = Row(origin, d.pk, *(getattr(d, n) for n in COPIED), d.period.label, d.period_end, d.itc_available, d.itc_reason, d.supplier_filed_on)
     for x in d.lines.all():
         for name in matching.AMOUNTS:
             setattr(out, name, getattr(out, name) + getattr(x, name))
@@ -177,6 +186,155 @@ def _payload(reg, fy, key, view, part) -> dict:
             "views": [{"key": v, "label": {PARTLY: "Partially Matched", TWOB_ONLY: f"{name[-2:]} only", BOOKS_ONLY: f"Not in {name[-2:]}", MATCHED: "Matched"}[v], "count": counts[v]} for v in VIEWS],
             "columns": [{"name": n, "label": figures.NAMES["value" if n == "taxable_value" else n]} for n in ("taxable_value", *HEADS)], "missing": _missing(reg, year, source), "none": not any(r.origin == TWOB for r in rows),
             "said": {"GSTR2A": "GSTR-2A keeps growing as suppliers file. Fetch it again shortly before the annual return is filed.", "GSTR2B": "GSTR-2B stands still: one statement for each month, those of the window after the year included."}[source]}
+
+
+# ---------------------------------------------------------------- as a window, with the rows, columns and buttons of the monthly one
+
+MOST_LINES = 3000  # on the screen; the Excel file has every one
+TITLES = {B2B: "B2B - Purchases from registered persons", RC: "B2B RC - Reverse Chargeable Purchases from regd. Persons", NOTES: "Credit / Debit notes - Received from Registered Suppliers", OTHER: "Imports and ISD"}
+BY_STATUS = {"partial": PARTLY, "twob": TWOB_ONLY, "books": BOOKS_ONLY, "matched": MATCHED}
+
+
+def _answer(reg, year: Period, rows: list[Row]):
+    """Each row that decides gets what was said about its document in the months: the availability, the remark, the credit taken."""
+    said, claims = {}, _claims(reg, year)
+    for r in GstReconRow.objects.filter(recon__registration=reg, doc_date__range=(year.start, year.end)).exclude(origin=TWOB, partner__isnull=False).order_by("recon__period_end", "id"):
+        before = said.get(_key(r), ("", "", ""))
+        said[_key(r)] = (r.availability or before[0], r.remarks or before[1], r.supply_type or before[2])
+    for r in rows:
+        if r.origin == TWOB and r.mate is not None:
+            continue
+        for x in (r, r.mate):
+            if x is not None and _key(x) in said and not r.availability:
+                r.availability, r.remarks, r.supply_type = said[_key(x)]
+            if x is not None and _key(x) in claims and r.taken is None:
+                r.taken, r.taken_in = claims[_key(x)]
+
+
+def _counts(r: Row) -> bool:
+    """The two defaults of the monthly reconciliation: a row of the books counts until it is answered, one of the statement does not."""
+    return bool(r.taken) or r.availability in (("", reconcile.YES) if r.origin == BOOKS else (reconcile.YES,))
+
+
+def _credit(r: Row) -> dict:
+    return r.taken or (reconcile.credit(r) if _counts(r) else dict.fromkeys(HEADS, ZERO))
+
+
+def _seen_in(r: Row, view: str) -> bool:
+    if view in BY_STATUS:
+        return r.status == BY_STATUS[view]
+    if view == "all":
+        return True
+    if view in ("all_2b", "all_books"):
+        return r.origin == (TWOB if view == "all_2b" else BOOKS)
+    if r.origin == TWOB and r.mate is not None:
+        return False
+    return {"available": _counts(r), "not_available": r.availability == reconcile.NO, "pending": r.availability == reconcile.PENDING, "register": r.origin == BOOKS or _counts(r)}.get(view, False)
+
+
+def _line(r: Row, short: str, states: dict, notes: dict) -> dict:
+    signed = lambda n: f"{reconcile.sign(r) * n:f}" if n else "0.00"  # noqa: E731
+    decides = r.origin == BOOKS or r.mate is None
+    cells = {"supplier_name": r.supplier_name, "supplier_gstin": r.supplier_gstin, "doc_no": r.doc_no, "doc_date": r.doc_date.isoformat(), "invoice_value": f"{r.invoice_value:f}", "gst_rate": ", ".join(f"{q.normalize():f}" for q in sorted(r.rates)),
+             "taxable_value": signed(r.taxable_value), "total_tax": signed(sum((getattr(r, h) for h in HEADS), ZERO)), **{h: signed(getattr(r, h)) for h in HEADS}, "place_of_supply": states.get(r.place_of_supply, r.place_of_supply),
+             "doc_kind": notes.get(r.doc_kind, dict(GstInwardDocument.KINDS).get(r.doc_kind, r.doc_kind)) + (" (amended)" if r.amended else ""), "origin": "Books" if r.origin == BOOKS else short, "mismatch": {"TAX": "Tax", "INVOICE_DETAILS": "Invoice details"}.get(r.mismatch_reason, "")}
+    said = []
+    if decides:
+        cells |= {"availability": r.availability, "remarks": r.remarks, "supply_type": r.supply_type, "taken_in": ", ".join(r.taken_in), **{f"itc_{h}": f"{v:f}" if v else "0.00" for h, v in _credit(r).items()}}
+        theirs = r if r.origin == TWOB else r.mate
+        if theirs is not None and theirs.filed_on and short == "2A":
+            said.append(f"The supplier filed on {theirs.filed_on:%d-%m-%Y}.")
+        if theirs is not None and theirs.itc_available == "N":
+            said.append(f"GSTR-{short} says the credit is not available{': ' + theirs.itc_reason if theirs.itc_reason else ''}.")
+    return {"key": f"{r.origin}{r.id}", "id": r.id if r.origin == BOOKS else -r.id, "partner": None if r.mate is None else r.mate.id if r.mate.origin == BOOKS else -r.mate.id, "origin": r.origin, "cells": cells, "typed": [], "open": decides, "can": [], "status": r.status,
+            "status_label": dict(GstReconRow._meta.get_field("status").choices).get(r.status, ""), "reason": r.mismatch_reason, "differs": r.differs, "notes": said, "month": {"on": r.period_end, "label": r.period} if r.origin == BOOKS else None}
+
+
+def window(reg, fy: str, key: str, part: str, view: str = "", whole: bool = False) -> dict:
+    """One of the three tables against the statement of the year. Nothing is answered here: what stands in the columns of the credit
+    was said in the month of the purchase, and a purchase is corrected there. whole: every row, for the Excel file."""
+    from .recon_screen import DEFAULTS, FOOTNOTE, _columns, _summary
+    from .purchases import note_kinds
+    if part not in PARTS:
+        raise BusinessRuleError(f"There is no table '{part}'.", status_code=404)
+    with reading():
+        source, year = SOURCES[key], Period.year(fy)
+        name, short, held = SAID[source], SAID[source][-2:], settings.tolerance(reg.firm_id, reg.client_id)
+        rows = [r for r in matched(reg, fy, source) if part_of(r if r.origin == BOOKS or r.mate is None else r.mate) == part]
+        _answer(reg, year, rows)
+        lead = sorted((r for r in rows if r.origin == BOOKS or r.mate is None), key=lambda r: (r.supplier_name.lower(), r.supplier_gstin, r.doc_date, r.doc_no))
+        in_order = [x for r in lead for x in ((r.mate, r) if r.mate is not None else (r,))]
+        table = reconcile.P_NOTES if part == NOTES else reconcile.P_RC if part == RC else reconcile.P_B2B
+        the = lambda text: text.replace("GSTR-2B", name).replace("2B", short)  # noqa: E731
+        step = lambda k, label, says: {"key": k, "label": the(label), "says": says, "count": sum(_seen_in(r, k) for r in (lead if k not in ("all_2b", "all_books") else in_order)), "open": 0}  # noqa: E731
+        says = {"partial": "Both have it, but something differs. Correct the books in the month of the purchase, or ask the supplier for an amendment.", "matched": "Both have it and agree.",
+                "twob": f"The books have no such invoice. If it is a forgotten purchase of the client, its credit can be taken in the returns of {yearend.window(fy).label}; what is not taken then is in tables 8E or 8F of GSTR-9.",
+                "books": f"{name} has no such invoice: the supplier has not declared it, or under another GSTIN, number or date. Credit taken for it is not allowed (rule 36(4)).",
+                "available": "Rows whose credit is taken, as answered in the months.", "not_available": "Rows marked No in their month: the credit is not taken."}
+        steps = [{**step(k, label, says[k]), "number": i} for i, (k, label, _) in enumerate(reconcile.STEPS, 1)]
+        views = [step(k, label, says[k]) for k, label, _ in reconcile.VIEWS]
+        others = [step(k, label, the(text)) for k, label, text in reconcile.others_list()]
+        known = {x["key"]: x for x in [*steps, *views, *others]}
+        view = "all" if part == NOTES or view not in known else view
+        found = in_order if view == "all" else [x for r in lead if _seen_in(r, view) for x in ((r.mate, r) if r.mate is not None and view in ("partial", "matched") else (r,))] if view not in ("all_2b", "all_books") else [r for r in in_order if _seen_in(r, view)]
+        with_rate = source == GstInwardDocument.S2A or rules.applies("purchases_by_rate", year.start)
+        columns = [{**c, "read_only": True} for c in _columns(settings.shown(reg.firm_id, reg.client_id), rows, reconcile.NOTES[0] if part == NOTES else "all", table, with_rate)]
+        for c in columns:
+            if c["name"] == "origin":
+                c["hint"] = f"{short}: from {name}. Books: from the purchases of the client"
+            elif c["name"] == "remarks":
+                c["hint"] = "Written in the month of the purchase"
+        if with_rate and not any(c["name"] == "gst_rate" for c in columns):  # the notes of a month have no rate, those of the year do
+            columns.insert(next(i for i, c in enumerate(columns) if c["name"] == "invoice_value") + 1, {"name": "gst_rate", "label": "Tax Rate(%)", "kind": "text", "options": [], "read_only": True, "asked": False, "hint": ""})
+        columns.append({"name": "taken_in", "label": "Credit taken in", "kind": "text", "options": [], "read_only": True, "asked": False, "hint": "The completed monthly reconciliation its credit was taken in"})
+        shown = found if whole else found[:MOST_LINES]
+        states, notes = dict(lists.pairs(lists.STATE)), dict(note_kinds())
+        total = {c["name"]: ZERO for c in columns if c["kind"] == "amount" and c["name"] != "invoice_value"}
+        for r in (x for x in found if x.origin == BOOKS or x.mate is None or view == "all_2b"):
+            credit = _credit(r)
+            for n in total:
+                total[n] += credit[n[4:]] if n.startswith("itc_") else reconcile.sign(r) * (sum((getattr(r, h) for h in HEADS), ZERO) if n == "total_tax" else getattr(r, n))
+        out = {"key": key, "name": name, "short": short, "fy": fy, "part": part, "title": TITLES[part], "view": view, "says": "" if part == NOTES else known[view]["says"], "steps": steps, "views": views, "others": others, "tolerance": settings.tolerance_json(held),
+               "fixed": 3, "columns": columns, "rows": [_line(r, short, states, notes) for r in shown], "more": len(found) - len(shown), "total": total, "missing": _missing(reg, year, source), "none": not any(r.origin == TWOB for r in rows), "summary": None,
+               "said": {"GSTR2A": "GSTR-2A keeps growing as suppliers file. Download it again shortly before the annual return is filed.", "GSTR2B": "GSTR-2B stands still: one statement for each month, those of the window after the year included."}[source]}
+        if part != NOTES:
+            out["summary"] = _of_credit(rows, lead, columns, the, _summary, DEFAULTS, FOOTNOTE)
+        return out
+
+
+def _of_credit(rows, lead, columns, the, summary, defaults, footnote) -> dict:
+    nothing = lambda: dict.fromkeys(HEADS, ZERO)  # noqa: E731
+    theirs, books, only, taken, left = nothing(), nothing(), nothing(), nothing(), nothing()
+    for r in rows:
+        if r.origin == TWOB and reconcile.available_per_2b(r):
+            reconcile._add(theirs, reconcile.credit(r))
+            if not (r.mate or r).taken:
+                reconcile._add(left, reconcile.credit(r))
+    for r in lead:
+        reconcile._add(books if r.origin == BOOKS else only, _credit(r))
+        if r.taken:
+            reconcile._add(taken, r.taken)
+    n = {"per_2b": theirs, "books": books, "only_2b": only, "difference": {h: theirs[h] - books[h] - only[h] for h in HEADS}, "parts": [{"key": "taken", "label": "Credit taken in completed monthly reconciliations", "values": taken}, {"key": "left", "label": the("In GSTR-2B, available, and no credit taken for it"), "values": left}],
+         "unanswered_books": sum(r.origin == BOOKS and not r.availability and not r.taken for r in lead)}
+    out = summary(n, columns, {"total": nothing()})
+    for x in out["rows"]:
+        x["label"] = the(x["label"])
+    return {**out, "total": None, "note": the("As per 2B: the credit GSTR-2B says is available, of the documents dated in the year. Credit notes are taken off everywhere."), "defaults": [the(x) for x in defaults], "footnote": footnote}
+
+
+SHEETS = {B2B: "B2B", RC: "B2B-RC", NOTES: "Dr notes-B2B", OTHER: "Imports and ISD"}
+
+
+def workbook(reg, fy: str, key: str, part: str, view: str) -> tuple[str, bytes]:
+    """The rows of one view of a table; without a table: every row of every table, a sheet for each."""
+    from .recon_screen import as_file
+    if not part:
+        name = SAID[SOURCES[key]]
+        made = [(p, window(reg, fy, key, p, "all", whole=True)) for p in PARTS]
+        return f"{name}-vs-Books-{reg.gstin}-FY-{fy}.xlsx", as_file([(w, SHEETS[p], f"{name} vs Books, {reg.gstin}, FY {fy}: {TITLES[p]}") for p, w in made if w["rows"] or p != OTHER], name)
+    p = window(reg, fy, key, part, view, whole=True)
+    here = next((x["label"] for x in [*p["steps"], *p["views"], *p["others"]] if x["key"] == p["view"]), "")
+    return f"{p['name']}-vs-Books-{reg.gstin}-FY-{fy}-{part}-{p['view']}.xlsx", as_file([(p, f"{p['name']} vs Books", f"{p['name']} vs Books, {reg.gstin}, FY {fy}: {p['title']}, {here}")], p["name"])
 
 
 def _missing(reg, year: Period, source: str) -> list[str]:

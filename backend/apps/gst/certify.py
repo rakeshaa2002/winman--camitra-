@@ -25,7 +25,7 @@ from django.utils import timezone
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import annual, entries
+from . import annual, entries, lists
 from .models import GstReturn, GstSignatory, GstSupportingFile
 
 SIGNED_BY, FILED_BY = GstSignatory.SIGNED_BY, GstSignatory.FILED_BY
@@ -41,6 +41,32 @@ def parties(ret: GstReturn) -> dict[str, list]:
     """The roles the form has in this year, with their particulars."""
     y = annual.year_of(ret.form, ret.period_start)
     return {role: fields for role, fields in ((SIGNED_BY, y.signed_by), (FILED_BY, y.filed_by)) if fields}
+
+
+def questions(start, ret: GstReturn | None) -> list[dict]:
+    """What GSTR-9C asks before its tables: whether there is an audit, and for the years an auditor certified, what that auditor
+    says about the books. The auditor's part goes with the year of the form, like the auditor."""
+    held = {t.key: t.text for t in ret.texts.all()} if ret else {}
+    codes = [lists.AUDIT, *(lists.EARLIER_AUDIT if annual.year_of("GSTR9C", start).signed_by else ())]
+    return [{"code": code, "label": lists.NAMES[code], "value": held.get(code, "")} for code in codes]
+
+
+@transaction.atomic
+def answer(ret: GstReturn, code: str, value: str):
+    """One answer, from its list. Blank: not answered."""
+    asked = next((q for q in questions(ret.period_start, ret) if q["code"] == code), None) if ret.form == "GSTR9C" else None
+    if asked is None:
+        raise BusinessRuleError(f"{ret} does not ask that.")
+    ret.hold_open()
+    row = ret.texts.filter(key=code).first()
+    if not value:
+        if row:
+            row.delete()
+        return
+    lists.must_have(code, value, asked["label"], ret.period_end)
+    row = row or ret.texts.model(ret=ret, key=code)
+    row.text = value
+    row.save()
 
 
 def _of(ret, role: str) -> GstSignatory:

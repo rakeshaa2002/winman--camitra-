@@ -43,7 +43,7 @@ def lines_of(row: PortalRow) -> list[list]:
     """One line of the record for each rate of the row, with everything that was in it."""
     from . import entries, forms
     grid = next((g for g in forms.ALL_GRIDS if g.table == row.TABLE), None)
-    name = (grid.title if grid and grid.title else "") or row.TABLE
+    name = (grid.heading if grid else "") or row.TABLE
     rest = {entries.label(type(row), n): _plain(getattr(row, n)) for n in row.names() if n not in ("counterparty_name", "doc_date", "place_of_supply", "invoice_value") and getattr(row, n) not in ("", None, False)}
     head = [f"{row.TABLE} {name}".strip() if name != row.TABLE else row.TABLE, entries.said_key(row), getattr(row, "counterparty_name", ""), _plain(getattr(row, "doc_date", None) or getattr(row, "supply_from", None)) or "",
             getattr(row, "place_of_supply", "")]

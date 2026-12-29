@@ -161,10 +161,10 @@ def test_c_and_d_each_step_has_its_own_rows_and_words(make_reg, api):
     data = go(api, reg)
     assert [(s["number"], s["key"], s["label"], s["count"]) for s in data["steps"]] == [(1, "partial", "Partially Matched", 1), (2, "twob", "2B only (Not in Books)", 1), (3, "books", "Books only (Not in 2B)", 1), (4, "matched", "Matched", 1)]
     assert [s["says"] for s in data["steps"]] == [
-        "GSTR-2B and Books rows are partially matching. Either rectify Books data or inform the seller to do an amendment. Also fill the 'ITC Availability' column.",
-        "Matching Books rows are not found. Verify and fill the 'ITC Availability' column.",
-        "Matching GSTR-2B rows are not found. Please check and rectify, or fill 'ITC Availability' as applicable.",
-        "Following books rows are matching with GSTR-2B. Verify and fill the 'ITC Availability' column."]
+        "Step 1: these rows match only in part. Correct the books, or ask the seller for an amendment. Fill 'ITC Availability' too.",
+        "Step 2: the books have no such invoice. Check it and fill 'ITC Availability'.",
+        "Step 3: GSTR-2B has no such invoice. Check it, correct it, or fill 'ITC Availability'.",
+        "Step 4: these rows of the books match GSTR-2B. Check them and fill 'ITC Availability'."]
     assert data["view"] == "partial"
     expected = {"partial": [(TWOB, "P-1", PARTLY), (BOOKS, "P-1", PARTLY)], "twob": [(TWOB, "T-1", TWOB_ONLY)], "books": [(BOOKS, "B-1", BOOKS_ONLY)], "matched": [(TWOB, "M-1", MATCHED), (BOOKS, "M-1", MATCHED)]}
     for view, there in expected.items():
@@ -190,15 +190,19 @@ def test_the_button_goes_by_what_is_there(make_reg, api):
 
 # ---------------------------------------------------------------- ITC Availability
 
+def heads(summary, key) -> dict:
+    """One row of the summary under the purchases, per kind of tax."""
+    return {k: D(v) for k, v in next(r for r in summary["rows"] if r["key"] == key)["values"].items()}
+
+
 def test_g_h_and_i_what_counts_and_what_does_not(make_reg, api):
     reg = make_reg()
     four(reg)
     data = go(api, reg, view="available")
-    heads = lambda s, key: {k: D(v) for k, v in next(r for r in s["rows"] if r["key"] == key)["values"].items()}  # noqa: E731
     s = data["summary"]
     # books without an answer count: M-1 90, P-1 100, B-1 90. T-1 is only in GSTR-2B and does not
     assert heads(s, "per_2b")["cgst"] == 270 and heads(s, "books")["cgst"] == 280 and heads(s, "only_2b")["cgst"] == 0 and heads(s, "difference")["cgst"] == -10
-    assert [r["label"] for r in s["rows"]] == ["As per 2B", "ITC in Books rows*", "ITC in 2B only rows", "Difference"] and s["footnote"] == "* Includes rows where 'ITC Availability' is not updated" and s["unanswered"] == 3
+    assert [r["label"] for r in s["rows"]] == ["As per 2B", "As per Books (Revised purchase register)", "ITC in Books rows^", "ITC in '2B only' rows", "Difference"] and s["footnote"] == "^ Includes rows where 'ITC Availability' is not updated" and s["unanswered"] == 3
     assert s["defaults"] == ["A Books row with 'ITC Availability' blank is included in ITC Available.", "A GSTR-2B row with 'ITC Availability' blank is not included."]
     assert {r["cells"]["doc_no"] for r in data["rows"]} == {"M-1", "P-1", "B-1"}
     of = rows(reconcile.find(reg, month(4)))
@@ -214,11 +218,11 @@ def test_g_h_and_i_what_counts_and_what_does_not(make_reg, api):
     assert "only Rs 90.00" in say(api, reg, 4, row.pk, "91", "cgst", 400)["detail"]
     say(api, reg, 4, row.pk, "No")
     data = ok(api.get(url(reg, view="not_available")))
-    assert [r["cells"]["doc_no"] for r in data["rows"]] == ["M-1"] and "itc_cgst" not in data["rows"][0]["cells"] and D(data["summary"]["rows"][1]["values"]["cgst"]) == 190
+    assert [r["cells"]["doc_no"] for r in data["rows"]] == ["M-1"] and "itc_cgst" not in data["rows"][0]["cells"] and heads(data["summary"], "books")["cgst"] == 190
     say(api, reg, 4, row.pk, "Yes")
     assert rows(reconcile.find(reg, month(4)))[BOOKS, "M-1"].claim_cgst is None  # a new Yes is the whole credit
     say(api, reg, 4, of[BOOKS, "B-1"].pk, "Pending"), say(api, reg, 4, of[TWOB, "T-1"].pk, "")
-    assert {r["cells"]["doc_no"] for r in ok(api.get(url(reg, view="others")))["rows"]} == {"B-1", "T-1"}
+    assert {r["cells"]["doc_no"] for r in ok(api.get(url(reg, view="pending")))["rows"]} == {"B-1"}
     assert say(api, reg, 4, of[TWOB, "M-1"].pk, "Yes", expect=400)["detail"].endswith("answer this on the row of the books below it.")
     assert say(api, reg, 4, row.pk, "Maybe", expect=400) and say(api, reg, 4, row.pk, "5", "taxable_value", 400) and say(api, reg, 4, 0, "Yes", expect=404)
     log = ok(api.get(url(reg, tail="/log")))
@@ -266,7 +270,7 @@ def test_e_and_f_a_pending_row_comes_again_and_says_since_when(make_reg, api):
     data = go(api, reg, 5, "books")
     assert data["told"] == ["'ITC Availability' with 'Pending' rows has been successfully imported from previous month. Please check!"] == [data["brought"]["text"]]
     row = data["rows"][0]
-    assert (row["cells"]["doc_no"], row["cells"]["availability"], row["cells"]["pending_from"]) == ("LATE", PENDING, "April 2025") and D(data["summary"]["rows"][1]["values"]["cgst"]) == 0
+    assert (row["cells"]["doc_no"], row["cells"]["availability"], row["cells"]["pending_from"]) == ("LATE", PENDING, "April 2025") and heads(data["summary"], "books")["cgst"] == 0
     assert next(c["label"] for c in data["columns"] if c["name"] == "pending_from") == "Pending row B/F from"
     for m in (6, 7, 8):
         doc(reg, S2B, m, f"M{m}")
@@ -278,7 +282,7 @@ def test_e_and_f_a_pending_row_comes_again_and_says_since_when(make_reg, api):
     data = go(api, reg, 8, "matched")
     assert [(r["origin"], r["cells"]["pending_from"]) for r in data["rows"]] == [(TWOB, "April 2025"), (BOOKS, "April 2025")]
     s = say(api, reg, 8, data["rows"][1]["id"], "Yes")["summary"]
-    assert D(s["rows"][1]["values"]["cgst"]) == 90
+    assert heads(s, "books")["cgst"] == 90
     # decided in August: it cannot be decided a second time in April
     april = rows(reconcile.find(reg, month(4)))[BOOKS, "LATE"]
     assert say(api, reg, 4, april.pk, "Yes", expect=400)["code"] == "decided_later"
@@ -366,7 +370,7 @@ def test_j_the_result_is_a_row_of_the_return(make_reg, api):
     data = ok(api.post(url(reg, tail="/complete"), {}, format="json"))
     assert data["completed_at"] and data["return"]["id"] == ret.id
     row = reconciled_row(ret)
-    assert row["cells"]["cgst"]["value"] == 280 and row["label"].startswith("Net ITC Available (after reconciliation): GSTR-2B vs Books, Apr 2025, GSTR-2B fetched on ") and "3 rows of the books where 'ITC Availability' is not updated" in row["note"]
+    assert row["cells"]["cgst"]["value"] == 280 and row["label"] == "Net ITC Available (after reconciliation)" and row["note"].startswith("GSTR-2B vs Books, Apr 2025, GSTR-2B fetched on ") and "3 rows of the books where 'ITC Availability' is not updated" in row["note"]
     say(api, reg, 4, rows(reconcile.find(reg, month(4)))[TWOB, "T-1"].pk, "Yes"), say(api, reg, 4, rows(reconcile.find(reg, month(4)))[TWOB, "9911"].pk, "Yes")
     assert reconciled_row(ret)["cells"]["cgst"]["value"] == 370 and reconciled_row(ret)["cells"]["igst"]["value"] == 700  # it changes with it
     form = {r["key"]: r["cells"] for r in ok(api.get(f"/api/gst/returns/{ret.id}/forms/ITC"))["blocks"][0]["rows"]}

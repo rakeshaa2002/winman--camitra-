@@ -16,10 +16,10 @@ export interface Registration {
   id: number; client: number; gstin: string; trade_name: string; status: string; valid_from: string; valid_to: string | null; types: Span[]; schemes: Span[]; quarterly?: { allowed: boolean | null; why: string }; einvoice_from?: string | null;
 }
 
-export interface Column { name: string; label: string; kind?: string; hint?: string; of_line?: boolean; read_only?: boolean; options?: Choice2[]; /** kind "listed": which list */ list?: string; wide?: boolean; /** a "…" beside the figure opens what is behind it */ opens?: string }
+export interface Column { name: string; label: string; kind?: string; hint?: string; of_line?: boolean; /** nothing is assumed: a new row waits for the answer */ ask?: boolean; read_only?: boolean; /** not in the usual list of columns: shown when it is asked for or when something is in it */ extra?: boolean; /** a line above the name */ over?: string; options?: Choice2[]; /** kind "listed": which list */ list?: string; wide?: boolean; /** a "…" beside the figure opens what is behind it */ opens?: string }
 export interface Remark { level: "error" | "warning" | "note"; field?: string; text: string }
 export interface GridRow {
-  /** made from the invoices: not a row of this table, and changed there */ given?: boolean; /** the portal would refuse it */ invalid?: boolean;
+  /** what the row is called where it has no number yet: a state of table 3.2 */ name?: string; /** made from the invoices: not a row of this table, and changed there */ given?: boolean; /** the portal would refuse it */ invalid?: boolean;
   irn?: string; irn_was?: string; row_id: number | null; line_no: number; of: number; values: Values; editable: string[]; shade: string; state: string; state_label: string; error: string; can_delete: boolean; can_keep: boolean; minus: boolean;
   /** pointed out under the row */ remarks?: Remark[]; /** what the row stands for, for the page around the table */ facts?: Values;
   /** the portal has it; Action: what the next upload tells the portal to do with it */ on_portal?: boolean; action?: string; amendment?: boolean; /** where a filed row was amended */ amended_in?: string; correction?: string;
@@ -43,21 +43,24 @@ export interface InvoiceOf { no: string; date: string; name: string; gstin: stri
 /** What Undo and Redo of a table would do, in words. Blank: nothing. */
 export interface Steps { undo: string; redo: string }
 export interface Schedule {
-  steps?: Steps; to_fetch?: boolean; /** why nothing is typed here, whatever the state of the return */ read_only?: string; key: string; label: string; ref: string; return: number; client: number; form: string; period: string; month: string; lock: Lock | null; blocks: Block[]; lists: Record<string, ListEntry[]>; notes: string[]; hidden: Shown[]; summary?: HsnSummary; series?: SeriesOf;
+  steps?: Steps; to_fetch?: boolean; /** why nothing is typed here, whatever the state of the return */ read_only?: string; key: string; label: string; ref: string; return: number; client: number; form: string; period: string; /** the last day of the period */ last?: string; month: string; lock: Lock | null; blocks: Block[]; lists: Record<string, ListEntry[]>; notes: string[]; hidden: Shown[]; summary?: HsnSummary; series?: SeriesOf;
   done?: ({ row_id?: number; line_no?: number; warnings?: string[] } & Partial<Deleted>) | null;
 }
+/** A pasted row that was not taken: its texts, the column that is wrong, and why. */
+export interface Refused { values: Record<string, string>; field: string; text: string }
 export interface Known { found: boolean; values?: Values; rates?: string[] }
 
 export interface Cell {
-  key?: string; value: string | null; editable: boolean; /** worked out, and changed only on purpose, with a reason: what is changed together */ group?: string; suggested?: string | null; from?: string; typed_over?: boolean; worked_out?: boolean; shade?: string; portal?: boolean; portal_value?: string; converted?: boolean; can_convert?: boolean; fixed?: string; /** the portal has another figure than the returns kept here: ours */ ours?: string;
+  key?: string; value: string | null; editable: boolean; /** worked out, and changed only on purpose, with a reason: what is changed together */ group?: string; suggested?: string | null; from?: string; typed_over?: boolean; worked_out?: boolean; shade?: string; portal?: boolean; portal_value?: string; converted?: boolean; /** why it is not the portal's */ why?: string; can_convert?: boolean; fixed?: string; /** the portal has another figure than the returns kept here: ours */ ours?: string;
 }
-export interface FormRow { key: string; label: string; kind?: string; note?: string; /** its figures can be changed with a reason: the group of them */ change?: string; /** where the figures are made */ go?: string; ref?: string; rate?: string; cells: Record<string, Cell>;
-  /** kind "text": the reasons for a difference */ text?: string; editable?: boolean; needed?: boolean; optional?: boolean }
-export interface FormBlock { title: string; ref: string; /** "9 Ref.", "9C Ref.": the annual forms have their own lettering */ ref_label?: string; columns: Column[]; rows: FormRow[]; notes: string[] }
+export interface FormRow { key: string; label: string; kind?: string; note?: string; /** its figures can be changed with a reason: the group of them */ change?: string; /** where the figures are made */ go?: string; ref?: string; rate?: string; /** its figure stands in the inner column */ inner?: boolean; /** how far it stands to the right */ level?: number; /** worked out by the portal in the end */ pink?: boolean; /** something is not right: the note stays in sight */ off?: boolean; cells: Record<string, Cell>;
+  /** kind "text": the reasons for a difference; kind "named": what this row is, said by the preparer */ text?: string; editable?: boolean; needed?: boolean; optional?: boolean }
+export interface FormBlock { title: string; ref: string; /** "9 Ref.", "9C Ref.": the annual forms have their own lettering */ ref_label?: string; /** over the names of the rows */ first?: string; /** over the rates of the rows */ rate_label?: string; /** the notes of the rows stand behind a question mark */ quiet?: boolean; columns: Column[]; rows: FormRow[]; notes: string[] }
 export interface AutoFill { label: string; on: boolean; available: boolean; why: string }
 export interface FixedForm {
   key: string; label: string; ref: string; return: number; form: string; period: string; lock: Lock | null; blocks: FormBlock[]; due_date: string | null; pay_on: string | null; nil: boolean; hidden: Shown[]; steps?: Steps; /** null: the sales come from GSTR-1 by themselves, `filled` says how */ autofill?: AutoFill | null; filled?: string;
   /** GSTR-9C, table 5: row by row or in one */ way?: { value: string; said: string; options: Choice2[] };
+  /** CMP-08: File Nil statement for the quarter? */ ask_nil?: { label: string; value: string; options: Choice2[] };
 }
 export interface Method { code: string; label: string; said: string; heads: Record<string, string>; total: string; known: boolean; safe: boolean; interest: string }
 export interface Payment {
@@ -90,7 +93,7 @@ export interface GstChallan {
 export interface ChallanDraft { kind: string; for: string; period: string; matrix: ChallanMatrix; total: string; note: string }
 export interface Challans { challans: GstChallan[]; causes: Choice2[]; spans: Choice2[]; forms: Record<string, string>; parts: Choice2[]; heads: { name: string; label: string }[] }
 export interface Filing extends FilingBrief {
-  return: number; form: string; name: string; gstin: string; registration: number; on: string; lock: Lock | null; way: { by_hand: boolean; why: string }; due_date: string | null; amendments: number;
+  return: number; form: string; name: string; gstin: string; registration: number; on: string; lock: Lock | null; way: { by_hand: boolean; why: string }; due_date: string | null; amendments: number; /** the page of the portal to open when the file is made, or nothing */ opens: string;
   goes: { new: number; changed: number; delete: number; on_portal: number; replaces: boolean; said: string; amendments: number; nothing: boolean; /** tables that go as a whole, because something in them changed */ tables?: string[] };
   rule: { at: "FILE" | "SET_OFF" | "ALWAYS"; words: string[]; replaces: boolean; law: string } | null; history: UploadLine[]; kept: KeptHead[];
   ready: { at: string | null; by: string; note: string }; can_ready: boolean; set_off: { at: string | null; reference: string }; filed: { on: string | null; arn: string; copy: KeptHead | null; completed_at: string | null }; auto_copy: { value: string; scope: string };
@@ -110,7 +113,7 @@ export interface FormLine {
   /** GSTR-1, IFF, GSTR-3B: where the return stands on its way to the portal */ filing?: FilingBrief | null;
   /** GSTR-1A, not started yet: whether it can be, and why not */ start?: { can: boolean; why: string };
   /** GSTR-9, GSTR-9C */ optional_items?: { label: string; on: boolean; schedules: string[]; rows: string[] }; with_9c?: boolean | null; next_forms?: ChainStep[];
-  imports: Offer[]; not_connected: string; excel: boolean; documents?: { source: string; on: string; count: number };
+  imports: Offer[]; not_connected: string; excel: boolean; documents?: { source: string; on: string; count: number }; /** GSTR-2B: the purchases of the books, from a file or typed */ books?: Offer[]; /** GSTR-1A before GSTR-1 is filed */ early?: string; hidden?: boolean;
 }
 // ---------------------------------------------------------------- the annual returns
 
@@ -134,17 +137,24 @@ export interface Party {
   certificate: { name: string; issuer: string; serial: string; from: string; to: string; has_pan: boolean; matches: boolean | null } | null;
 }
 export interface Certification { form: string; certification: string; law: string; lock: Lock | null; parties: Party[]; documents: { code: string; label: string; files: number; mb: number; held: { id: number; name: string; size: number }[] }[] }
-export interface YearlySide { origin: string; of: string; doc_no: string; doc_date: string; supplier: string; gstin: string; kind: string; period: string; reverse_charge: boolean; rates: string; taxable_value: string; igst: string; cgst: string; sgst: string; cess: string }
-export interface Yearly {
-  /** B2B, B2B RC, notes: one of them, or blank for all together */ part: string; parts: { key: string; label: string; count: number }[]; with_rate: boolean;
-  key: string; name: string; fy: string; label: string; on: string; view: string; remedy: string; tolerance: string; tolerance_scope: string; more: number; missing: string[]; none: boolean; said: string; columns: Column[];
-  summary: ({ label: string; strong?: boolean } & Record<string, string | null | boolean>)[]; views: { key: string; label: string; count: number }[];
-  rows: { id: string; reason: string; differs: string[]; notes: string[]; claimed: Record<string, string>; claimed_in: string[]; sides: YearlySide[] }[];
-}
 
 export interface GstIssue { level: "error" | "warning" | "note"; text: string; form: string; return: number | null; schedule?: string; drift?: boolean; /** the notice such a difference brings */ compare?: string }
 export interface NavLine { on: string; type: string; label: string; kind: string; quarterly: boolean; return_here: boolean; selected: boolean }
+/** What a click on a line, a stage or a menu entry does. The server says it, the screen carries it out. */
+export interface Way { title: string; text: string[]; url: string; also: { label: string; go: Go } | null }
+export interface Tick { key: string; label: string; on: boolean; /** there are rows in it: it cannot be unticked */ held: boolean; says?: string }
+export interface MainRow {
+  id: string; kind: "blank" | "note" | "line" | "section" | "choose" | "tick" | "ask" | "amount"; code: string; label: string; level: number; red: boolean; bold: boolean; help: string; go: Go | null; value: string | null; entered: boolean;
+  columns: ({ ref: string; count: number | null } & Record<"value" | "igst" | "cgst" | "sgst" | "cess", string | null>) | null; stage: { label: string; title: string; late: boolean; go: Go } | null; tick: { on: boolean; ask: string } | null;
+  ask: { code: string; options: Choice2[]; value: string } | null; /** why it cannot be used */ off: string; title: string; choice?: { all: string; none: string; items: Tick[]; form: string; on: string }; form?: string; on?: string; key?: string; download?: boolean; excel?: boolean; now?: boolean;
+}
+export interface Picker { title: string; periods: { on: string; type: string; label: string; selected: boolean }[]; year: { on: string; type: string; selected: boolean; label: string; title: string } | null; of_year: boolean }
+export interface MenuEntry { line?: true; key: string; label: string; /** the words a label with a dash in front carries on with */ lead: string; go: Go | null; hint: string; enabled: boolean; why: string; badge: string; sub: MenuEntry[] | null; checked: boolean | null }
+export interface Menus { period: string; on: string; type: string; gstin: string; bar: MenuEntry[]; excel: Record<string, MenuEntry[]>; download: Record<string, MenuEntry[]>; books: MenuEntry[] }
+export interface ListOf { code: string; name: string; entries: { id: number; order: number; label: string; stored: string; from: string; to: string | null; source: string }[] }
+export interface WindowSettings { title: string; client: string; columns: { key: string; label: string }[]; sections: { title: string; rows: { code: string; key: string; label: string; about: string; options: Choice2[]; holds: string; off: boolean; cells: Record<string, { value: string | null; can: boolean; why: string } | undefined> }[] }[] }
 export interface GstScreen {
+  /** the lines of the screen, the dropdown of the month, the menus, and what this person has open */ rows: MainRow[]; picker: Picker | null; menus: Menus | null; view: Record<"view_tax_columns" | "view_goods" | "view_warnings", boolean>;
   registration: { id: number; gstin: string; trade_name: string; client: number; client_name: string; state: string; status: string; einvoice_from: string | null; others: { id: number; gstin: string }[] };
   fy: string; years: string[]; nav: NavLine[]; surface: "REGULAR" | "COMPOSITION" | "ANNUAL" | "NONE"; kind: string; scheme: string; period?: string; on?: string; type?: string; message: string; forms: FormLine[]; issues: GstIssue[]; settings: Shown[];
   columns: Column[]; can_undo_filed: boolean; return_on?: string; waiting_imports: ImportHead[]; inward: Inward[];
@@ -156,9 +166,9 @@ export interface YearlyLines { key: string; label: string; fetched: boolean; mis
 
 // ---------------------------------------------------------------- the menu Forms and what is behind it
 
-export interface Go { to: "steps" | "paper" | "import" | "page" | "period" | "year" | "tasks" | "challans" | "remarks" | "guide" | "fetch" | "line" | "form"; form?: string; on?: string; type?: string; kind?: string; path?: string; line?: string }
-export interface MenuItem { key: string; label: string; go: Go; hint: string; enabled: boolean; why: string; badge: string }
-export interface FormsMenu { period: string; on: string; type: string; gstin: string; groups: { key: string; label: string; note?: string; items: MenuItem[] }[] }
+export interface Go {
+  to: string; form?: string; on?: string; type?: string; kind?: string; path?: string; line?: string; key?: string; part?: string; option?: string; origin?: "FILE" | "PORTAL"; overwrite?: boolean; as?: "docx" | "xlsx"; data?: boolean; url?: string; show?: string; source?: string; window?: Way;
+}
 interface OfReg { id: number; gstin: string; trade_name: string; client: number; client_name: string }
 export type CellKind = "text" | "amount" | "number" | "count" | "date";
 export interface PaperTable { title: string; note: string; columns: { label: string; kind: CellKind }[]; more: number; rows: { cells: (string | number | null)[]; kind: "" | "total" | "heading" }[] }
@@ -177,13 +187,15 @@ export interface TaskBook { tasks: GstTask[]; kinds: TaskKind[]; hints: TaskHint
 export interface FirmTasks { rows: GstTask[]; counts: Record<TaskState, number>; late: number; more: number; kinds: { kind: string; name: string }[]; flag: string }
 
 export interface GstHome {
-  registration: { id: number; gstin: string; trade_name: string; status: string; others: { id: number; gstin: string }[] }; client: { id: number; name: string; mobile: string }; fy: string; years: string[]; on: string; kind: string;
-  /** null: not for this taxpayer. `from`: the quarters from which it can be changed */ quarterly: { label: string; on: boolean; values: { yes: string; no: string }; since: string | null; from: Choice2[]; allowed: boolean | null; why: string; current: string | null } | null;
+  registration: { id: number; gstin: string; trade_name: string; status: string; others: { id: number; gstin: string }[] }; client: { id: number; name: string; mobile: string }; fy: string; years: string[]; on: string; kind: string; types: Choice2[]; type: string; category: string; categories: Choice2[]; /** every year of GST; off: the GSTIN was not registered in it */ all_years: { value: string; label: string; off: boolean }[];
+  /** null: not for this taxpayer. `from`: the quarters from which it can be changed */ quarterly: { label: string; on: boolean; /** from which quarter to the end of the year; from: null where it cannot begin any more */ spans: { value: string; label: string; from: string | null }[]; span: string; values: { yes: string; no: string }; since: string | null; from: Choice2[]; allowed: boolean | null; why: string; current: string | null } | null;
   forms: { form: string; name: string; note: string; filed: number; due: number }[]; lists: { kind: MasterKind; label: string; count: number }[];
 }
 export interface Remark { id: number; kind: "FOOTNOTE" | "PENDING"; number: number; text: string; at: string; by: string; cleared_at: string | null; cleared_by: string }
 export interface Remarks { period: string; on: string; type: string; footnotes: Remark[]; pending: Remark[]; detail?: string }
 export interface HsnCheck { rows: { origin: string; code: string; said: string; supplied_to: string; gst_rate: string; taxable_value: string; wrong: string[] }[]; also: string[]; wrong: number; ok: boolean; said: string }
+/** The same for every table of a return: rows that are added as well, and what was not taken. */
+export interface WholeExcel extends FormExcel { rows: { table: string; grid: string; label: string; columns: string[]; lines: string[][] }[]; refused?: { label: string; text: string }[] }
 export interface FormExcel { changes: { key: string; row: string; column: string; old: string | null; new: string }[]; left: number; done: boolean }
 
 // ---------------------------------------------------------------- imports
@@ -205,17 +217,20 @@ export interface MapStep {
   sheets: string[]; sheet: string; row: number; found: boolean; by_hand: boolean; preview: { number: number; cells: string[] }[]; no_gstin: boolean; setting: string; entries: MapEntry[]; to: Choice2[]; rates: string[]; undecided: string[]; missing: string[];
   saved: { version: number; change: string; at: string; by: string } | null;
 }
-export interface GridColumn { name: string; label: string; kind: string; options: Choice2[]; read_only: boolean; asked: boolean; hint: string }
+export interface GridColumn { name: string; label: string; kind: string; options: ListOption[]; read_only: boolean; asked: boolean; hint: string; /** printed over the heading */ above?: string }
+/** An entry of a dropdown. fills: what choosing it puts into other cells of the row too. */
+export interface ListOption extends Choice2 { note?: string; fills?: Record<string, string> }
 export interface ChangeOf { label: string; old: string; new: string }
 export interface StagedLine {
   key: string; kind: "line" | "sum"; cells: Record<string, string>; formulas: Record<string, string> | null; raw: number[]; used: number[]; doc: string; problem: string; todo: string; reason: string; final: boolean; asked: string[]; dropped: boolean; late: boolean; can_late: boolean;
   typed: string[]; place: string; state: "" | "NEW" | "SAME" | "DIFFERS"; changes: ChangeOf[]; notes: string[]; goes_to: string;
   /** Two lists side by side: whose row it is, whether it is answered here, and the columns that are not the same on the other side */
-  side?: string; tone?: "portal" | "books"; open?: boolean; broke?: string[]; pair_end?: boolean;
+  side?: string; /** the only cells of this row that can be typed in */ can?: string[]; tone?: "portal" | "books"; open?: boolean; broke?: string[]; pair_end?: boolean;
 }
 export interface StagedBlock {
   key: string; title: string; editable: boolean; formulas: boolean; columns: GridColumn[]; rows: StagedLine[]; total: Record<string, string>;
-  /** a sheet to type in: a line is named by its number, and there is always room below */ sheet?: { prefix: string; most: number } | null; sides?: boolean; /** what the first column is called there */ side_label?: string; /** how many of the first columns do not scroll away */ fixed?: number;
+  /** a sheet to type in: a line is named by its number, and there is always room below */ sheet?: { prefix: string; most: number } | null; sides?: boolean; /** what the first column is called there */ side_label?: string; /** the first column is only a handle */ bare?: boolean; /** how many of the first columns do not scroll away */ fixed?: number;
+  /** there is an empty row at the end. next: its number; can: the cells of a new row */ spare?: { next: number; can: string[] };
 }
 export interface Replaced { dest: string; table: string; name: string; changes: ChangeOf[]; sent: boolean }
 export interface Going { new: number; same: number; differs: number; fix: number; out: number; replaces: Replaced[]; removes: { dest: string; table: string; name: string; sent: boolean }[]; confirm: string }
@@ -247,7 +262,15 @@ export interface ReconSummary {
 }
 export interface ReconRow {
   key: string; id: number; origin: "TWOB" | "BOOKS"; /** INV, CN, DN, BOE, ISD */ kind: string; cells: Record<string, string>; typed: string[]; open: boolean; status: string; status_label: string; reason: "" | "TAX" | "INVOICE_DETAILS"; differs: string[]; partner: number | null; document: number | null; notes: string[]; remedy: string;
-  can_part: boolean; apart: boolean; upstream_action: string; upstream_action_on: string | null;
+  can_part: boolean; apart: boolean; upstream_action: string; upstream_action_on: string | null; /** the cells that can be typed in, in the window of a table */ can?: string[];
+}
+/** A row that was typed: what became of it. */
+export interface TypedRow { ok: boolean; problem: string; field: string; missing: string[]; cells: Record<string, string> }
+/** A row of the yearly check: read only, with the month it can be answered in. */
+export type YearRow = Pick<ReconRow, "key" | "id" | "origin" | "cells" | "typed" | "open" | "status" | "status_label" | "reason" | "differs" | "partner" | "notes" | "can"> & { month: { on: string; label: string } | null };
+export interface YearWindow {
+  key: string; name: string; short: string; fy: string; on: string; part: string; title: string; view: string; says: string; steps: ReconStep[]; views: ReconStep[]; others: ReconStep[]; tolerance: Tolerance; fixed: number; columns: GridColumn[]; rows: YearRow[]; more: number;
+  total: Record<string, string>; missing: string[]; none: boolean; said: string; summary: Omit<NonNullable<Recon["summary"]>, "total"> | null;
 }
 export interface ReconStep { key: string; number?: number; label: string; says: string; count: number; open: number }
 export interface SummaryLine { key: string; label: string; values: Record<string, string>; kind: string }
@@ -257,6 +280,7 @@ export interface Recon {
   tolerance: Tolerance; lock: Lock | null; ims: ImsCounts | null; begun: boolean; stale: boolean; told: string[]; return: { id: number | null; name: string; period: string }; waiting: number; compared: { books: string; twob: string; rule: string }[]; blind_spot: string; year_on: string;
   /** the list in Others, and the notes received, which have no steps */ others: ReconStep[]; notes: ReconStep | null; fixed: number; /** the period pending rows come from; blank: none before */ before: string;
   steps: ReconStep[]; views: ReconStep[]; view: string; says?: string; rows: ReconRow[]; columns: GridColumn[]; total: Record<string, string>; worked_at: string | null; completed_at: string | null; completed_by: string; brought?: { count: number; pending: number; text: string }; open?: number; filled?: number;
+  /** the table it is the window of, and the note that stands below it */ table: string; note: string; /** an empty row at the end */ spare?: boolean; needed?: string[]; suppliers?: ListOption[]; typed?: Record<string, TypedRow>; made?: (number | string)[];
   summary: { columns: Column[]; defaults: string[]; footnote: string; unanswered: number; rows: SummaryLine[]; parts: SummaryLine[]; total: SummaryLine; note: string } | null;
 }
 /** The Invoice Management System: the answers to the documents of the suppliers, and those of the customers. */
@@ -274,7 +298,7 @@ export interface Ims {
 export interface Party { id: number; gstin: string; trade_name: string; client: number; client_name: string }
 export interface PurchaseOf { doc_kind: string; counterparty_gstin: string; counterparty_name: string; doc_no: string; doc_date: string; place_of_supply: string; reverse_charge: boolean; invoice_value: string }
 export interface Purchase {
-  row: number; period: string; purchase: PurchaseOf & { lines: Record<string, string>[] }; twob: (PurchaseOf & Record<string, string | boolean>) | null; differs: string[]; kinds: Choice2[]; states: Choice2[]; rates: string[];
+  row: number; period: string; purchase: PurchaseOf & { lines: Record<string, string>[] }; twob: (PurchaseOf & Record<string, string | boolean>) | null; differs: string[]; kinds: Choice2[]; reverse: { value: string; label: string }[]; states: Choice2[]; rates: string[];
 }
 export interface ComparedRow { key: string; label: string; first: Record<string, string>; second: Record<string, string>; difference: Record<string, string>; note: string; total: boolean }
 export interface Comparison {
@@ -290,7 +314,7 @@ export type MasterKind = "items" | "customers" | "suppliers";
 export interface Entry { id: number; warnings?: string[]; [field: string]: unknown }
 export interface Master { client: number; client_name: string; kind: MasterKind; entries: Entry[]; lists: Record<string, ListEntry[]> }
 
-const recon = (reg: number, on: string, tail = "", view = "") => `/gst/registrations/${reg}/reconciliation${tail}?${new URLSearchParams({ on, ...(view ? { view } : {}) })}`;
+const recon = (reg: number, on: string, tail = "", view = "", table = "") => `/gst/registrations/${reg}/reconciliation${tail}?${new URLSearchParams({ on, ...(view ? { view } : {}), ...(table ? { table } : {}) })}`;
 const ims = (reg: number, on: string, tail = "", more: Record<string, string> = {}) => `/gst/registrations/${reg}/ims${tail}?${new URLSearchParams({ on, ...more })}`;
 const remarksOf = (reg: number, on: string, type: string) => `/gst/registrations/${reg}/remarks?${new URLSearchParams({ on, ...(type ? { type } : {}) })}`;
 const month = (m?: string) => (m ? `?month=${m}` : "");
@@ -313,9 +337,10 @@ export const gst = {
   remarks: (id: number, on: string, type: string) => http.get<Remarks>(remarksOf(id, on, type)),
   addRemark: (id: number, on: string, type: string, kind: string, text: string) => http.post<Remarks>(remarksOf(id, on, type), { kind, text }),
   changeRemark: (remark: number, data: { text: string } | { cleared: boolean }) => http.patch<Remarks>(`/gst/remarks/${remark}`, data),
+  remarksExcel: (id: number, on: string, type: string) => openFile(`${remarksOf(id, on, type)}&as=xlsx`, "", true),
   dropRemark: (remark: number) => http.del<Remarks>(`/gst/remarks/${remark}`),
   open: (id: number, form: string, day: string) => http.post<{ id: number }>(`/gst/registrations/${id}/returns`, { form, day }),
-  options: (ret: number, data: { schedules?: string[] | null; /** only this half of the list was chosen */ part?: "amend" | "items"; autofill?: boolean; nil?: boolean; pay_on?: string | null; optional_items?: boolean; with_9c?: boolean | null }) => http.post<{ notes: string[] }>(`/gst/returns/${ret}/options`, data),
+  options: (ret: number, data: { schedules?: string[] | null; /** only this half of the list was chosen */ part?: "amend" | "items"; autofill?: boolean; nil?: boolean; pay_on?: string | null; optional_items?: boolean; with_9c?: boolean | null; /** the section is out of sight, its data stays */ hidden?: boolean; /** answers to the questions of the form */ answers?: Record<string, string> }) => http.post<{ notes: string[] }>(`/gst/returns/${ret}/options`, data),
   close: (ret: number) => http.del<void>(`/gst/returns/${ret}/options`),
   filed: (ret: number, filed_on: string, arn: string) => http.post<void>(`/gst/returns/${ret}/filed`, { filed_on, arn }),
   notFiled: (ret: number, reason: string) => http.del<void>(`/gst/returns/${ret}/filed?${new URLSearchParams({ reason })}`),
@@ -385,16 +410,24 @@ export const gst = {
   records: (id: number, section: string) => http.get<RawRecords>(`/gst/imports/${id}/records?section=${encodeURIComponent(section)}`),
   importLog: (id: number) => http.get<LogLine[]>(`/gst/imports/${id}/log`),
   inward: (reg: number, source: string, on: string) => http.get<InwardList>(`/gst/registrations/${reg}/documents?${new URLSearchParams({ source, on })}`),
-  excel: (reg: number, form: string, on: string, table: string, data: boolean) => openFile(`/gst/registrations/${reg}/excel?${new URLSearchParams({ form, on, table, data: data ? "1" : "0" })}`, "", true),
+  /** data: only the rows. filled and empty: the format, with its dropdowns, with or without the rows. */
+  excel: (reg: number, form: string, on: string, table: string, how: "data" | "filled" | "empty") => openFile(`/gst/registrations/${reg}/excel?${new URLSearchParams({ form, on, table, data: how === "empty" ? "0" : "1", ...(how === "data" ? { plain: "1" } : {}) })}`, "", true),
+  /** Rows from Excel, as their texts. What was not taken comes back with the reason. */
+  paste: (ret: number, key: string, data: { grid: string; columns: string[]; lines: string[][]; overwrite: boolean; anyway: boolean }, m?: string) => http.post<{ now: Schedule; taken: number; refused: Refused[]; kept?: number | null }>(`/gst/returns/${ret}/schedules/${key}/paste${month(m)}`, data),
+  /** What a row would come to. Nothing is saved. */
+  tryRow: (ret: number, key: string, grid: string, values: Values, m?: string) => http.post<{ values: Record<string, string> }>(`/gst/returns/${ret}/schedules/${key}/try${month(m)}`, { grid, values }),
   changed: (ret: number) => http.get<Changed>(`/gst/returns/${ret}/changed`),
-  recon: (reg: number, on: string, view: string) => http.get<Recon>(recon(reg, on, "", view)),
-  match: (reg: number, on: string, view: string) => http.post<Recon>(recon(reg, on, "", view)),
-  answer: (reg: number, on: string, view: string, changes: { row: number; column: string; value: string }[], keep: number[]) => http.patch<Recon>(recon(reg, on), { changes, view, keep }),
-  answerBlank: (reg: number, on: string, view: string, value: string) => http.patch<Recon>(recon(reg, on), { blank: value, view }),
-  bringPending: (reg: number, on: string, view: string) => http.post<Recon>(recon(reg, on, "/pending", view)),
-  complete: (reg: number, on: string, view: string, done: boolean) => (done ? http.post<Recon>(recon(reg, on, "/complete", view)) : http.del<Recon>(recon(reg, on, "/complete", view))),
-  tellApart: (reg: number, on: string, view: string, row: number, apart: boolean) => (apart ? http.post<Recon>(recon(reg, on, `/rows/${row}/apart`, view)) : http.del<Recon>(recon(reg, on, `/rows/${row}/apart`, view))),
-  tolerance: (reg: number, on: string, view: string, scope: string, value: string | null) => http.put<Recon>(recon(reg, on, "/tolerance", view), { scope, value }),
+  recon: (reg: number, on: string, view: string, table: string) => http.get<Recon>(recon(reg, on, "", view, table)),
+  match: (reg: number, on: string, view: string, table: string) => http.post<Recon>(recon(reg, on, "", view, table)),
+  answer: (reg: number, on: string, view: string, table: string, changes: { row: number; column: string; value: string }[], keep: number[]) => http.patch<Recon>(recon(reg, on, "", "", table), { changes, view, keep }),
+  answerBlank: (reg: number, on: string, view: string, table: string, value: string) => http.patch<Recon>(recon(reg, on, "", "", table), { blank: value, view }),
+  bringPending: (reg: number, on: string, view: string, table: string) => http.post<Recon>(recon(reg, on, "/pending", view, table)),
+  /** purchases typed into the table, typed over or taken out. try: only what would be filled in and what is missing */
+  typePurchases: (reg: number, on: string, view: string, table: string, rows: ({ key: string; cells: Record<string, string> } | { key: string; drop: true })[], keep: number[], replace = false) => http.post<Recon>(recon(reg, on, "/typed", "", table), { rows, view, keep, replace }),
+  tryPurchase: (reg: number, on: string, table: string, key: string, cells: Record<string, string>) => http.post<{ typed: Record<string, TypedRow> }>(recon(reg, on, "/typed", "", table), { rows: [{ key, cells }], try: true }),
+  complete: (reg: number, on: string, view: string, table: string, done: boolean) => (done ? http.post<Recon>(recon(reg, on, "/complete", view, table)) : http.del<Recon>(recon(reg, on, "/complete", view, table))),
+  tellApart: (reg: number, on: string, view: string, table: string, row: number, apart: boolean) => (apart ? http.post<Recon>(recon(reg, on, `/rows/${row}/apart`, view, table)) : http.del<Recon>(recon(reg, on, `/rows/${row}/apart`, view, table))),
+  tolerance: (reg: number, on: string, view: string, table: string, scope: string, value: string | null) => http.put<Recon>(recon(reg, on, "/tolerance", view, table), { scope, value }),
   ims: (reg: number, on: string, side: string) => http.get<Ims>(ims(reg, on, "", { side })),
   imsAnswer: (reg: number, on: string, changes: { row: number; column: string; value: string }[], reduce?: ImsReduce) => http.patch<Ims>(ims(reg, on), { changes, reduce }),
   imsMany: (reg: number, on: string, rows: number[], action: ImsAnswer, remarks: string | undefined, reduce?: ImsReduce) => http.post<Ims>(ims(reg, on, "/many"), { rows, action, remarks, reduce }),
@@ -406,9 +439,9 @@ export const gst = {
   imsLog: (reg: number, on: string, side: string) => http.get<LogLine[]>(ims(reg, on, "/log", { side })),
   reconLog: (reg: number, on: string) => http.get<LogLine[]>(recon(reg, on, "/log")),
   purchase: (reg: number, on: string, row: number) => http.get<Purchase>(recon(reg, on, `/rows/${row}/purchase`)),
-  correctPurchase: (reg: number, on: string, view: string, row: number, data: Record<string, unknown>) => http.patch<Recon>(recon(reg, on, `/rows/${row}/purchase`, view), data),
-  reconExcel: (reg: number, on: string, view: string) => openFile(recon(reg, on, "/excel", view), "", true),
-  dropPurchase: (reg: number, on: string, view: string, row: number) => http.del<Recon>(recon(reg, on, `/rows/${row}/purchase`, view)),
+  correctPurchase: (reg: number, on: string, view: string, table: string, row: number, data: Record<string, unknown>) => http.patch<Recon>(recon(reg, on, `/rows/${row}/purchase`, view, table), data),
+  reconExcel: (reg: number, on: string, view: string, table: string) => openFile(recon(reg, on, "/excel", view, table), "", true),
+  dropPurchase: (reg: number, on: string, view: string, table: string, row: number) => http.del<Recon>(recon(reg, on, `/rows/${row}/purchase`, view, table)),
   comparison: (reg: number, on: string) => http.get<Comparison>(`/gst/registrations/${reg}/comparison?on=${on}`),
   onlyIn2a: (reg: number, on: string) => http.get<OnlyIn2a>(`/gst/registrations/${reg}/only-in-2a?on=${on}`),
 
@@ -429,9 +462,18 @@ export const gst = {
   addSupporting: (ret: number, code: string, file: File) => { const f = new FormData(); f.append("code", code); f.append("file", file); return http.upload<Certification>(`/gst/returns/${ret}/supporting`, f); },
   openSupporting: (ret: number, id: number) => openFile(`/gst/returns/${ret}/supporting/${id}`, "", true),
   dropSupporting: (ret: number, id: number) => http.del<Certification>(`/gst/returns/${ret}/supporting/${id}`),
-  yearly: (reg: number, key: string, on: string, part: string, view: string) => http.get<Yearly>(`/gst/registrations/${reg}/yearly/${key}?${asked({ on, part, view })}`),
+  yearWindow: (reg: number, key: string, on: string, part: string, view: string) => http.get<YearWindow>(`/gst/registrations/${reg}/yearly/${key}?${asked({ on, part, view, window: "1" })}`),
+  yearTolerance: (reg: number, key: string, on: string, part: string, view: string, scope: string, value: string | null) => http.put<YearWindow>(`/gst/registrations/${reg}/yearly/${key}?${asked({ on, part, view, window: "1" })}`, { scope, value }),
+  yearExcel: (reg: number, key: string, on: string, part: string, view: string) => openFile(`/gst/registrations/${reg}/yearly/${key}?${asked({ on, part, view, as: "xlsx" })}`, "", true),
 
-  menu: (reg: number, on: string, type: string) => http.get<FormsMenu>(`/gst/registrations/${reg}/menu?${asked({ on, type })}`),
+  /** What this person has open on the screen: it is remembered. */
+  look: (key: string, on: boolean) => http.post<{ view: Record<string, boolean> }>("/gst/view", { key, on }),
+  lists: () => http.get<{ on: string; can_change: boolean; lists: ListOf[] }>("/gst/lists"),
+  windowSettings: (client?: number) => http.get<WindowSettings>(`/gst/settings/window${client ? `?client=${client}` : ""}`),
+  putWindowSettings: (client: number | undefined, changes: { key: string; column: string; value: string | null }[]) => http.put<WindowSettings>(`/gst/settings/window${client ? `?client=${client}` : ""}`, { changes }),
+  /** Every table of a return with fixed rows, each on its own sheet. */
+  workbook: (ret: number, data: boolean) => openFile(`/gst/returns/${ret}/workbook?data=${data ? "1" : "0"}`, "", true),
+  fromWorkbook: (ret: number, file: File, go: boolean) => { const f = new FormData(); f.append("file", file); if (go) f.append("go", "yes"); return http.upload<WholeExcel>(`/gst/returns/${ret}/workbook`, f); },
   guide: (reg: number, on: string, type: string) => http.get<Guide>(`/gst/registrations/${reg}/guide?${asked({ on, type })}`),
   paper: (reg: number, kind: string, on: string, type: string) => http.get<GstPaper>(`/gst/registrations/${reg}/papers/${kind}?${asked({ on, type })}`),
   paperFile: (reg: number, kind: string, on: string, type: string, as: "xlsx" | "docx") => openFile(`/gst/registrations/${reg}/papers/${kind}?${asked({ on, type, as })}`, "", true),
@@ -457,7 +499,8 @@ export const gst = {
   figure: (ret: number, key: string, figure: string, value: string | null) => http.post<FixedForm>(`/gst/returns/${ret}/forms/${key}`, { key: figure, value }),
   /** Another figure where one is worked out. All null: back to what is worked out. */
   changeFigures: (ret: number, key: string, change: Record<string, string | null>, reason: string) => http.post<FixedForm>(`/gst/returns/${ret}/forms/${key}`, { change, reason }),
-  cell: (ret: number, key: string, what: "convert" | "give_back") => http.post<unknown>(`/gst/returns/${ret}/cells`, { key, do: what }),
+  portalAgain: (ret: number, key: string) => http.post<unknown>(`/gst/returns/${ret}/cells`, { key, do: "give_back" }),
+  /** another figure than the portal's, with the reason */ portalFigure: (ret: number, key: string, portal: string, value: string, reason: string) => http.post<FixedForm>(`/gst/returns/${ret}/forms/${key}`, { portal, value, reason }),
   payment: (id: number, on: string) => http.get<Payment>(`/gst/registrations/${id}/pmt06?on=${on}`),
   pay: (id: number, on: string, data: Values) => http.post<Payment>(`/gst/registrations/${id}/pmt06?on=${on}`, data),
 

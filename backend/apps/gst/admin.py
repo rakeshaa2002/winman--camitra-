@@ -1,7 +1,7 @@
 """Only the tables of the law and of the ways to the portal. Logins, their log and sessions have no page here on purpose."""
 from django.contrib import admin
 
-from .models import GstCellRule, GstDueDate, GstFormRule, GstFormTransport, GstRateParam, GstState, GstTransport, GstUnit
+from .models import GstCellRule, GstDueDate, GstFormRule, GstFormTransport, GstListItem, GstRateParam, GstState, GstTransport
 
 
 @admin.register(GstRateParam)
@@ -16,9 +16,11 @@ class GstStateAdmin(admin.ModelAdmin):
     list_display = ("code", "name", "valid_from", "valid_to", "due_group", "registers")
 
 
-@admin.register(GstUnit)
-class GstUnitAdmin(admin.ModelAdmin):
-    list_display = ("code", "name")
+@admin.register(GstListItem)
+class GstListItemAdmin(admin.ModelAdmin):
+    list_display = ("list_code", "sort_order", "label", "portal_code", "valid_from", "valid_to", "source")
+    list_filter = ("list_code", "source")
+    search_fields = ("label", "portal_code", "note")
 
 
 @admin.register(GstFormRule)

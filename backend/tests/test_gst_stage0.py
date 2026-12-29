@@ -13,7 +13,7 @@ from rest_framework.test import APIClient
 
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import AuditLog, Client
-from apps.gst import entries, gstin, history, registrations, rules, services, settings as ways, vault
+from apps.gst import entries, gstin, history, lists, registrations, rules, services, settings as ways, vault
 from apps.gst.adapters import Answer, Failure, PortalError, Profile, SignInOver
 from apps.gst.models import (DELETING, EDITED, IN_PROGRESS, NOT_SENT, PROCESSED, QUEUED, REPORT_ASKED, REPORT_READY, SENT, WITH_ERROR, GstCredential, GstCredentialUse, GstInvoice, GstPayment,
                              GstPortalAttempt, GstPortalRequest, GstRateParam, GstRegistration, GstReturn, GstSession, GstTurnover, GstTypeSpan)
@@ -293,7 +293,7 @@ def test_deleting(gstr1, api):
 
 def test_what_cannot_be_right_is_refused(gstr1):
     for change, said in (({"counterparty_gstin": "29ABCPM4821K1Z0"}, "last character"), ({"doc_date": "2025-01-01"}, "on or before 31-12-2024"), ({"doc_no": "INV_1"}, "up to 16"),
-                         ({"place_of_supply": "38x"}, "no state"), ({"doc_date": "5/12/24"}, "not a date"), ({"nonsense": 1}, "Not a column"), ({"invoice_value": "NaN"}, "not a number")):
+                         ({"place_of_supply": "38x"}, "not in the list"), ({"doc_date": "5/12/24"}, "not a date"), ({"nonsense": 1}, "Not a column"), ({"invoice_value": "NaN"}, "not a number")):
         with pytest.raises(BusinessRuleError, match=said):
             sale(gstr1, **change)
     sale(gstr1)
@@ -673,7 +673,7 @@ def test_i_no_figure_is_typed_into_the_code():
     names = {"max_length", "max_digits", "decimal_places"}  # sizes of columns
     found = []
     for path in root.rglob("*.py"):
-        if path.name == "seed_data.py" or "migrations" in path.parts:
+        if path.name in ("seed_data.py", "seed_lists.py") or "migrations" in path.parts:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         sizes = {id(k.value) for n in ast.walk(tree) if isinstance(n, ast.Call) for k in n.keywords if k.arg in names}
@@ -711,7 +711,7 @@ def test_a_new_figure_is_a_new_row():
 
 def test_the_seeded_figures():
     then, now = DAY(2024, 6, 1), DAY(2025, 10, 1)
-    assert [str(r.normalize()) for r in rules.options("gst_rate", then)] == ["0", "0.1", "0.25", "1", "1.5", "3", "5", "6", "7.5", "12", "18", "28"] and 40 in rules.options("gst_rate", now)
+    assert [str(r.normalize()) for r in lists.rates(then)] == ["0", "0.1", "0.25", "1", "1.5", "3", "5", "6", "7.5", "12", "18", "28"] and 40 in lists.rates(now)
     assert [rules.value("composition_rate", then, o) for o in ("EXEMPT", "TRADER", "FOOD", "SERVICES")] == [0, 1, 5, 6]
     assert (rules.hsn_digits(D("50000000"), now), rules.hsn_digits(D("50000001"), now)) == (4, 6)
     quarter, month = Period.containing(QUARTER, DAY(2024, 9, 1)), Period.containing(MONTH, DAY(2024, 9, 1))

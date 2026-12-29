@@ -16,16 +16,14 @@ import datetime as dt
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
-from .. import forms, rules
+from .. import forms, lists, rules
 from .. import gstin as gst_number
-from ..models import SUPPLY_TYPES
 from ..periods import Period
 from .mapping import NA
 
-EXPORTS = {"WPAY": "Export, with payment of tax", "WOPAY": "Export, without payment of tax"}
-NOT_TAXED = {"NIL": "Nil rated", "NON": "Non-GST", "EXM": "Other exempted"}
+EXPORTS, NOT_TAXED = ("WPAY", "WOPAY"), ("NIL", "NON", "EXM")
+WITHOUT_TAX = ("SEWOP", "WOPAY")
 COLUMN_OF = {"NIL": "nil_rated", "NON": "non_gst", "EXM": "exempted"}
-SUPPLY = [*SUPPLY_TYPES, *EXPORTS.items(), *NOT_TAXED.items()]
 ASKED = {"reverse_charge": "Reverse Charge", "supply_type": "Supply Type", "place_of_supply": "State of supply", "cess": "Cess"}
 AMOUNTS = ("taxable_value", "igst", "cgst", "sgst", "cess")
 TAXES = ("igst", "cgst", "sgst")
@@ -54,13 +52,25 @@ def _wrong(problem: str, reason: str, todo: str, final=False) -> Verdict:
     return Verdict("", problem, reason, todo, final)
 
 
+def kind_of(cells: dict) -> tuple[str, str]:
+    """(kind of supply as the tables have it, INTER or INTRA where the list itself says so). The list has exports and supplies
+    to an SEZ once: whether tax was paid is seen from the IGST of the row."""
+    chosen = str(cells.get("supply_type") or "")
+    if chosen in ("EXPORT", "SEZ"):
+        paid = bool(amount(cells, "igst"))
+        return {"EXPORT": ("WPAY", "WOPAY"), "SEZ": ("SEWP", "SEWOP")}[chosen][0 if paid else 1], ""
+    kind, _, side = chosen.partition(":")
+    return kind, side
+
+
 def open_questions(cells: dict, sales: bool) -> list[str]:
     ask = []
     if sales and not cells.get("supply_type"):
         ask.append("supply_type")
     if cells.get("counterparty_gstin") and not cells.get("reverse_charge") and cells.get("gst_rate") != NA:
         ask.append("reverse_charge")
-    if not cells.get("place_of_supply") and cells.get("supply_type") not in EXPORTS and (sales or cells.get("counterparty_gstin")):
+    kind, side = kind_of(cells)
+    if not cells.get("place_of_supply") and kind not in EXPORTS and not side and (sales or cells.get("counterparty_gstin")):
         ask.append("place_of_supply")
     if cells.get("cess") in (None, "") and (sales or cells.get("counterparty_gstin")):
         ask.append("cess")
@@ -115,7 +125,7 @@ def sale(cells: dict, own_state: str, period: Period, form: str, late: bool = Fa
     wrong = _common(cells, period, late, "Invoice")
     if wrong:
         return wrong
-    kind, untaxed = cells.get("supply_type"), cells.get("gst_rate") == NA
+    (kind, side), untaxed = kind_of(cells), cells.get("gst_rate") == NA
     if untaxed and kind not in NOT_TAXED:
         return _wrong("Without a rate of tax. Supply Type: is it nil rated, non-GST or exempted?", "SOURCE_AMBIGUOUS", "The three are reported in different columns. Choose one in Supply Type.")
     asked = _asked(cells, True)
@@ -124,7 +134,9 @@ def sale(cells: dict, own_state: str, period: Period, form: str, late: bool = Fa
     taxed = any(amount(cells, t) for t in TAXES)
     if kind in NOT_TAXED:
         if taxed:
-            return _wrong(f"{NOT_TAXED[kind]}, but there is tax on it.", "SOURCE_AMBIGUOUS", "Correct Supply Type, or the rate of its column in the mapping.")
+            return _wrong(f"{dict(lists.supply_kinds()).get(cells['supply_type'], 'Not taxable')}, but there is tax on it.", "SOURCE_AMBIGUOUS", "Correct Supply Type, or the rate of its column in the mapping.")
+        if side and cells.get("place_of_supply") and (side == "INTER") != (cells["place_of_supply"] != own_state):
+            return _wrong(f"Supply Type says {'inter-state' if side == 'INTER' else 'within the state'}, but State of supply is {lists.said(lists.STATE, cells['place_of_supply'])}.", "SOURCE_AMBIGUOUS", "Correct one of the two.")
         dest = "NIL"
     elif kind in EXPORTS:
         dest = "EXP"
@@ -138,7 +150,7 @@ def sale(cells: dict, own_state: str, period: Period, form: str, late: bool = Fa
         dest = "B2CL"
     else:
         dest = "B2CE" if cells.get("ecom_gstin") else "B2C"
-    if not untaxed and amount(cells, "gst_rate") and not taxed and cells.get("reverse_charge") != "yes" and kind not in ("SEWOP", "WOPAY"):
+    if not untaxed and amount(cells, "gst_rate") and not taxed and cells.get("reverse_charge") != "yes" and kind not in WITHOUT_TAX and cells.get("supply_type") not in ("EXPORT", "SEZ"):
         return _wrong(f"{amount(cells, 'gst_rate').normalize():f}%, but there is no tax on it in the file.", "SOURCE_AMBIGUOUS", "Say why: Reverse Charge Yes, or a Supply Type without payment of tax. Or correct the mapping of the tax columns.")
     if form not in forms.OF_FORM or not any(g.key == dest for s in forms.OF_FORM[form] for g in s.grids):
         return _wrong("IFF has only sales to registered customers.", "SHAPE_MISMATCH", "Import the same file into GSTR-1 of the quarter. What went with IFF is then left out there.", True)

@@ -19,17 +19,21 @@ from apps.core.exceptions import BusinessRuleError
 from apps.imports.models import LedgerMap, StagedImport
 
 from .. import gstin as gst_number
-from .. import rules
+from .. import lists
 from .sheets import plain
 
 SALES, PURCHASES = "TALLY_SALES", "TALLY_PURCHASES"
 GSTIN, NAME, DATE, NO, VALUE, TAXABLE, IGST, CGST, SGST, CESS, ROUND, NONE = "gstin", "name", "date", "no", "value", "taxable", "igst", "cgst", "sgst", "cess", "round", "na"
 NA = "NA"
-TO = [(GSTIN, "GSTIN"), (NAME, "Customer / Supplier Name"), (DATE, "Invoice Date"), (NO, "Invoice No."), (VALUE, "Invoice value"), (TAXABLE, "Taxable value"), (IGST, "IGST"), (CGST, "Central Tax"),
-      (SGST, "State Tax"), (CESS, "Cess"), (ROUND, "Round off (adjust in Taxable value)"), (NONE, "NA")]
 WITH_RATE = (TAXABLE, IGST, CGST, SGST, CESS)
 ONCE = (GSTIN, NAME, DATE, NO, VALUE)
 SETTING = "Show party's GSTIN/UIN"
+
+
+def targets(kind: str) -> list[tuple[str, str]]:
+    """What a column of a register can be, from the list of the software: of a sale or of a purchase."""
+    return lists.pairs(lists.BOOKS_SALES if kind == SALES else lists.BOOKS_PURCHASES)
+
 
 # headings every register has, the best first. What Tally calls the number of a purchase is its own; the supplier's is another column
 _PARTY = ("party name", "party", "name of party", "particulars")
@@ -68,7 +72,7 @@ def without_gstin(purpose: str) -> str:
 
 def rates(start, end) -> list[str]:
     """Rates that hold on some day of the period, as text."""
-    return [f"{r.normalize():f}" for r in sorted({*rules.options("gst_rate", start), *rules.options("gst_rate", end)})]
+    return [f"{r.normalize():f}" for r in sorted({*lists.rates(start), *lists.rates(end)})]
 
 
 # ---------------------------------------------------------------- what is known of a file's columns
@@ -139,9 +143,9 @@ def undecided(entries: list[dict]) -> list[str]:
 
 # ---------------------------------------------------------------- the preparer's word
 
-def decide(entries: list[dict], changes: list[dict], all_rates: list[str]) -> list[dict]:
+def decide(entries: list[dict], changes: list[dict], all_rates: list[str], kind: str = SALES) -> list[dict]:
     """changes: [{column, to?, rate?} or {column, agree: true}]. Nothing is saved for the client yet."""
-    by_name = {e["column"]: dict(e) for e in entries}
+    by_name, to_of = {e["column"]: dict(e) for e in entries}, dict(targets(kind))
     for ch in changes:
         e = by_name.get(ch.get("column"))
         if e is None:
@@ -151,7 +155,7 @@ def decide(entries: list[dict], changes: list[dict], all_rates: list[str]) -> li
                 e["how"] = "chosen"
             continue
         if "to" in ch:
-            if ch["to"] not in dict(TO):
+            if ch["to"] not in to_of:
                 raise BusinessRuleError(f"{e['column']}: choose where it goes from the list.")
             e["to"] = ch["to"]
             if e["to"] not in WITH_RATE:
@@ -168,14 +172,15 @@ def decide(entries: list[dict], changes: list[dict], all_rates: list[str]) -> li
     for to in ONCE:
         same = [e["column"] for e in out if e["to"] == to]
         if len(same) > 1:
-            raise BusinessRuleError(f"{dict(TO)[to]}: only one column can be it, not {' and '.join(same)}. Set the other to NA first.", code="twice")
+            raise BusinessRuleError(f"{to_of[to]}: only one column can be it, not {' and '.join(same)}. Set the other to NA first.", code="twice")
     return out
 
 
-def missing(entries: list[dict]) -> list[str]:
+def missing(entries: list[dict], kind: str = SALES) -> list[str]:
     """What no register can do without."""
     there = {e["to"] for e in entries}
-    return [dict(TO)[to] for to in (GSTIN, DATE, NO, TAXABLE) if to not in there]
+    of = dict(targets(kind))
+    return [of[to] for to in (GSTIN, DATE, NO, TAXABLE) if to not in there]
 
 
 @transaction.atomic

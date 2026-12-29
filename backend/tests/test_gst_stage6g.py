@@ -37,9 +37,20 @@ def screen(api, reg, on=YEAR_25, type_=YEAR):
 
 
 def forms_menu(api, reg, on, type_=MONTH) -> dict:
-    """{(group, item): item}"""
+    """The menu Forms as {(submenu, entry): entry}; "" for what stands in the menu itself."""
     held = ok(api.get(of(reg, "menu", on=on, type=type_)))
-    return {(g["key"], i["key"]): i for g in held["groups"] for i in g["items"]}
+    out = {}
+
+    def take(entries, where):
+        for e in entries:
+            if e.get("line"):
+                continue
+            if e["sub"]:
+                take(e["sub"], where or e["key"])
+            else:
+                out[where, e["key"]] = e
+    take(next(m["sub"] for m in held["bar"] if m["key"] == "forms"), "")
+    return out
 
 
 def on_paper(api, reg, kind, on, type_=MONTH) -> dict:
@@ -111,7 +122,7 @@ def test_g1_before_the_year_is_over_there_is_the_message(make_reg, api):
     assert held["season"] == "Annual return filing is not yet started for current Financial Year"
     f = next(f for f in held["forms"] if f["form"] == "GSTR9")
     assert f["start"] == {"can": False, "why": held["season"]} and not f["actions"]
-    upload_ = forms_menu(api, reg, year.end, YEAR)["GSTR9", "upload"]
+    upload_ = forms_menu(api, reg, year.end, YEAR)["GSTR9", "upload"]  # the menus themselves, entry by entry: test_gst_stage7g_screen.py
     assert not upload_["enabled"] and upload_["why"] == held["season"]
     assert screen(api, reg)["season"] == ""
 
@@ -143,21 +154,21 @@ def test_g1_the_data_of_the_year_is_asked_for_one_by_one(two_years, api, portal)
 
 def test_g2_the_menu_has_every_item_of_the_brief(two_years, api):
     held = forms_menu(api, two_years, DAY(2024, 6, 30))
-    want = {"GSTR1": ("upload", "file", "paper", "status", "reset", "edit"), "GSTR2B": ("pending", "only2a"), "GSTR3B": ("data", "upload", "setoff", "breakup", "file", "paper", "software", "status", "opening"),
-            "YEAR": ("annual", "summary3b"), "NOTICES": ("compare", "DRC01B", "DRC01C", "DRC03"), "PORTAL": ("TDS_TCS", "ITC01", "ITC04", "GSTR10", "quarterly"), "HELP": ("cleared", "guide")}
+    want = {"GSTR1": ("upload", "file", "paper", "status", "reset", "edit", "annual_summary"), "GSTR2B": ("pending", "only2a"), "GSTR3B": ("data", "upload", "setoff", "breakup", "file", "paper", "software", "status", "annual_summary"),
+            "": ("opening", "compare", "DRC01B", "DRC01C", "DRC03", "TDS_TCS", "ITC04", "GSTR10", "quarterly", "cleared", "guide")}
     assert {(g, i) for g, items in want.items() for i in items} <= set(held)
     assert [held["GSTR3B", k]["label"][:2] for k in ("data", "upload", "setoff", "breakup", "file")] == ["1.", "2.", "3.", "4.", "5."]
     year = forms_menu(api, two_years, YEAR_25, YEAR)
-    assert {("GSTR9", k) for k in ("yeardata", "upload", "file", "year1", "year2a", "year2b", "summary3b", "8a", "paper")} | {("GSTR9C", k) for k in ("from9", "upload", "file")} <= set(year)
+    assert {("GSTR9", k) for k in ("yeardata", "upload", "file", "year1", "year2a", "year2b", "year3b", "8a", "paper")} | {("GSTR9C", k) for k in ("from9", "upload", "file")} | {("", "ITC01")} <= set(year)
     assert not year["GSTR9C", "upload"]["enabled"] and "GSTR-9" in year["GSTR9C", "upload"]["why"]
 
 
 def test_g2_what_cannot_be_used_says_why_and_what_can_leads_somewhere(two_years, api):
     held = forms_menu(api, two_years, DAY(2024, 6, 30))
     assert all(bool(i["why"]) != i["enabled"] for i in held.values())
-    assert {i["go"]["to"] for i in held.values()} <= {"steps", "import", "paper", "page", "tasks", "challans", "year", "period", "remarks", "guide", "fetch", "line", "form"}
+    assert {i["go"]["to"] for i in held.values()} <= {"steps", "import", "import2a", "paper", "file", "page", "tasks", "challans", "period", "remarks", "guide", "fetch", "line", "window", "reset"}
     assert not held["GSTR1", "edit"]["enabled"] and "amended in a later return" in held["GSTR1", "edit"]["why"]  # it is filed
-    assert not held["HELP", "cleared"]["enabled"] and not held["GSTR3B", "paper"]["enabled"]
+    assert not held["", "cleared"]["enabled"] and not held["GSTR3B", "paper"]["enabled"]
     august = forms_menu(api, two_years, DAY(2024, 8, 31))
     assert august["GSTR1", "edit"]["enabled"] and not august["GSTR1", "status"]["enabled"] and not august["GSTR1", "reset"]["enabled"]
     ret = opened(two_years, day=DAY(2024, 8, 1))
@@ -172,19 +183,20 @@ def test_g2_cleared_pending_issues_are_the_deleted_warnings(two_years, api):
     made = api.post(url, {"kind": "PENDING", "text": "Ask for the bill"}, format="json").data
     one = next(r for r in made["pending"] if r["text"] == "Ask for the bill") if "pending" in made else made
     api.patch(f"/api/gst/remarks/{one['id']}", {"cleared": True}, format="json")
-    item = forms_menu(api, two_years, DAY(2024, 6, 30))["HELP", "cleared"]
+    item = forms_menu(api, two_years, DAY(2024, 6, 30))["", "cleared"]
     assert item["enabled"] and item["badge"] == "1"
 
 
 def test_g2_a_composition_taxpayer_has_a_menu_of_its_own(make_reg, api):
     reg = make_reg(type_="COMPOSITION", category="TRADER")
     held = forms_menu(api, reg, DAY(2024, 6, 30), "QUARTER")
-    assert not {g for g, _ in held} & {"NOTICES", "PORTAL", "GSTR3B"} and ("HELP", "guide") in held
-    assert not held["CMP08", "paper"]["enabled"]
+    first = f"CMP08|{DAY(2024, 6, 30)}"
+    assert "GSTR3B" not in {g for g, _ in held} and ("", "DRC01B") not in held and ("", "guide") in held
+    assert not held[first, "paper"]["enabled"]
     ret = registrations.open_return(reg, "CMP08", DAY(2024, 6, 1))
     type_in(api, ret, "CMP", **{"out.TRADER.value": 50000})
     shown = on_paper(api, reg, "CMP08", DAY(2024, 6, 30), "QUARTER")
-    assert forms_menu(api, reg, DAY(2024, 6, 30), "QUARTER")["CMP08", "paper"]["enabled"]
+    assert forms_menu(api, reg, DAY(2024, 6, 30), "QUARTER")[first, "paper"]["enabled"]
     assert "50000.00" in str(shown["tables"]), shown
 
 
@@ -214,7 +226,7 @@ def test_g2_the_paper_return_has_every_row_and_leaves_out_what_is_deleted(make_r
     held = on_paper(api, reg, "GSTR1", DAY(2024, 8, 31))
     b2b = table(held, "B2B")
     assert list(b2b) == ["A-1", "A-2", ""] or list(b2b) == ["A-1", "A-2", "Total"]
-    assert b2b["A-1"]["Taxable value"] == "1000.00" and b2b["A-1"]["Tax Rate (%)"] == "18" and b2b["A-1"]["State of supply"] == "29 Karnataka"
+    assert b2b["A-1"]["Taxable value"] == "1000.00" and b2b["A-1"]["Tax Rate(%)"] == "18" and b2b["A-1"]["State of supply"] == "Karnataka"
     assert len(held["tables"]) == 2 and "not a file for the portal" in " ".join(held["notes"])  # an empty table is not printed, nor the four rows of table 8
     GstInvoice.objects.filter(ret=ret, doc_no="A-2").update(portal_state=DELETING)
     held = on_paper(api, reg, "GSTR1", DAY(2024, 8, 31))
@@ -253,14 +265,14 @@ def test_g2_the_data_as_per_gstr1_and_2b_is_not_what_was_typed(make_reg, api):
     held = on_paper(api, reg, "DATA", DAY(2024, 8, 31))  # GSTR-3B is not even opened
     assert not GstReturn.objects.filter(form="GSTR3B").exists()
     out = table(held, "3.1")
-    assert D(out["3.1(a) Outward taxable supplies (other than below)"]["Taxable value"]) == 1400 and D(out["3.1(d) Inward supplies with reverse charge, as per GSTR-2B"]["Central Tax"]) == 18
+    assert D(out["3.1(a) Outward taxable supplies - other than below"]["Taxable value"]) == 1400 and D(out["3.1(d) Inward supplies with reverse charge, as per GSTR-2B"]["Central Tax"]) == 18
     assert D(table(held, "3.2")["Unregistered persons"]["IGST"]) == 72
     itc = table(held, "4 ")
-    assert D(itc["4(A)(5) Others"]["Central Tax"]) == 36 and D(itc["4(A)(3) Other inward supplies liable to reverse charge"]["Central Tax"]) == 18 and D(itc["Total available"]["Central Tax"]) == 54
+    assert D(itc["4(A)(5) Others"]["Central Tax"]) == 36 and D(itc["4(A)(3) Other Inward supplies liable to reverse charge"]["Central Tax"]) == 18 and D(itc["Total available"]["Central Tax"]) == 54
     assert D(itc["Not available, as GSTR-2B says (not in the lines above)"]["Central Tax"]) == 27
     summary = registrations.open_return(reg, "GSTR3B", DAY(2024, 8, 1))
     type_in(api, summary, "OUT", **{"3.1(a).value": 9999})
-    assert D(table(on_paper(api, reg, "DATA", DAY(2024, 8, 31)), "3.1")["3.1(a) Outward taxable supplies (other than below)"]["Taxable value"]) == 1400
+    assert D(table(on_paper(api, reg, "DATA", DAY(2024, 8, 31)), "3.1")["3.1(a) Outward taxable supplies - other than below"]["Taxable value"]) == 1400
 
 
 def test_g2_the_tax_is_broken_up_by_the_month_the_sale_belongs_to(two_years, api):
@@ -300,7 +312,7 @@ def test_g2_the_annual_papers_agree_with_the_returns_and_with_gstr9(two_years, p
     eight = on_paper(api, two_years, "TABLE8A", YEAR_25, YEAR)
     assert D(table(eight, "Table 8A: B2B")["Total"]["Central Tax"] if "Total" in table(eight, "Table 8A: B2B") else sum(D(r["Central Tax"]) for r in table(eight, "Table 8A: B2B").values())) == on_form(nine(two_years), "ITC")["8A"]["cgst"] == 90
     both = on_paper(api, two_years, "YEAR2A", YEAR_25, YEAR), on_paper(api, two_years, "YEAR2B", YEAR_25, YEAR)
-    assert ["Tax Rate (%)" in [c["label"] for c in p["tables"][0]["columns"]] for p in both] == [True, False]
+    assert ["Tax Rate(%)" in [c["label"] for c in p["tables"][0]["columns"]] for p in both] == [True, False]
     assert on_paper(api, two_years, "GSTR9", YEAR_25, YEAR)["tables"][0]["title"].startswith("Table 4")
 
 
@@ -368,7 +380,7 @@ def test_g2_the_tasks_of_the_whole_firm_and_no_others(make_reg, api):
     all_ = ok(api.get("/api/gst/tasks"))
     assert [r["id"] for r in all_["rows"]] == [held["id"]] and all_["late"] == 1 and all_["counts"]["OPEN"] == 1 and all_["rows"][0]["client_name"] == reg.client.name
     assert ok(api.get("/api/gst/tasks?status=FILED"))["rows"] == [] and screen(api, reg)["tasks"] == {"open": 1, "late": 1}
-    assert forms_menu(api, reg, DAY(2024, 6, 30))["PORTAL", "ITC01"]["badge"] == "1 open"
+    assert forms_menu(api, reg, YEAR_25, YEAR)["", "ITC01"]["badge"] == "1 open"
     stranger = api_of(User.objects.create_user("stranger", password="x", firm=Firm.objects.create(name="Another"), role="PARTNER"))
     assert ok(stranger.get("/api/gst/tasks"))["rows"] == [] and stranger.get(of(reg, "tasks", on="2024-06-30")).status_code == 404
     assert stranger.patch(f"/api/gst/tasks/{held['id']}", {"note": "x"}, format="json").status_code == 404 and stranger.get(of(reg, "papers/YEAR1", on="2024-06-30")).status_code == 404

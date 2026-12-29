@@ -2,14 +2,17 @@
 // down, formulas in the rows that add others up, undo. Every change goes to the server at once and is on record there; what
 // a line is worth and where it goes comes back from it. The same grid shows two lists against each other (GSTR-2B and the
 // books, a colour for each), and an empty sheet to type purchases into.
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dmy, inr } from "../format";
-import type { CellChange, GridColumn, StagedBlock, StagedLine } from "../gstApi";
+import type { CellChange, GridColumn, ListOption, StagedBlock, StagedLine } from "../gstApi";
+import { RowMenu, cut } from "./CellGrid";
+import CellList from "./CellList";
 import { LONG, nearRows, useNear } from "./useNear";
 
 type Cell = { r: number; c: number };
-type Editing = Cell & { text: string; typed: boolean };
-type Move = "down" | "up" | "right" | "left" | "stay" | "fill";
+type Editing = Cell & { text: string; typed: boolean; /** with its list open */ open?: boolean };
+/** here: the cell is left, and the table keeps the keyboard */
+type Move = "down" | "up" | "right" | "left" | "stay" | "here" | "fill";
 const WHY = "_why";
 const NUMBERS = new Set(["amount", "quantity", "number", "rate"]);
 const WIDTH: Record<string, number> = { text: 124, gstin: 158, date: 96, amount: 112, quantity: 84, number: 84, rate: 78, state: 150, yesno: 88, choice: 168, customer: 190, supplier: 190, item: 180, span: 110, unit: 120, why: 300 };
@@ -18,6 +21,7 @@ const NARROW: Record<string, number> = { supplier_name: 150, supplier_gstin: 142
 const widthOf = (c: GridColumn) => (c.kind === "rate" && c.hint ? 104 : c.name.endsWith("_name") || c.name === "description" ? 190 : Math.max(WIDTH[c.kind] ?? 112, c.label.length > 30 ? 190 : 0)); // a long heading would make the row of headings high
 const plain = (v: string) => (/^-?\d+\.\d*$/.test(v) ? v.replace(/\.?0+$/, "") : v);
 const isFormula = (v: string) => v.startsWith("=");
+const isNew = (key: string) => key.startsWith("new"); // a row that is in no list yet
 const SPARE = 15; // empty lines below the last one of a sheet to type in
 const blank = (key: string): StagedLine => ({ key, kind: "line", cells: {}, formulas: null, raw: [], used: [], doc: "", problem: "", todo: "", reason: "", final: false, asked: [], dropped: false, late: false, can_late: false, typed: [], place: "", state: "", changes: [], notes: [], goes_to: "" });
 
@@ -45,6 +49,7 @@ const shown = (r: StagedLine, c: GridColumn, p?: Record<string, string>) => form
 function chosen(c: GridColumn, text: string): string {
   const t = text.trim().toLowerCase();
   if (!c.options.length || !t || c.kind === "rate") return text.trim();
+  if (c.kind === "supplier") return c.options.find((o) => o.label.toLowerCase() === t)?.value ?? text.trim(); // one who is not in the list can be typed
   const same = c.options.find((o) => o.value.toLowerCase() === t || o.label.toLowerCase() === t) ?? c.options.find((o) => o.label.toLowerCase().startsWith(t));
   const inside = same ? [] : c.options.filter((o) => o.label.toLowerCase().includes(t));
   return same?.value ?? (inside.length === 1 ? inside[0].value : text.trim());
@@ -53,7 +58,7 @@ function chosen(c: GridColumn, text: string): string {
 /** What can be taken back in this grid, for buttons outside it. */
 export interface Stack { undo: boolean; redo: boolean; back: (redo: boolean) => void }
 
-export default function StagingGrid({ block, tab, onChange, onActive, onInsert, onDone, onStack }: {
+export default function StagingGrid({ block, tab, onChange, onActive, onInsert, onDone, onStack, across, foot, onRemove, onPasteWindow }: {
   block: StagedBlock; tab: string; onChange: (changes: CellChange[]) => Promise<boolean>;
   onActive: (row: StagedLine | null, text: string) => void;
   /** While a formula is written: how a record of the document gets into it. */
@@ -61,6 +66,13 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
   /** Esc: on to what comes after the table. */
   onDone: () => void;
   onStack?: (s: Stack) => void;
+  /** In a window of the return: Enter goes to the right as Tab does, and then to the next row. */
+  across?: boolean;
+  /** Below the rows, inside the table. */
+  foot?: React.ReactNode;
+  /** Takes rows out for good. With it a click with the right button opens the list of what can be done with them. */
+  onRemove?: (rows: StagedLine[]) => void;
+  onPasteWindow?: (add: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null), table = useRef<HTMLTableElement>(null);
   const columns = useMemo(() => {
@@ -81,14 +93,27 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
   const area = { top: Math.min(at.r, to.r), bottom: Math.min(last, Math.max(at.r, to.r)), left: Math.min(at.c, to.c), right: Math.max(at.c, to.c) };
   const many = area.top !== area.bottom || area.left !== area.right;
   const row = rows[Math.min(at.r, last)] as StagedLine | undefined, column = columns[at.c];
-  const can = (r: StagedLine, c: GridColumn) => block.editable && !c.read_only && !r.dropped && r.open !== false && (!r.formulas || c.name in r.formulas);
+  const can = (r: StagedLine, c: GridColumn) => block.editable && !c.read_only && !r.dropped && (r.can ? r.can.includes(c.name) : r.open !== false) && (!r.formulas || c.name in r.formulas);
+  const [menu, setMenu] = useState<{ x: number; y: number; sub?: boolean } | null>(null);
+  /** The line a new row with this place is: the empty one at the end, or one further down that a paste makes. */
+  const further = (r: number): StagedLine => rows[r] ?? { ...blank(sheet ? `${sheet.prefix}${r + 1}` : `new${block.spare!.next + r - last}`), can: block.spare?.can };
 
   useEffect(() => { onActive(row ?? null, !row || !column ? "" : column.options.length ? format(column, textOf(row, column, pending[row.key])) : textOf(row, column, pending[row.key])); }, [row, column, pending]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (at.r > last) go({ r: Math.max(0, last), c: at.c }); }, [last]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the row the cursor is on stays the same one when others come before it, or when it moves itself
+  const on = useRef(""), drawn_ = useRef(rows);
+  useEffect(() => {
+    if (drawn_.current !== rows && !sheet && on.current && rows[at.r]?.key !== on.current && !edit) {
+      const r = rows.findIndex((x) => x.key === on.current);
+      if (r >= 0) { drawn_.current = rows; go({ r, c: at.c }); return; }
+    }
+    drawn_.current = rows; on.current = rows[at.r]?.key ?? "";
+  }, [rows, at.r]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ------------------------------------------------------------ sending
   const send = async (changes: CellChange[], record = true) => {
     if (!changes.length) return true;
+    record = record && !changes.some((x) => isNew(x.key)); // what is only being typed is taken back by typing
     const cells = changes.filter((x) => "column" in x);
     if (cells.length) setPending((p) => { const n = { ...p }; cells.forEach((x) => { n[x.key] = { ...n[x.key], [x.column]: x.value }; }); return n; });
     if (record) {
@@ -137,7 +162,7 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
       if (body && wrap) wrap.scrollTop = next.r * (body.querySelector<HTMLElement>("tr.text-row")?.offsetHeight || 29) - wrap.clientHeight / 2;
     }, 0);
   }, [last, columns.length]);
-  const begin = (cell: Cell, text?: string) => {
+  const begin = (cell: Cell, text?: string, open?: boolean) => {
     const r = rows[cell.r], c = columns[cell.c];
     if (!r || !c || !can(r, c)) return;
     const held = textOf(r, c, pending[r.key]);
@@ -145,28 +170,40 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
       const hit = c.options.find((o) => o.label.toLowerCase().startsWith(text.toLowerCase()));
       if (hit) { send([{ key: r.key, column: c.name, value: hit.value }]); return; }
     }
-    setEdit({ ...cell, text: text ?? (c.kind === "date" ? format(c, held) : plain(held)), typed: text !== undefined });
+    setEdit({ ...cell, text: text ?? (c.kind === "date" ? format(c, held) : plain(held)), typed: text !== undefined, open });
   };
-  const finish = (text: string, move: Move) => {
+  /** The next cell that can be typed in: to the right, and at the end of the row in the row below. */
+  const beside = (from: Cell, step: 1 | -1): Cell | null => {
+    for (let r = from.r, c = from.c + step; r >= 0 && r <= last; r += step, c = step > 0 ? 0 : columns.length - 1) for (; c >= 0 && c < columns.length; c += step) if (can(rows[r], columns[c])) return { r, c };
+    return null;
+  };
+  const sideways = (from: Cell, step: 1 | -1) => { const next = beside(from, step); if (next) go(next); else if (step > 0) onDone(); };
+  const finish = (text: string, move: Move, entry?: ListOption) => {
     const e = edit;
     if (!e) return;
     setEdit(null);
     if (move !== "stay") box.current?.focus();
-    const r = rows[e.r], c = columns[e.c], value = chosen(c, text), held = textOf(r, c, pending[r.key]);
+    const r = rows[e.r], c = columns[e.c], value = entry?.value ?? chosen(c, text), held = textOf(r, c, pending[r.key]);
     if (move === "fill") fill(value);
+    else if (entry?.fills) send(Object.entries(entry.fills).filter(([name]) => name === c.name || can(r, columns.find((x) => x.name === name) ?? c)).map(([column, v]) => ({ key: r.key, column, value: v })));
     else if (value !== held && value !== (c.kind === "date" ? format(c, held) : plain(held))) send([{ key: r.key, column: c.name, value }]);
-    if (move === "down" || move === "up") go({ r: e.r + (move === "down" ? 1 : -1), c: e.c });
+    if (across && (move === "down" || move === "right" || move === "up" || move === "left")) sideways(e, move === "down" || move === "right" ? 1 : -1);
+    else if (move === "down" || move === "up") go({ r: e.r + (move === "down" ? 1 : -1), c: e.c });
     else if (move === "right" || move === "left") go({ r: e.r, c: e.c + (move === "right" ? 1 : -1) });
   };
   const now = useRef(finish);
   now.current = finish;
-  const onFinish = useCallback((text: string, move: Move) => now.current(text, move), []); // the same one each time, so that only the rows that changed are drawn again
+  const onFinish = useCallback((text: string, move: Move, entry?: ListOption) => now.current(text, move, entry), []); // the same one each time, so that only the rows that changed are drawn again
   const cancel = useCallback(() => { setEdit(null); box.current?.focus(); }, []);
+  const opens = useRef(begin);
+  opens.current = begin;
+  const onOpen = useCallback((r: number, c: number) => { box.current?.focus({ preventScroll: true }); opens.current({ r, c }, undefined, true); }, []);
 
   const onKey = (e: React.KeyboardEvent) => {
     if (edit || !rows.length) return;
     const ctrl = e.ctrlKey || e.metaKey, from = e.shiftKey ? to : at;
     const step = (r: number, c: number) => { e.preventDefault(); go({ r: from.r + r, c: from.c + c }, e.shiftKey); };
+    if (e.key === "F4" || (e.key === "ArrowDown" && e.altKey)) { e.preventDefault(); if (column?.options.length) { e.stopPropagation(); begin(at, undefined, true); } return; }
     if (e.key === "ArrowDown") return ctrl ? step(last, 0) : step(1, 0);
     if (e.key === "ArrowUp") return ctrl ? step(-last, 0) : step(-1, 0);
     if (e.key === "ArrowRight") return ctrl ? step(0, columns.length) : step(0, 1);
@@ -175,10 +212,11 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
     if (e.key === "PageUp") return step(-15, 0);
     if (e.key === "Home") return step(ctrl ? -last : 0, -columns.length);
     if (e.key === "End") return step(ctrl ? last : 0, columns.length);
+    if (across && (e.key === "Tab" || e.key === "Enter")) { const next = beside(at, e.shiftKey ? -1 : 1); if (next) { e.preventDefault(); return go(next); } if (e.key === "Enter") { e.preventDefault(); onDone(); } return; }
     if (e.key === "Tab" && !(e.shiftKey ? at.c === 0 : at.c === columns.length - 1)) { e.preventDefault(); return go({ r: at.r, c: at.c + (e.shiftKey ? -1 : 1) }); }
     if (e.key === "Escape") { if (many) setTo(at); else onDone(); e.preventDefault(); return e.stopPropagation(); }
     if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); if (!e.repeat) begin(at); return; }
-    if (e.key === "Delete" && ctrl) { e.preventDefault(); if (!block.sides) without(marked()); return; }
+    if (e.key === "Delete" && ctrl) { e.preventDefault(); if (onRemove) onRemove(marked()); else if (!block.sides) without(marked()); return; }
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); return fill(""); }
     if (ctrl && (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")) { e.preventDefault(); back(e.key.toLowerCase() === "y" || e.shiftKey); return; }
     if (ctrl && e.key.toLowerCase() === "a") { e.preventDefault(); setAt({ r: 0, c: 0 }); return setTo({ r: last, c: columns.length - 1 }); }
@@ -193,21 +231,28 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
   const onCopy = (e: React.ClipboardEvent) => {
     if (edit || !rows.length) return;
     e.preventDefault();
-    e.clipboardData.setData("text/plain", marked().map((r) => columns.slice(area.left, area.right + 1).map((c) => { const v = pending[r.key]?.[c.name] ?? (c.name === WHY ? r.problem : r.cells[c.name] ?? ""); return c.options.length || c.kind === "date" ? format(c, v) : plain(v); }).join("\t")).join("\n"));
+    e.clipboardData.setData("text/plain", asText());
+  };
+  const asText = (whole = false) => { // whole: the rows, not only the marked cells of them
+    const from = whole ? 0 : area.left, to = whole ? columns.length - 1 : area.right;
+    return marked().map((r) => columns.slice(from, to + 1).map((c) => { const v = pending[r.key]?.[c.name] ?? (c.name === WHY ? r.problem : r.cells[c.name] ?? ""); return c.options.length || c.kind === "date" ? format(c, v) : plain(v); }).join("\t")).join("\n");
   };
   const onPaste = (e: React.ClipboardEvent) => {
-    if (edit || !rows.length) return;
+    const lines = cut(e.clipboardData.getData("text/plain"));
+    if (!rows.length || (edit && !several(lines))) return; // several cells are never the text of the one that is being typed in
     e.preventDefault();
-    const lines = e.clipboardData.getData("text/plain").replace(/\r/g, "").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+    pasted(lines, area.left);
+  };
+  const pasted = (lines: string[][], left: number) => {
     if (lines.length === 1 && lines[0].length === 1) return fill(lines[0][0]);
     const out: CellChange[] = [];
     const high = many ? Math.max(area.bottom - area.top + 1, lines.length) : lines.length; // a marked block that is longer is filled by repeating
-    const end = sheet ? sheet.most - 1 : last; // a sheet to type in grows with what is pasted
+    const end = sheet ? sheet.most - 1 : block.spare ? last + 1999 : last; // a sheet to type in grows with what is pasted
     for (let i = 0; i < high && area.top + i <= end; i++) lines[i % lines.length].forEach((v, j) => {
-      const r = rows[area.top + i] ?? blank(`${sheet!.prefix}${area.top + i + 1}`), c = columns[area.left + j];
+      const r = further(area.top + i), c = columns[left + j];
       if (c && can(r, c)) out.push({ key: r.key, column: c.name, value: chosen(c, v) });
     });
-    setTo({ r: Math.min(end, area.top + high - 1), c: Math.min(columns.length - 1, area.left + lines[0].length - 1) });
+    setTo({ r: Math.min(end, area.top + high - 1), c: Math.min(columns.length - 1, left + lines[0].length - 1) });
     send(out);
   };
 
@@ -226,12 +271,28 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
     setAt(cell); setTo(cell);
     dragging.current = true;
   };
+  const onContext = (e: React.MouseEvent) => {
+    const cell = cellAt(e);
+    if (!onRemove || edit || !cell) return;
+    e.preventDefault();
+    if (cell.r < area.top || cell.r > area.bottom) { setAt(cell); setTo(cell); }
+    setMenu({ x: e.clientX, y: e.clientY });
+  };
+  const done = (what: string) => {
+    setMenu(null);
+    box.current?.focus({ preventScroll: true });
+    if (what === "insert") go({ r: last, c: 0 });
+    else if (what === "delete") onRemove!(marked());
+    else if (what === "copy" || what === "cut") { navigator.clipboard?.writeText(asText(true)).catch(() => undefined); if (what === "cut") onRemove!(marked()); }
+    else if (what === "paste") navigator.clipboard?.readText().then((t) => (t ? pasted(cut(t), 0) : onPasteWindow?.(true)), () => onPasteWindow?.(true));
+    else onPasteWindow?.(what === "excel-add");
+  };
   useEffect(() => { const up = () => { dragging.current = false; }; window.addEventListener("mouseup", up); return () => window.removeEventListener("mouseup", up); }, []);
 
   const near = useNear(table, rows.length), long = rows.length > LONG;
   const drawn = (i: number) => !long || (i >= near.from && i < near.to) || i === edit?.r;
   const drop = useCallback((key: string, dropped: boolean) => { if (sheet) without(rows.filter((r) => r.key === key)); else send([{ key, dropped }]); }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
-  const end = block.sides ? 12 : 38, begin_ = block.sides ? 62 : 74, wide = (c: GridColumn) => (block.sides && NARROW[c.name]) || widthOf(c); // two lists side by side have nothing to take out
+  const end = block.sides ? 12 : 38, begin_ = block.bare ? 26 : block.sides ? 62 : 74, wide = (c: GridColumn) => (block.sides && NARROW[c.name]) || widthOf(c); // two lists side by side have nothing to take out
   const width = columns.reduce((n, c) => n + wide(c), begin_ + end);
   /** How far from the left the columns stand that do not scroll away. */
   const stuck = useMemo(() => { let x = begin_; return columns.slice(0, block.fixed ?? 0).map((c) => { const at = x; x += wide(c); return at; }); }, [columns, block.fixed]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -244,19 +305,21 @@ export default function StagingGrid({ block, tab, onChange, onActive, onInsert, 
           <colgroup><col style={{ width: begin_ }} />{columns.map((c) => <col key={c.name} style={{ width: wide(c) }} />)}<col style={{ width: end }} /></colgroup>
           <thead><tr role="row"><th role="columnheader">{block.sides ? block.side_label ?? "From" : "State"}</th>{columns.map((c, i) => (
             <th key={c.name} role="columnheader" style={{ left: stuck[i] }} className={`${NUMBERS.has(c.kind) ? "num" : ""}${c.asked ? " asked" : ""}${stays(i, stuck)}`} title={c.hint || (c.asked ? "The document does not say this. You fill it in." : undefined)}
-                onMouseDown={(e) => { e.preventDefault(); box.current?.focus({ preventScroll: true }); setAt({ r: 0, c: i }); setTo({ r: last, c: i }); }}>{c.label}{(c.hint || c.asked) && <span className="hint-mark" aria-hidden>?</span>}</th>))}<th aria-label={block.sides ? undefined : sheet ? "Clear" : "Leave out"} /></tr></thead>
-          <tbody onMouseDown={onDown} onMouseOver={(e) => { if (dragging.current) { const c = cellAt(e); if (c) setTo(c); } }}>
+                onMouseDown={(e) => { e.preventDefault(); box.current?.focus({ preventScroll: true }); setAt({ r: 0, c: i }); setTo({ r: last, c: i }); }}>{c.above && <span className="over">{c.above}</span>}{c.label}{(c.hint || c.asked) && <span className="hint-mark" aria-hidden>?</span>}</th>))}<th aria-label={block.sides ? undefined : sheet ? "Clear" : "Leave out"} /></tr></thead>
+          <tbody onMouseDown={onDown} onContextMenu={onContext} onMouseOver={(e) => { if (dragging.current) { const c = cellAt(e); if (c) setTo(c); } }}>
             {nearRows(rows.length, drawn).map((n) => {
               if ("skip" in n) return <tr key={`skipped${n.at}`} className="skipped" aria-hidden style={{ height: n.skip * near.height }}><td colSpan={columns.length + 2} /></tr>;
               const r = rows[n.row], inside = n.row >= area.top && n.row <= area.bottom;
-              return <Line key={r.key} id={block.key} row={r} r={n.row} tab={tab} kind={block.sides ? "sides" : sheet ? "sheet" : "import"} columns={columns} stuck={stuck} open={block.editable && r.open !== false} pend={pending[r.key]} from={inside ? area.left : -1} to={inside ? area.right : -1} active={n.row === at.r ? at.c : -1} onDrop={drop}
-                           edit={edit?.r === n.row ? edit : null} onFinish={onFinish} onCancel={cancel} onInsert={onInsert} />;
+              return <Line key={r.key} id={block.key} row={r} r={n.row} tab={tab} kind={block.sides ? "sides" : sheet ? "sheet" : "import"} columns={columns} stuck={stuck} open={block.editable && (!!r.can || r.open !== false)} pend={pending[r.key]} from={inside ? area.left : -1} to={inside ? area.right : -1} active={n.row === at.r ? at.c : -1} onDrop={drop}
+                           edit={edit?.r === n.row ? edit : null} onFinish={onFinish} onCancel={cancel} onInsert={onInsert} onOpen={onOpen} />;
             })}
             {!rows.length && <tr><td colSpan={columns.length + 2} className="muted">Nothing here.</td></tr>}
           </tbody>
-          {rows.length > 1 && Object.keys(block.total).length > 0 && <tfoot><tr><td><span className="txt-left">Total</span></td>{columns.map((c, i) => <td key={c.name} style={{ left: stuck[i] }} className={`num${stays(i, stuck)}`}>{c.name in block.total ? format(c, block.total[c.name]) || "0" : ""}</td>)}<td /></tr></tfoot>}
+          {rows.length > (block.spare ? 2 : 1) && Object.keys(block.total).length > 0 && <tfoot><tr><td>{!block.bare && <span className="txt-left">Total</span>}</td>{columns.map((c, i) => <td key={c.name} style={{ left: stuck[i] }} className={`num${stays(i, stuck)}`}>{block.bare && i === 0 ? <span className="txt-left">Total</span> : c.name in block.total ? format(c, block.total[c.name]) || "0" : ""}</td>)}<td /></tr></tfoot>}
         </table>
       </div>
+      {foot}
+      {menu && <RowMenu x={menu.x} y={menu.y} sub={menu.sub} onSub={(sub) => setMenu({ ...menu, sub })} busy={false} locked={!block.spare} canDelete={!!block.spare && marked().some((r) => r.tone === "books")} run={done} onClose={() => { setMenu(null); box.current?.focus({ preventScroll: true }); }} />}
     </div>
   );
 }
@@ -274,20 +337,22 @@ const stays = (i: number, stuck: number[]) => (i < stuck.length ? ` stuck${i ? "
 
 interface LineProps {
   id: string; row: StagedLine; r: number; tab: string; /** an import, a sheet to type in, or two lists side by side */ kind: "import" | "sheet" | "sides"; columns: GridColumn[]; stuck: number[]; open: boolean; pend?: Record<string, string>; from: number; to: number; active: number; edit: Editing | null;
-  onDrop: (key: string, dropped: boolean) => void; onFinish: (text: string, move: Move) => void; onCancel: () => void; onInsert: (put: ((text: string) => void) | null) => void;
+  onDrop: (key: string, dropped: boolean) => void; onFinish: (text: string, move: Move, entry?: ListOption) => void; onCancel: () => void; onInsert: (put: ((text: string) => void) | null) => void; /** the list of a cell */ onOpen: (r: number, c: number) => void;
 }
 
-const Line = memo(function Line({ id, row, r, tab, kind, columns, stuck, open, pend, from, to, active, edit, onDrop, onFinish, onCancel, onInsert }: LineProps) {
+const Line = memo(function Line({ id, row, r, tab, kind, columns, stuck, open, pend, from, to, active, edit, onDrop, onFinish, onCancel, onInsert, onOpen }: LineProps) {
   const [state, said] = stateOf(row, tab);
   return (
     <tr role="row" aria-rowindex={r + 1} className={`text-row${row.dropped ? " dropped" : ""}${row.tone ? ` tone-${row.tone}` : ""}${row.pair_end ? " pair-end" : ""}`} data-row={row.key}>
       <td className={`state ${state}`} title={[row.problem, row.goes_to && !row.problem ? `Goes to: ${row.goes_to}` : "", ...row.notes].filter(Boolean).join("\n") || undefined}>{said || (kind === "sheet" ? <span className="muted">{r + 1}</span> : "")}{row.notes.length > 0 && !row.problem && <span className="note-mark" aria-label="See the note below the table"> !</span>}</td>
       {columns.map((c, i) => {
-        const formula = !!row.formulas && c.name in row.formulas, missing = row.asked.includes(c.name) && pend?.[c.name] === undefined;
+        const shut = !open || c.read_only || (row.can ? !row.can.includes(c.name) : false), formula = !!row.formulas && c.name in row.formulas, missing = row.asked.includes(c.name) && pend?.[c.name] === undefined;
         return (
-          <td key={c.name} id={`${id}-${r}-${i}`} role="gridcell" data-r={r} data-c={i} data-col={c.name} aria-selected={i >= from && i <= to} aria-readonly={!open || c.read_only} style={i < stuck.length ? { left: stuck[i] } : undefined}
-              className={`${NUMBERS.has(c.kind) ? "num" : ""}${stays(i, stuck)}${i >= from && i <= to ? " marked" : ""}${i === active ? " active" : ""}${missing ? " missing" : ""}${row.broke?.includes(c.name) ? " broke" : ""}${row.typed.includes(c.name) ? " typed" : ""}${formula ? " formula" : ""}${!open || c.read_only ? " fixed" : ""}${pend?.[c.name] !== undefined ? " sending" : ""}${c.kind === "why" ? " why" : ""}`}>
-            {edit?.c === i ? <Editor column={c} start={edit.text} typed={edit.typed} formula={formula} onFinish={onFinish} onCancel={onCancel} onInsert={onInsert} /> : <span className="cell-text" title={c.kind === "why" ? row.problem : c.name === "remarks" || i < stuck.length ? row.cells[c.name] || undefined : undefined}>{shown(row, c, pend)}</span>}
+          <td key={c.name} id={`${id}-${r}-${i}`} role="gridcell" data-r={r} data-c={i} data-col={c.name} aria-selected={i >= from && i <= to} aria-readonly={shut} style={i < stuck.length ? { left: stuck[i] } : undefined}
+              className={`${NUMBERS.has(c.kind) ? "num" : ""}${stays(i, stuck)}${i >= from && i <= to ? " marked" : ""}${i === active ? " active" : ""}${missing ? " missing" : ""}${row.broke?.includes(c.name) ? " broke" : ""}${row.typed.includes(c.name) ? " typed" : ""}${formula ? " formula" : ""}${shut ? " fixed" : ""}${pend?.[c.name] !== undefined ? " sending" : ""}${c.kind === "why" ? " why" : ""}`}>
+            {edit?.c === i ? c.options.length && !formula ? <Picking column={c} start={edit.text} typed={edit.typed} open={!!edit.open || edit.typed} onFinish={onFinish} onCancel={onCancel} /> : <Editor column={c} start={edit.text} typed={edit.typed} formula={formula} onFinish={onFinish} onCancel={onCancel} onInsert={onInsert} />
+              : <span className="cell-text" title={c.kind === "why" ? row.problem : c.name === "remarks" || i < stuck.length ? row.cells[c.name] || undefined : undefined}>{shown(row, c, pend)}</span>}
+            {i === active && !shut && !formula && edit?.c !== i && c.options.length > 0 && <button type="button" className="cell-arrow over-cell" tabIndex={-1} aria-label={`List of ${c.label}`} title="Open the list (F4)" onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onOpen(r, i); }}>▾</button>}
           </td>
         );
       })}
@@ -298,35 +363,49 @@ const Line = memo(function Line({ id, row, r, tab, kind, columns, stuck, open, p
   );
 });
 
-function Editor({ column: c, start, typed, formula, onFinish, onCancel, onInsert }: { column: GridColumn; start: string; typed: boolean; formula: boolean; onFinish: (text: string, move: Move) => void; onCancel: () => void; onInsert: LineProps["onInsert"] }) {
-  const [text, setText] = useState(start);
-  const field = useRef<HTMLInputElement & HTMLSelectElement>(null);
-  const over = useRef(false); // finished: the blur that follows does nothing more
-  const keyed = useRef(false);
-  const list = useId();
-  const choose = c.options.length > 0 && !typed && c.kind !== "rate";
-  useEffect(() => {
-    const el = field.current;
-    el?.focus();
-    if (el && !choose && !typed) el.select();
-    if (el && !choose && typed) el.setSelectionRange(text.length, text.length);
-    if (formula) onInsert((x) => { setText((t) => (isFormula(t) && t.length > 1 ? `${t}${/[+\-*/(,:]$/.test(t) ? "" : "+"}${x}` : `=${x}`)); setTimeout(() => field.current?.focus(), 0); });
-    return () => { if (formula) onInsert(null); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const done = (move: Move, value = text) => { if (!over.current) { over.current = true; onFinish(value, move); } };
+const several = (lines: string[][]) => lines.length > 1 || lines[0].length > 1;
+
+/** A cell with a list: the one dropdown of the GST screens. */
+function Picking({ column: c, start, typed, open, onFinish, onCancel }: { column: GridColumn; start: string; typed: boolean; open: boolean; onFinish: LineProps["onFinish"]; onCancel: () => void }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const over = useRef(false), key = useRef(""); // finished: the blur that follows does nothing more
+  const [text, setText] = useState<string | null>(typed ? start : null);
+  const label = c.options.find((o) => o.value === start)?.label ?? start;
+  useEffect(() => { const el = box.current?.querySelector("input"); el?.focus(); if (el && !typed) el.select(); else el?.setSelectionRange(start.length, start.length); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const done = (move: Move, value = text ?? label, entry?: ListOption) => { if (!over.current) { over.current = true; onFinish(value, move, entry); } };
   const onKey = (e: React.KeyboardEvent) => {
     e.stopPropagation();
-    keyed.current = true;
     if (e.key === "Escape") { e.preventDefault(); over.current = true; onCancel(); }
     else if (e.key === "Enter") { e.preventDefault(); done(e.ctrlKey ? "fill" : e.shiftKey ? "up" : "down"); }
     else if (e.key === "Tab") { e.preventDefault(); done(e.shiftKey ? "left" : "right"); }
-    else if (typed && !c.options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); done(e.key === "ArrowDown" ? "down" : "up"); }
   };
-  if (choose) return (
-    <select ref={field} aria-label={c.label} value={text} onKeyDown={onKey} onMouseDown={() => { keyed.current = false; }} onBlur={() => done("stay")} onChange={(e) => { setText(e.target.value); if (!keyed.current) done("down", e.target.value); }}>
-      {!c.options.some((o) => o.value === text) && <option value={text}>{text}</option>}{text !== "" && <option value="">(blank)</option>}{c.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
+  return (
+    <span className="cell-picking" ref={box} onKeyDownCapture={(e) => { key.current = e.key; }} onKeyDown={onKey} onCopy={(e) => e.stopPropagation()} onPaste={(e) => { if (several(cut(e.clipboardData.getData("text/plain")))) { over.current = true; onCancel(); } else e.stopPropagation(); }} onBlur={(e) => { if (!box.current?.contains(e.relatedTarget as Node)) done("stay"); }}>
+      <CellList name={c.name} label={c.label} text={label} typed={text} entries={c.options} startOpen={open} onText={setText}
+                onTake={(e, go) => { const o = c.options.find((x) => x.value === String(e.value)); done(!go ? "here" : key.current === "Tab" ? (go > 0 ? "right" : "left") : go > 0 ? "down" : "up", String(e.value), o); }} />
+    </span>
   );
-  return <><input ref={field} className={`${NUMBERS.has(c.kind) && !isFormula(text) ? "num" : ""}${formula ? " long-cell" : ""}`} aria-label={c.label} value={text} list={c.options.length ? list : undefined} onKeyDown={onKey} onCopy={(e) => e.stopPropagation()} onPaste={(e) => e.stopPropagation()} onChange={(e) => setText(e.target.value)} onBlur={() => done("stay")} />
-    {c.options.length > 0 && <datalist id={list}>{c.options.map((o) => <option key={o.value} value={o.label} />)}</datalist>}</>;
+}
+
+function Editor({ column: c, start, typed, formula, onFinish, onCancel, onInsert }: { column: GridColumn; start: string; typed: boolean; formula: boolean; onFinish: (text: string, move: Move) => void; onCancel: () => void; onInsert: LineProps["onInsert"] }) {
+  const [text, setText] = useState(start);
+  const field = useRef<HTMLInputElement>(null);
+  const over = useRef(false); // finished: the blur that follows does nothing more
+  useEffect(() => {
+    const el = field.current;
+    el?.focus();
+    if (el && !typed) el.select();
+    if (el && typed) el.setSelectionRange(text.length, text.length);
+    if (formula) onInsert((x) => { setText((t) => (isFormula(t) && t.length > 1 ? `${t}${/[+\-*/(,:]$/.test(t) ? "" : "+"}${x}` : `=${x}`)); setTimeout(() => field.current?.focus(), 0); });
+    return () => { if (formula) onInsert(null); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const done = (move: Move) => { if (!over.current) { over.current = true; onFinish(text, move); } };
+  const onKey = (e: React.KeyboardEvent) => {
+    e.stopPropagation();
+    if (e.key === "Escape") { e.preventDefault(); over.current = true; onCancel(); }
+    else if (e.key === "Enter") { e.preventDefault(); done(e.ctrlKey ? "fill" : e.shiftKey ? "up" : "down"); }
+    else if (e.key === "Tab") { e.preventDefault(); done(e.shiftKey ? "left" : "right"); }
+    else if (typed && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); done(e.key === "ArrowDown" ? "down" : "up"); }
+  };
+  return <input ref={field} className={`${NUMBERS.has(c.kind) && !isFormula(text) ? "num" : ""}${formula ? " long-cell" : ""}`} aria-label={c.label} value={text} onKeyDown={onKey} onCopy={(e) => e.stopPropagation()} onPaste={(e) => { if (several(cut(e.clipboardData.getData("text/plain")))) { over.current = true; onCancel(); } else e.stopPropagation(); }} onChange={(e) => setText(e.target.value)} onBlur={() => done("stay")} />;
 }

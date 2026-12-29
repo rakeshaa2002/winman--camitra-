@@ -12,10 +12,10 @@ from apps.core.exceptions import BusinessRuleError
 from apps.core.models import Client
 from apps.core.views import require_firm
 
-from . import annual, entries, figures, form_excel, forms, grid, home as home_page, hsn, links, masters, registrations, remarks, rules, screens, settings, undo
+from . import annual, entries, figures, form_excel, forms, grid, home as home_page, hsn, links, lists, masters, menu, pasting, preferences, registrations, remarks, rules, screens, settings, undo
 from .intake import service
 from .intake_views import WORKBOOK
-from .models import COMPOSITION_CATEGORIES, SCHEMES, TAX_PAYER_TYPES, GstRegistration, GstRemark, GstUnit
+from .models import COMPOSITION_CATEGORIES, SCHEMES, TAX_PAYER_TYPES, GstRegistration, GstRemark
 from .periods import TYPES, Period
 from .reading import reading
 from .views import _day, _reg, _ret, reply
@@ -46,8 +46,8 @@ def registrations_list(request):
 def _lists(kind: str) -> dict:
     today = timezone.localdate()
     if kind == "items":
-        return {"units": [{"value": u.code, "label": f"{u.name} ({u.code})"} for u in GstUnit.objects.all()], "rates": rules.rate_choices(today)}
-    return {"states": [{"value": s.code, "label": f"{s.code} {s.name}"} for s in rules.states(today)]}
+        return {"units": lists.options(lists.UNIT, today), "rates": rules.rate_choices(today)}
+    return {"states": lists.options(lists.STATE)}
 
 
 @api_view(["GET", "POST"])
@@ -72,12 +72,18 @@ def master_entry(request, client_id, kind, entry_id):
 
 # ---------------------------------------------------------------- the return screen
 
+def _with_menus(user, reg, day, type_) -> dict:
+    with reading():
+        s = screens.screen(reg, day, type_)
+        return {**s, "menus": menu.made(reg, s, user) if s.get("forms") else None}
+
+
 @api_view(["GET"])
 def screen(request, reg_id):
     """?on= a day of the period (today if not said) &type= MONTH, QUARTER or YEAR"""
     q = request.query_params
     can_undo = bool(getattr(request.user, "can_approve", False))
-    return reply({"can_undo_filed": can_undo} | screens.screen(_reg(request, reg_id), _day(q["on"], "On") if q.get("on") else timezone.localdate(), q.get("type") or ""))
+    return reply({"can_undo_filed": can_undo, "view": preferences.view(request.user)} | _with_menus(request.user, _reg(request, reg_id), _day(q["on"], "On") if q.get("on") else timezone.localdate(), q.get("type") or ""))
 
 
 @api_view(["GET"])
@@ -88,7 +94,7 @@ def home(request, reg_id):
 
 @api_view(["GET", "POST"])
 def remarks_of(request, reg_id):
-    """?on= a day of the period &type= MONTH, QUARTER or YEAR. POST {kind: FOOTNOTE or PENDING, text}: a new line."""
+    """?on= a day of the period &type= MONTH, QUARTER or YEAR; &as=xlsx: as an Excel file. POST {kind: FOOTNOTE or PENDING, text}: a new line."""
     reg, q = _reg(request, reg_id), request.query_params
     type_ = q.get("type") or "MONTH"
     if type_ not in dict(TYPES):
@@ -96,6 +102,9 @@ def remarks_of(request, reg_id):
     period = Period.containing(type_, _day(q.get("on"), "On"))
     if request.method == "POST":
         remarks.add(reg, period, str(request.data.get("kind") or ""), request.data.get("text"))
+    elif q.get("as") == "xlsx":
+        name = f"Footnotes {reg.gstin} {period.label}.xlsx"
+        return HttpResponse(remarks.workbook(reg, period), content_type=WORKBOOK, headers={"Content-Disposition": f'attachment; filename="{name}"', "Access-Control-Expose-Headers": "Content-Disposition"})
     return reply(remarks.shown(reg, period), status=status.HTTP_201_CREATED if request.method == "POST" else status.HTTP_200_OK)
 
 
@@ -237,6 +246,27 @@ def schedule_line(request, ret_id, key, row_id, line_no):
     return reply({**_table(request, ret, key, month), "done": done or None})
 
 
+@api_view(["POST"])
+def paste(request, ret_id, key):
+    """{grid, columns, lines, overwrite, anyway}: many rows at once, as texts. What was not taken comes back with the reason."""
+    ret, d = _ret(request, ret_id), request.data
+    month = grid.month_of(ret, request.query_params.get("month"))
+    lines = d.get("lines")
+    if not isinstance(lines, list) or not all(isinstance(x, list) for x in lines) or not isinstance(d.get("columns"), list):
+        raise BusinessRuleError("Say which columns there are, and give the rows as lists of texts.")
+    with undo.step(ret, key, f"{len(lines)} row{'s' if len(lines) != 1 else ''} pasted"):
+        done = pasting.paste(ret, key, str(d.get("grid") or ""), [str(c or "") for c in d["columns"]], lines, bool(d.get("overwrite")), month, bool(d.get("anyway")))
+    return reply({"now": _table(request, ret, key, month), **done})
+
+
+@api_view(["POST"])
+def try_row(request, ret_id, key):
+    """{grid, values}: what would be filled in by itself in a row that is still being typed. Nothing is saved."""
+    ret = _ret(request, ret_id)
+    with reading():
+        return reply({"values": pasting.trial(ret, key, str(request.data.get("grid") or ""), request.data.get("values") or {})})
+
+
 @api_view(["GET"])
 def known(request, ret_id, key):
     """?grid=&doc_no=&counterparty_gstin=: what an invoice number that is there already brings with it."""
@@ -263,10 +293,15 @@ def _needed_columns(blocks: list, held: dict) -> list:
 @api_view(["GET", "POST"])
 def fixed_form(request, ret_id, key):
     """A form with fixed rows. POST {key, value}: types a figure into it; blank takes it away. POST {convert: key, on}: turns a
-    figure of the portal into an input (on: false gives it back to the portal). POST {change: {key: value}, reason}: another figure
+    figure of the portal into an input (on: false gives it back to the portal). POST {portal: key, value, reason}: another figure
+    than the portal's, with the reason. POST {change: {key: value}, reason}: another figure
     where one is worked out; all blank gives them back."""
     ret = _ret(request, ret_id)
-    if request.method == "POST" and "convert" in request.data:
+    if request.method == "POST" and "portal" in request.data:
+        entries.change_portal(ret, str(request.data["portal"]), request.data.get("value"), str(request.data.get("reason") or ""))
+        undo.forget(ret, key)
+        ret.refresh_from_db()
+    elif request.method == "POST" and "convert" in request.data:
         entries.convert(ret, str(request.data["convert"])) if request.data.get("on", True) else entries.give_back(ret, str(request.data["convert"]))
         undo.forget(ret, key)
         ret.refresh_from_db()
@@ -293,6 +328,8 @@ def fixed_form(request, ret_id, key):
     if ret.form == "GSTR3B" and key in ("OUT", "IST"):
         out["autofill"] = figures.autofill_row(ret)
         out["filled"] = figures.filled_note(ret) if out["autofill"] is None and not ret.filed_on else ""
+    if key == "CMP":
+        out["ask_nil"] = figures.nil_question(ret)
     out["steps"] = undo.standing(ret, key, request.user)
     return reply(out)
 
@@ -300,7 +337,10 @@ def fixed_form(request, ret_id, key):
 @api_view(["GET", "POST"])
 def form_excel_file(request, ret_id, key):
     """A form with fixed rows as an Excel workbook: ?data=0 for the format only. POST file: what it would change; with go=yes it is typed in."""
-    ret = _ret(request, ret_id)
+    return _form_excel(request, _ret(request, ret_id), key)
+
+
+def _form_excel(request, ret, key: str):
     if request.method == "GET":
         name, raw = form_excel.export(ret, key, request.query_params.get("data") != "0")
         return HttpResponse(raw, content_type=WORKBOOK, headers={"Content-Disposition": f'attachment; filename="{name}"', "Access-Control-Expose-Headers": "Content-Disposition"})
@@ -316,7 +356,41 @@ def form_excel_file(request, ret_id, key):
     return reply({**form_excel.read(ret, key, given.name, given.read()), "done": False})
 
 
+@api_view(["GET", "POST"])
+def whole_workbook(request, ret_id):
+    """The same for every table of a return that has fixed rows, each on a sheet of its own."""
+    return _form_excel(request, _ret(request, ret_id), "")
+
+
 # ---------------------------------------------------------------- settings
+
+@api_view(["GET", "PUT"])
+def window_settings(request):
+    """Tools > Settings. ?client= the file that is open. PUT {changes: [{key, column, value}]}: value null takes it away there."""
+    firm, of = require_firm(request), request.query_params.get("client")
+    client = _client(request, of) if of else None
+    if request.method == "PUT":
+        changes = request.data.get("changes")
+        if not isinstance(changes, list) or not all(isinstance(c, dict) for c in changes):
+            raise BusinessRuleError("'changes' is a list of {key, column, value}.")
+        preferences.put(request.user, firm, client, changes)
+    return reply(preferences.payload(request.user, firm, client))
+
+
+@api_view(["GET"])
+def every_list(request):
+    """?on= every dropdown of GST with its entries, to look at. They are changed by the administrator (GstListItem)."""
+    require_firm(request)
+    on = _day(request.query_params["on"], "On") if request.query_params.get("on") else timezone.localdate()
+    return reply({"on": on, "can_change": request.user.is_superuser, "lists": lists.as_json(on)})
+
+
+@api_view(["POST"])
+def look(request):
+    """{key, on}: what this person has open on the GST screens."""
+    require_firm(request)
+    return reply({"view": preferences.look(request.user, str(request.data.get("key") or ""), bool(request.data.get("on")))})
+
 
 @api_view(["GET", "PUT"])
 def shown_settings(request):

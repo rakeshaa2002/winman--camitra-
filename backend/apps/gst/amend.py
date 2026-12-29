@@ -19,6 +19,7 @@ documents by Original No. + Original Date; totals (B2C (others), advances, suppl
 """
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from decimal import Decimal
 
@@ -29,7 +30,7 @@ from apps.core.exceptions import BusinessRuleError
 
 from . import rules
 from .models import FORM_NAMES, Amending, GstConsumerSale, GstInvoice, GstReturn, GstState, PeriodAmendment, PortalRow, RateLine
-from .periods import MONTH, Period
+from .periods import MONTH, Period, year_start
 from .reading import once
 
 SALES = ("GSTR1", "IFF", "GSTR1A")
@@ -38,6 +39,7 @@ ONCE = "If a return is filed making amendments to the invoice of an earlier tax 
 RESTATE = "An amendment restates the whole document. What is left out is treated as withdrawn, and a document can be amended only once."
 ZERO = Decimal(0)
 SHOWN = 60  # originals offered at a time
+ONE_DAY = dt.timedelta(days=1)
 
 
 def models() -> dict[str, type[PortalRow]]:
@@ -110,6 +112,23 @@ def said(row) -> str:
     if isinstance(row, PeriodAmendment):
         return f"{row.CALLED} of {_whose(type(row), getattr(row, row.ORIGINAL[0]))}, {row.original_from:%b %Y}" + (f" to {row.original_to:%b %Y}" if (row.original_to - row.original_from).days > 31 else "")
     return f"{_what(type(row))} {row.original_no} dated {row.original_date:%d-%m-%Y}"
+
+
+def short(start: dt.date, end: dt.date) -> str:
+    """A period as the list "Original Period" writes it: Oct-26, or Jul-Sep-26 for a quarter."""
+    return f"{end:%b-%y}" if (start.year, start.month) == (end.year, end.month) else f"{start:%b}-{end:%b-%y}"
+
+
+def periods(ret: GstReturn) -> list[Period]:
+    """The periods whose totals can be amended in this return, the newest first (DD-17). s.37(3): until the end of November after
+    their year; a return can be filed from the day after its own period."""
+    if ret.form == OWN:
+        return [ret.period]
+    from . import ims, registrations
+    since, last = year_start(year_start(ret.period_start) - ONE_DAY), ret.period_start - ONE_DAY
+    found = {d.period for d in registrations.dues(ret.registration, since, last) if d.form == "GSTR1"}
+    found |= {r.period for r in ret.registration.returns.filter(form="GSTR1", filed_on__isnull=False, period_start__gte=since, period_end__lte=last)}
+    return sorted((p for p in found if not rules.applies("next_year_filed_months", p.end) or ret.period_end < ims.credit_until(p.end)), reverse=True)
 
 
 # ---------------------------------------------------------------- finding the original
@@ -202,8 +221,10 @@ def _link_total(ret: GstReturn, row) -> list[str]:
             raise BusinessRuleError(f"Original Period: {ret.period.label}. GSTR-1A corrects only what was filed for its own period; an earlier one is amended in GSTR-1.", code="other_period")
     elif row.original_to >= ret.period_start:
         raise BusinessRuleError(f"Original Period: an earlier tax period than {ret.period.label}.")
+    elif (row.original_from, row.original_to) not in {(p.start, p.end) for p in periods(ret)}:
+        raise BusinessRuleError(f"Original Period: {short(row.original_from, row.original_to)} is not in the list. It has every earlier period that can still be amended in {ret} by the time limit of s.37(3).", code="not_in_list")
     if of_state:
-        rules.state(whose, row.original_to)
+        entries.state_there(whose, row.original_to, entries.label(model, named))
     elif wrong := gst_number.problem(whose, operator=True):
         raise BusinessRuleError(f"{entries.label(model, named)}: {wrong}")
     found = originals_of(row)

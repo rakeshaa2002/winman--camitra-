@@ -12,3 +12,6 @@ docs/
 
 # the reports hold pictures of another product: not for a public repository
 reference/tds-pack/*.pdf
+
+# the brief describes the screens of another product: kept on the office PC
+reference/gst-pack/STAGE-7G-PROMPT.txt

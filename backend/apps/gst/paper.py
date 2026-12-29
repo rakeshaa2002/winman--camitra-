@@ -2,6 +2,8 @@
 Returns and yearly figures on paper: to read, to print (the browser makes the PDF of it), as Excel and as Word.
 
   GSTR1, IFF, GSTR1A, GSTR3B, CMP08, GSTR4, GSTR9, GSTR9C   the return itself, table by table, as it stands here
+  .._UNSENT   of GSTR-1, IFF or GSTR-1A only what the portal does not have yet
+  .._SUMMARY  the same, a line for each table
   DATA        what GSTR-3B gets from GSTR-1 and GSTR-2B, before anything is typed over
   BREAKUP     the tax of a GSTR-3B by the month the sales belong to ("Tax Liability Breakup" of the portal)
   SUMMARY3B   the GSTR-3B of a year, a line for each period
@@ -24,7 +26,7 @@ from apps.core.exceptions import BusinessRuleError
 
 from . import annual_recon, annual_screen, compare, figures, forms, grid, reconcile, registrations, rules, sums, yearend
 from .entries import tables_of
-from .models import DELETING, FORM_NAMES, GstCustomer, GstInwardDocument, GstReturn, PeriodAmendment
+from .models import DELETING, FORM_NAMES, SENT, GstCustomer, GstInwardDocument, GstReturn, PeriodAmendment
 from .periods import QUARTER, YEAR, Period
 from .reading import reading
 from .sums import HEADS, VALUES, ZERO
@@ -115,14 +117,41 @@ def one_return(reg, period: Period, form: str) -> Paper:
     return Paper(f"{FORM_NAMES[form]} for {ret.period.label}", [_state_of(ret)], tables, notes, apart=form != "GSTR3B")
 
 
+def to_be_sent(reg, period: Period, form: str) -> Paper:
+    """Only the rows the portal does not have as they are here: new ones, changed ones, and those that are to be deleted there."""
+    ret, tables, gone = _find(reg, form, period), [], 0
+    for s in forms.of_period(form, period):
+        if s.key not in forms.AMEND_TICKS:
+            tables += _of_grid(ret, s.key, unsent=True)[0]
+            gone += sum(len({r["row_id"] for r in b["rows"] if r["state"] == DELETING}) for b in grid.payload(ret, s.key)["blocks"])
+    notes = [NOT_A_FILE] + ([f"{gone} row{'s are' if gone != 1 else ' is'} marked to be deleted on the portal with the next upload."] if gone else [])
+    if not tables:
+        notes.append("Everything in this return is on the portal already, or nothing is entered." if not gone else "No other row is new or changed.")
+    return Paper(f"{FORM_NAMES[form]} for {ret.period.label}: data to be uploaded", [_state_of(ret)], tables, notes, apart=True)
+
+
+def of_software(reg, period: Period, form: str) -> Paper:
+    """A line for each table, as the portal shows it after 'Generate summary': to lay the two side by side."""
+    ret = _find(reg, form, period)
+    held, columns = sums.by_schedule(ret), [("Table", TEXT), ("Rows", COUNT), *AMOUNTS]
+    added, again = Table("By table", columns), Table("Said again in another way: not added", columns)
+    for s in forms.of_period(form, period):
+        of = held.get(s.key)
+        if of and s.key not in forms.AMEND_TICKS:
+            (again if s.key in sums.NOT_IN_TOTAL else added).add(f"{s.ref} {forms.label(form, s.key, period)}".strip(), of["count"], *(of[v] or ZERO for v in VALUES))
+    notes = ["An amendment counts with the difference to what was filed. Credit notes are taken off.", NOT_A_FILE]
+    return Paper(f"{FORM_NAMES[form]} for {ret.period.label}: summary as per software", [_state_of(ret)], [t for t in (added.total(), again) if t.rows], notes if held else [*notes, "Nothing is entered in this return."])
+
+
 def _of_form(ret, key: str) -> list[Table]:
     """Fixed rows, as on the screen: blocks with rows, and in the cells what is there or was worked out."""
     out = []
     for b in figures.form(ret, key)[1]:
-        t = Table(f"{b['title'] or forms.label(ret.form, key, ret.period)}{_ref(b.get('ref'))}", [("Particulars", TEXT), *((c["label"], AMOUNT) for c in b["columns"])])
+        rate = b.get("rate_label")
+        t = Table(f"{b['title'] or forms.label(ret.form, key, ret.period)}{_ref(b.get('ref'))}", [(b.get("first") or "Particulars", TEXT), *([(rate, TEXT)] if rate else []), *((c["label"], AMOUNT) for c in b["columns"])])
         for r in b["rows"]:
             cells = [_number(r["cells"].get(c["name"], {}).get("value")) for c in b["columns"]]
-            t.add(f"{r['key']} {r['label']}" if r["key"][:1].isdigit() and not r["key"].startswith("6.") else r["label"], *cells, strong=r.get("kind") == "total", head=r.get("kind") == "heading")
+            t.add(f"{r['key']} {r['label']}" if r["key"][:1].isdigit() and not r["key"].startswith("6.") else r["label"], *([r.get("rate") or ""] if rate else []), *cells, strong=r.get("kind") == "total", head=r.get("kind") == "heading")
         if t.rows:
             out.append(t)
     return out
@@ -139,7 +168,7 @@ def _ref(ref) -> str:
     return f" (table {ref})" if ref else ""
 
 
-def _of_grid(ret, key: str) -> tuple[list[Table], int]:
+def _of_grid(ret, key: str, unsent=False) -> tuple[list[Table], int]:
     """Rows, with everything that is a code on the screen written out. (tables, rows left out)"""
     from .intake.workbook import _Lists  # late: the workbook is made with this package
     shown, out, gone = grid.payload(ret, key), [], 0
@@ -147,7 +176,7 @@ def _of_grid(ret, key: str) -> tuple[list[Table], int]:
     sched = grid.find(ret, key)
     grids = {g.key: g for g in grid.blocks_of(sched, ret)}
     for b in shown["blocks"]:
-        rows = [r for r in b["rows"] if r["state"] != DELETING]
+        rows = [r for r in b["rows"] if r["state"] != DELETING and not (unsent and r["state"] == SENT)]
         gone += len({r["row_id"] for r in b["rows"]} - {r["row_id"] for r in rows})
         g = grids[b["key"]]
         if g.table == "NIL":  # its four rows are always there
@@ -376,7 +405,7 @@ def _documents(title: str, documents: list, rate: bool) -> list[Table]:
         mine = [d for d in documents if annual_recon.part_of(d) == part]
         if not mine:
             continue
-        t = Table(f"{title}: {said}", [("GSTIN of supplier", TEXT), ("Supplier", TEXT), ("Kind", TEXT), ("No.", TEXT), ("Date", DATE), *([("Tax Rate (%)", TEXT)] if rate else []), *AMOUNTS, ("Credit", TEXT), ("In the statement of", TEXT)])
+        t = Table(f"{title}: {said}", [("GSTIN of supplier", TEXT), ("Supplier", TEXT), ("Kind", TEXT), ("No.", TEXT), ("Date", DATE), *([("Tax Rate(%)", TEXT)] if rate else []), *AMOUNTS, ("Credit", TEXT), ("In the statement of", TEXT)])
         for d in sorted(mine, key=lambda d: (d.supplier_name.lower(), d.supplier_gstin, d.doc_date, d.doc_no)):
             held = _add_up([d])
             rates = [", ".join(f"{r.normalize():f}" for r in sorted({x.gst_rate for x in d.lines.all() if x.gst_rate is not None}))] if rate else []
@@ -416,6 +445,7 @@ class Kind:
 
 KINDS = {
     **{f: Kind(f"{FORM_NAMES[f]}: paper return", lambda reg, p, f=f: one_return(reg, p, f), f in ("GSTR9", "GSTR9C", "GSTR4")) for f in RETURNS},
+    **{f"{f}_UNSENT": Kind(f"{FORM_NAMES[f]}: data to be uploaded", lambda reg, p, f=f: to_be_sent(reg, p, f)) for f in RETURNS[:3]}, **{f"{f}_SUMMARY": Kind(f"{FORM_NAMES[f]}: summary as per software", lambda reg, p, f=f: of_software(reg, p, f)) for f in RETURNS[:3]},
     "DATA": Kind("GSTR-3B: data as per GSTR-1, 2B", data), "BREAKUP": Kind("GSTR-3B: tax liability breakup", breakup), "SUMMARY3B": Kind("GSTR-3B: annual summary", summary_3b, True), "YEAR1": Kind("GSTR-1 of the year", year_1, True),
     "YEAR2A": Kind("GSTR-2A of the year", lambda reg, p: year_statement(reg, p, GstInwardDocument.S2A), True), "YEAR2B": Kind("GSTR-2B of the year", lambda reg, p: year_statement(reg, p, GstInwardDocument.S2B), True),
     "TABLE8A": Kind("Table 8A of GSTR-9: the documents", table_8a, True),

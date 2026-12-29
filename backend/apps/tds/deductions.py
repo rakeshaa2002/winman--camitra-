@@ -16,11 +16,11 @@ from apps.gst.periods import QUARTER, Period, financial_year, month_start, start
 from apps.gst.rules import rupees
 
 from . import challans, fields, law, people, rates
-from .models import NEW_LAW, NIL_RETURN, NON_RESIDENT, OLD_LAW, PAN_GIVEN, PAN_MISSING, SALARY, TCS, Deductee, TdsChallan, TdsDeduction, TdsReturn, locked_error
+from .models import NEW_LAW, NIL_RETURN, NON_RESIDENT, OLD_LAW, PAN_GIVEN, PAN_MISSING, TCS, Deductee, TdsChallan, TdsDeduction, TdsReturn, locked_error
 
 ZERO = Decimal(0)
 OWN_REASON = "OT"  # a reason in words; it is no flag of the official format and is not written into the file
-WITH_SURCHARGE = {OLD_LAW: (SALARY, NON_RESIDENT), NEW_LAW: ()}
+WITH_SURCHARGE = challans.WITH_SURCHARGE
 EXTRA = {  # columns that only some forms have: key -> (label, length, forms)
     "remittance": ("Nature of remittance", 3, (NON_RESIDENT,)), "grossing_up": ("Grossing up", 1, (NON_RESIDENT,)), "rate_basis": ("Rate from the Act or the treaty", 1, (NON_RESIDENT,)),
     "ack_15ca": ("Acknowledgement no. of the remittance form", 15, (NON_RESIDENT,)), "country": ("Country", 4, (NON_RESIDENT,)), "opting_out": ("Opting out of the new regime", 1, (NON_RESIDENT, TCS)),

@@ -14,7 +14,7 @@ from apps.imports import staging
 from apps.imports.models import StagedImport
 
 from . import drift, registrations
-from .intake import board, fetching, service, workbook
+from .intake import board, books, fetching, service, workbook
 from .models import GstRegistration
 from .views import _day, _reg, _ret, reply, session_json
 
@@ -140,12 +140,15 @@ def documents(request, reg_id):
 
 @api_view(["GET"])
 def excel(request, reg_id):
-    """?form=&on= &table= (one table; all if not said) &data=0 for the format only"""
+    """?form=&on= &table= (one table; all if not said) &data=0 for the format only &plain=1: the rows of one table and nothing else"""
     reg: GstRegistration = _reg(request, reg_id)
     q = request.query_params
     period = service.period_for(reg, q.get("form") or "", _day(q.get("on"), "On"))
+    if q["form"] == board.BOOKS:
+        name, raw = books.export(reg, period, q.get("data") != "0")
+        return HttpResponse(raw, content_type=WORKBOOK, headers={"Content-Disposition": f'attachment; filename="{name}"', "Access-Control-Expose-Headers": "Content-Disposition"})
     ret = board.return_of(StagedImport(firm=reg.firm, registration=reg, form=q["form"], period_type=period.type, period_start=period.start, period_end=period.end))
-    name, raw = workbook.export(ret, q.get("table") or "", q.get("data") != "0")
+    name, raw = workbook.export(ret, q.get("table") or "", q.get("data") != "0", q.get("plain") == "1")
     return HttpResponse(raw, content_type=WORKBOOK, headers={"Content-Disposition": f'attachment; filename="{name}"', "Access-Control-Expose-Headers": "Content-Disposition"})
 
 

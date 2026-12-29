@@ -45,8 +45,8 @@ def test_e1_others_has_a_list(make_reg, api):
     reg = make_reg()
     month_of_everything(reg)
     data = go(api, reg)
-    assert [v["label"] for v in data["steps"] + data["views"]] == ["Partially Matched", "2B only (Not in Books)", "Books only (Not in 2B)", "Matched", "ITC Available", "ITC not Available", "Others"] and data["tolerance"]["value"] == "1"
-    assert [(v["key"], v["label"]) for v in data["others"]] == [("others", "Credit not taken this month"), ("all", "All rows"), ("register", "Revised Purchase register"), ("pending", "Pending rows")]
+    assert [v["label"] for v in data["steps"] + data["views"]] == ["Partially Matched", "2B only (Not in Books)", "Books only (Not in 2B)", "Matched", "ITC Available", "ITC not Available"] and data["tolerance"]["value"] == "1"
+    assert [(v["key"], v["label"]) for v in data["others"]] == [("all_2b", "All 2B"), ("register", "Revised Purchase register"), ("all_books", "All Books"), ("pending", "ITC - Pending"), ("all", "All rows")]
     held = rows(reconcile.find(reg, month(4)))
     say(api, reg, 4, held[BOOKS, "B-1"].pk, "Pending"), say(api, reg, 4, held[TWOB, "T-1"].pk, "Yes")
 
@@ -82,7 +82,7 @@ def test_e1_the_revised_register_is_the_books_as_they_stand_now(make_reg, api):
 
 # ---------------------------------------------------------------- E2: the columns
 
-COLUMNS = ["Supplier Name", "GSTIN", "Invoice No.", "Invoice Date", "Invoice Value", "Taxable value", "Total tax", "IGST", "Central Tax", "State Tax", "Cess", "State of supply", "ITC Availability", "IGST ITC", "Central ITC", "State ITC", "Cess ITC", "Remarks", "Mismatch Reason",
+COLUMNS = ["Supplier Name", "GSTIN", "Invoice No.", "Invoice Date", "Invoice Value", "Taxable value", "Total tax", "IGST", "Central Tax", "State Tax", "Cess", "State of supply", "ITC Availability", "IGST ITC", "Central Tax ITC", "State Tax ITC", "Cess ITC", "Remarks", "Mismatch Reason",
            "Origin", "Pending row B/F from"]
 
 
@@ -180,7 +180,7 @@ def test_e3_the_notes_have_a_table_of_their_own(make_reg, api):
     month_of_everything(reg)
     go(api, reg)
     data = of(api, reg, "notes")
-    assert [h for h in heads(data) if h != "ITC Availability"] == ["Supplier Name", "GSTIN", "Type of document", "Note No.", "Note Date", "Note Value", "Taxable value", "IGST", "Central Tax", "State Tax", "Cess", "IGST ITC", "Central ITC", "State ITC", "Cess ITC", "Remarks", "Origin"]
+    assert [h for h in heads(data) if h != "ITC Availability"] == ["Supplier Name", "GSTIN", "Type of document", "Note No.", "Note Date", "Note Value", "Taxable value", "IGST", "Central Tax", "State Tax", "Cess", "IGST ITC", "Central Tax ITC", "State Tax ITC", "Cess ITC", "Supply Type", "Remarks", "Origin"]
     assert numbers(data) == [(TWOB, "CN-1"), (BOOKS, "CN-1"), (TWOB, "DN-1")]  # no invoice, no bill of entry, whatever they are matched with
     assert [r["cells"]["doc_kind"] for r in data["rows"]] == ["Credit note", "Credit note", "Debit note"] and data["notes"]["count"] == 2 and data["notes"]["open"] == 2
     data = say(api, reg, 4, data["rows"][2]["id"], "10", "cgst", view="notes")

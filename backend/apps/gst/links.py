@@ -16,7 +16,7 @@ from django.db.models import Q
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import rules
+from . import lists, rules
 from .models import GstExport, GstInvoice, GstLargeSale, GstNote, GstNoteUnregistered, GstReturn, GstState
 from .reading import is_reading, once
 
@@ -106,8 +106,8 @@ def candidates(ret: GstReturn, table: str, party: str = "", note_on: str = "", q
     model = {n.TABLE: n for n in NOTES}.get(table)
     if model is None:
         raise BusinessRuleError(f"'{table}' has no notes.")
-    if note_on and note_on not in dict(GstNoteUnregistered._meta.get_field("note_on").choices):
-        raise BusinessRuleError("About: choose from the list.")
+    if note_on:
+        lists.must_have(lists.AGAINST, note_on)
     kind = _of(model(ret=ret, note_on=note_on) if note_on else model(ret=ret))
     found = kind.objects.filter(ret__registration=ret.registration_id, ret__form__in=SALES, doc_date__lte=ret.period_end)
     party, q = party.strip().upper(), q.strip()

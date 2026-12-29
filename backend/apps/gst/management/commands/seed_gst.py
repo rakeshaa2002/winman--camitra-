@@ -6,8 +6,9 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from apps.gst import seed_data as data
-from apps.gst.models import (GstCellRule, GstFilingRule, GstFormLine, GstFormRule, GstFormSchedule, GstFormTransport, GstFormYear, GstRateParam, GstState,
-                             GstTransport, GstUnit)
+from apps.gst import seed_lists
+from apps.gst.models import (GstCellRule, GstFilingRule, GstFormLine, GstFormRule, GstFormSchedule, GstFormTransport, GstFormYear, GstListItem, GstRateParam, GstState,
+                             GstTransport)
 
 
 def _put(model, key: dict, values: dict):
@@ -22,14 +23,22 @@ def _put(model, key: dict, values: dict):
     row.save()
 
 
+def fill_lists(model) -> int:
+    """The lists of the dropdowns that are not in the table yet. A list that is there was perhaps changed by the firm (the text
+    of an entry, its place, an end), so it is left as it is."""
+    there = set(model.objects.values_list("list_code", flat=True))
+    new = [model(list_code=code, sort_order=order, label=label, portal_code=stored, valid_from=start, valid_to=end, source=source, note=seed_lists.NOTES.get((code, stored), "")) for code, order, label, stored, start, end, source in seed_lists.rows() if code not in there]
+    model.objects.bulk_create(new)
+    return len(new)
+
+
 @transaction.atomic
 def seed():
     for parameter, option, start, end, value, unit, description, law in data.PARAMS:
         _put(GstRateParam, {"parameter": parameter, "option": option, "valid_from": start}, {"valid_to": end, "value": Decimal(value), "unit": unit, "description": description, "law_reference": law})
     for code, name, start, end, group, registers in [*((c, n, data.START, None, g, True) for c, n, g in data.STATES), *data.STATES_BY_DATE]:
         _put(GstState, {"code": code, "valid_from": start}, {"name": name, "valid_to": end, "due_group": group, "registers": registers})
-    for code, name in data.UNITS:
-        _put(GstUnit, {"code": code}, {"name": name})
+    fill_lists(GstListItem)
     found_by = ("form", "tax_payer_type", "scheme", "month_in_quarter", "due_group", "valid_from")
     for rule in data.FORM_RULES:
         _put(GstFormRule, {k: rule[k] for k in found_by}, {k: v for k, v in rule.items() if k not in found_by})

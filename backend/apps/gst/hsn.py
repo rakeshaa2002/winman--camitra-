@@ -15,9 +15,9 @@ from django.db import transaction
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import hsn_list, rules, sums
+from . import hsn_list, lists, rules, sums
 from .entries import TO_REGISTERED  # exports and sales to consumers are in the other half of the summary
-from .models import DELETING, GstExemptSupply, GstHsn, GstItem, GstReturn, GstUnit
+from .models import DELETING, GstExemptSupply, GstHsn, GstItem, GstReturn
 from .periods import financial_year, year_start
 from .reading import once
 from .registrations import turnover
@@ -197,7 +197,7 @@ def _wrong(line: dict, need: Needed, units: set[str]) -> list[str]:
 
 def status(ret: GstReturn, lines: list[dict]) -> list[list[str]]:
     """For each line what is wrong with it."""
-    need, units = digits_needed(ret), once("units", lambda: set(GstUnit.objects.values_list("code", flat=True)))
+    need, units = digits_needed(ret), lists.values(lists.UNIT)
     return [_wrong(x, need, units) for x in lines]
 
 

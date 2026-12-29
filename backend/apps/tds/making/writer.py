@@ -174,6 +174,8 @@ class Writer:
             interest, others = (here.interest, min(here.others, c.other)) if here else (ZERO, ZERO)
             values |= {**{f: getattr(c, f) for f in amounts}, "total": c.total, "mode": self.facts["modes"]["book" if c.book_entry else "bank"], "bsr": c.bsr, self.facts["book_serial"] if c.book_entry else "serial_no": c.serial_no,
                        "date": c.date, "minor_head": c.minor_head, "interest_here": interest, "others_here": others}
+            if "surcharge" not in {f[0] for f in self.records[CD]}:  # one figure for the tax in this format: surcharge and cess are part of it
+                values["tax"] = c.tax_paid
             self.add(CD, values, ("challans", c.pk, where))
             asked = values["rows_deposited"] + interest + others + c.fee
             if asked > c.total:

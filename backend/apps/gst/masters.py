@@ -16,10 +16,10 @@ from django.utils import timezone
 from apps.core.exceptions import BusinessRuleError
 
 from . import gstin as gst_number
-from . import hsn_list, rules
+from . import hsn_list, lists, rules
 from .entries import HSN
 from .hsn import digits_for
-from .models import GstCustomer, GstItem, GstSupplier, GstUnit, RateLine
+from .models import GstCustomer, GstItem, GstSupplier, RateLine
 
 OF_SERVICES = hsn_list.SERVICES
 RATES = {"gst_rate": "Tax Rate (%)", "cess_rate": "Cess (%)", "state_cess_rate": "State Cess (%)", "cess_per_unit": "Cess for each unit"}
@@ -82,12 +82,12 @@ def _item(client, model, item: GstItem, data: dict):
     else:
         if item.hsn_code.startswith(OF_SERVICES):
             raise BusinessRuleError(f"A code that begins with {OF_SERVICES} is of a service. Choose Service.")
-        if not GstUnit.objects.filter(code=item.uqc).exists():
+        if not lists.has(lists.UNIT, item.uqc):
             raise BusinessRuleError("Unit of measurement is needed for goods. Choose it from the list.")
     if model.objects.filter(client=client, description__iexact=item.description, hsn_code=item.hsn_code, gst_rate=item.gst_rate).exclude(pk=item.pk).exists():
         raise BusinessRuleError(f"{item.description} is in the master already.", code="twice")
     few = rules.limited_warning(item.gst_rate, today)
-    warnings = [few] if few else [] if item.gst_rate in rules.options("gst_rate", today) else [f"{item.gst_rate.normalize():f}% is not a rate of GST today."]
+    warnings = [few] if few else [] if item.gst_rate in lists.rates(today) else [f"{item.gst_rate.normalize():f}% is not a rate of GST today."]
     need = digits_for(list(client.gst_registrations.all()), today)
     if len(item.hsn_code) < need.digits:
         warnings.append(f"HSN {item.hsn_code}: for sales to registered customers it needs {need.digits} digits. {need.why}")

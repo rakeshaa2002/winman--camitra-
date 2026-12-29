@@ -11,11 +11,12 @@ from rest_framework.decorators import api_view
 from apps.core.exceptions import BusinessRuleError
 from apps.core.views import require_firm
 
-from . import annual_recon, entries, menu, paper, paper_files, tasks, yearbook
+from . import annual_recon, entries, menu, paper, paper_files, settings, tasks, yearbook
 from .filing_views import _file
 from .models import GstRegistration, GstTask, GstTaskFile
 from .periods import MONTH, QUARTER, YEAR, Period
 from .recon_screen import of_reg
+from .recon_views import WORKBOOK
 from .views import _day, _outcome, _reg, reply
 
 
@@ -29,7 +30,7 @@ def _period(request) -> Period:
 
 @api_view(["GET"])
 def forms_menu(request, reg_id):
-    return reply(menu.of(_reg(request, reg_id), _day(request.query_params.get("on"), "on"), request.query_params.get("type") or ""))
+    return reply(menu.of(_reg(request, reg_id), _day(request.query_params.get("on"), "on"), request.query_params.get("type") or "", request.user))
 
 
 @api_view(["GET"])
@@ -51,12 +52,22 @@ def one_paper(request, reg_id, kind):
     return HttpResponse(write(made), content_type=content, headers={"Content-Disposition": f'attachment; filename="{name.encode("ascii", "replace").decode()}"', "Access-Control-Expose-Headers": "Content-Disposition"})
 
 
-@api_view(["GET"])
+@api_view(["GET", "PUT"])
 def yearly(request, reg_id, key):
-    """R2A: the books of the year against GSTR-2A; R2B: against GSTR-2B. ?on=&part=&view="""
+    """R2A: the books of the year against GSTR-2A; R2B: against GSTR-2B. ?on=&part=&view=. &window=1: as the window of one table shows
+    it; &as=xlsx: its rows as an Excel file. PUT {scope, value}: the difference that is ignored."""
     reg, year = _reg(request, reg_id), Period.containing(YEAR, _day(request.query_params.get("on"), "on"))
     if key not in annual_recon.SOURCES or not annual_recon.there_was(key, year):
         raise BusinessRuleError("GSTR-2B did not exist in that year." if key == "R2B" else "R2A or R2B.", status_code=404)
+    q = request.query_params
+    if request.method == "PUT":
+        scope = str(request.data.get("scope") or "")
+        settings.put_shown(request.user, scope, settings.TOLERANCE, request.data.get("value"), firm=reg.firm if scope == "firm" else None, client=reg.client if scope == "client" else None)
+    if q.get("as") == "xlsx":
+        name, raw = annual_recon.workbook(reg, year.financial_year, key, q.get("part") or "", q.get("view") or "")
+        return HttpResponse(raw, content_type=WORKBOOK, headers={"Content-Disposition": f'attachment; filename="{name}"', "Access-Control-Expose-Headers": "Content-Disposition"})
+    if q.get("window"):
+        return reply({"registration": of_reg(reg), "on": year.end, **annual_recon.window(reg, year.financial_year, key, q.get("part") or "", q.get("view") or "")})
     return reply({"registration": of_reg(reg), "return": None, "on": year.end, "label": f"{annual_recon.SAID[annual_recon.SOURCES[key]]} Annual Reconciliation",
                   **annual_recon.payload(reg, year.financial_year, key, request.query_params.get("view") or "", request.query_params.get("part") or "")})
 

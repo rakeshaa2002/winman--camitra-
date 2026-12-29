@@ -33,24 +33,32 @@ MORE = [("4H", "Sub-total of the supplies above", "4G"), ("4I", "Credit Notes", 
 # ---------------------------------------------------------------- the lines of the return screen
 
 def has_something(n: annual.Annual, sched: GstFormSchedule) -> bool:
-    if sched.key in HSN_OF:
-        return GstHsn.objects.filter(ret=n.ret, supplied_to=HSN_OF[sched.key]).exists()
+    if sched.key in HSN_OF:  # the window of the first has both
+        return GstHsn.objects.filter(ret=n.ret, supplied_to__in=HSN_OF.values() if sched.key == "HSN" else [HSN_OF[sched.key]]).exists()
     return any(x.schedule == sched.key and n.actual(k) in n.own for k, x in n.lines.items())
 
 
+FIRST_SHOWN = ("B2C", "B2B", "RCM", "ITC", "TAX", "HSN")  # ticked at first in the list of tables of GSTR-9
+
+
 def overview(reg, form: str, period: Period, ret: GstReturn | None) -> tuple[list[dict], dict]:
-    """(the schedules that are shown, the one switch for the optional ones)."""
-    n, out, away = annual.work(ret) if ret else None, [], []
+    """(the schedules there are, the one switch for the optional items). An optional one is there when it is ticked in the list of
+    tables, when the switch is on, or when there is something in it. "shown": on the main screen; a table with figures always is."""
+    n, out, away, ticked = annual.work(ret) if ret else None, [], [], ret.schedules if ret and ret.schedules is not None else None
     for s in annual.schedules(form, period.start):
-        shown = not s.optional or ret is not None and (ret.optional_items or has_something(n, s))
+        mine = ret is not None and has_something(n, s)
+        there = not s.optional or ret is not None and (ret.optional_items or s.key in (ticked or ()) or mine)
         name = annual.said(s.label, period.financial_year)
         if s.optional:
             away.append(name)
-        if not shown:
+        if not there:
             continue
         line = {"key": s.key, "label": name, "ref": s.ref, "kind": {"FORM": "form", "GRID": "grid", "VIEW": "view"}[s.kind], "count": 0, **dict.fromkeys(VALUES), "shown": True, "optional": s.optional, "note": ""}
         if ret:
             line.update(_totals(n, s))
+        line["has_data"] = mine or bool(line["count"]) or any(line[v] for v in VALUES)
+        if form == "GSTR9":
+            line["shown"] = line["has_data"] or s.key in (FIRST_SHOWN if ticked is None else ticked) or s.optional and bool(ret and ret.optional_items)
         out.append(line)
     rows = [f"{x.ref} {annual.said(x.label, period.financial_year).removeprefix('The same: ')}" for x in annual.lines(form, period.start) if x.optional and x.schedule not in ("TURN",)]
     return out, {"label": OPTIONAL_ITEMS, "on": bool(ret and ret.optional_items), "schedules": away, "rows": rows}
@@ -92,8 +100,19 @@ def _totals(n: annual.Annual, s: GstFormSchedule) -> dict:
     return {**{k: v for k, v in of.items() if k in VALUES}, "note": f"Rs {rules.rupees(amount)}" if amount else ""}
 
 
+def _liable(reg, d, ret: GstReturn | None, out: dict):
+    """Whether GSTR-9C has to be furnished: by the turnover, where it is known, or else as it was ticked."""
+    nine = reg.returns.filter(form="GSTR9", period_start=d.period.start, period_end=d.period.end).first()
+    ticked = nine.with_9c if nine else None
+    out["liable"], out["liable_why"] = bool(d.needed or (ret is not None if ticked is None else ticked)), d.note
+    out["liable_fixed"] = d.note if d.needed else ""  # above the turnover it is not a choice
+
+
 def form_on_screen(reg, d, ret: GstReturn | None, out: dict) -> dict:
     """The part of a line of the return screen (screens._form) that only the annual forms have."""
+    if d.form == "GSTR9C":
+        _liable(reg, d, ret, out)
+        out["questions"] = certify.questions(d.period.start, ret)
     draft = ret or GstReturn(registration=reg, form=d.form, period_type=d.period.type, period_start=d.period.start, period_end=d.period.end)
     if ret is None and d.period.end >= timezone.localdate():
         out["start"], out["season"], out["actions"] = {"can": False, "why": SEASON}, SEASON, []
@@ -108,6 +127,10 @@ def form_on_screen(reg, d, ret: GstReturn | None, out: dict) -> dict:
         out["with_9c"] = ret.with_9c if ret else None
     out["schedules"], out["optional_items"] = overview(reg, d.form, d.period, ret)
     out["schedules"] = [s for s in out["schedules"] if s["key"] not in YEARLY]
+    if d.form == "GSTR9":
+        held = {s["key"]: s for s in out["schedules"]}
+        out["choice"] = [{"key": s.key, "label": annual.said(s.label, d.period.financial_year), "ref": s.ref, "on": s.key in held and held[s.key]["shown"], "has_data": s.key in held and held[s.key]["has_data"], "group": ""}
+                         for s in annual.schedules(d.form, d.period.start) if s.kind != "VIEW"]
     if d.form == "GSTR9C":
         out["certification"] = annual.year_of(d.form, d.period.start).certification
         out["notes"].append(out["certification"])
@@ -146,6 +169,8 @@ def whole(ret: GstReturn) -> dict:
         table["rows"].append({"ref": ref, "label": said_, "cells": {c: of.get(c, ZERO) for c in columns}})
     order = list(annual.NAMES)
     reasons = [{"ref": x.ref, "label": f"{x.label}: {annual.schedule(ret, x.schedule).label}", "text": n.texts.get(k, "")} for k, x in n.lines.items() if x.names == ["text"] and (n.texts.get(k) or any(n.of(x.folds_into).values()))]
+    if ret.form == "GSTR9C":
+        reasons = [*({"ref": n.lines[key].ref, "label": f"In {n.lines[key].label}: Rs {rules.rupees(v)}", "text": n.texts.get(f"{key}~{i}", "")} for key in annual.NAMED for i in n.others(key) if (v := n.sheet.number(f"{key}~{i}.value"))), *reasons]
     out = [{"title": title, "columns": [{"name": c, "label": annual.NAMES[c]} for c in sorted(t["columns"], key=order.index)], "rows": t["rows"]} for title, t in tables.items()]
     if ret.form == "GSTR9":
         for key, to in HSN_OF.items():

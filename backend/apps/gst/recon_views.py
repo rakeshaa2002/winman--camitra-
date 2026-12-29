@@ -8,7 +8,7 @@ from rest_framework.decorators import api_view
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import compare, recon_screen, reconcile, registrations, settings
+from . import compare, purchases, recon_screen, reconcile, registrations, settings
 from .intake_views import WORKBOOK
 from .models import GstReconciliation
 from .periods import YEAR, Period
@@ -37,15 +37,24 @@ def _numbers(value) -> list[int]:
 def _shown(request, reg, period, told=(), **more):
     d = request.data if request.method != "GET" else {}
     view = str(d.get("view") or request.query_params.get("view") or "")
-    return reply({**recon_screen.payload(reg, period, view, _numbers(d.get("keep")), told), **more})
+    table = _table(request)
+    if request.method == "GET" and table:  # once is enough: it does not change while the table is answered
+        more["suppliers"] = purchases.supplier_list(reg)
+    return reply({**recon_screen.payload(reg, period, view, _numbers(d.get("keep")), told, table), **more})
+
+
+def _table(request) -> str:
+    """?table=: which of the three tables of purchases is open"""
+    return str(request.query_params.get("table") or "")
 
 
 @api_view(["GET"])
 def excel(request, reg_id):
     """?on=&view=: the rows of one step as an Excel file."""
     reg, period = _at(request, reg_id)
-    _begun(reg, period)
-    name, raw = recon_screen.workbook(reg, period, str(request.query_params.get("view") or ""))
+    if not _table(request):
+        _begun(reg, period)
+    name, raw = recon_screen.workbook(reg, period, str(request.query_params.get("view") or ""), _table(request))
     return HttpResponse(raw, content_type=WORKBOOK, headers={"Content-Disposition": f'attachment; filename="{name}"', "Access-Control-Expose-Headers": "Content-Disposition"})
 
 
@@ -59,7 +68,7 @@ def reconciliation(request, reg_id):
     if request.method == "PATCH":
         recon, filled = _begun(reg, period), None
         if "blank" in request.data:
-            _, filled = reconcile.answer_blank(recon, str(request.data.get("view") or ""), request.data.get("blank"))
+            _, filled = reconcile.answer_blank(recon, str(request.data.get("view") or ""), request.data.get("blank"), _table(request))
         else:
             changes = request.data.get("changes")
             if not isinstance(changes, list) or not all(isinstance(c, dict) for c in changes):
@@ -102,6 +111,19 @@ def purchase(request, reg_id, row_id):
         return reply(recon_screen.purchase(recon, row_id))
     told = reconcile.correct_purchase(recon, row_id, request.data if request.method == "PATCH" else None)
     return _shown(request, reg, period, told)
+
+
+@api_view(["POST"])
+def typed(request, reg_id):
+    """?on=&table=. {rows: [{key, cells}, {key, drop: true}], view, keep}: purchases typed into the table, typed over or taken out. What was not taken is in `typed`, with the reason. try: nothing is written, only looked at."""
+    reg, period = _at(request, reg_id)
+    if request.data.get("try"):
+        return reply({"typed": purchases.trial(reg, period, _table(request), request.data.get("rows"))})
+    out, told, written = purchases.put(reg, period, _table(request), request.data.get("rows"), bool(request.data.get("replace")))
+    recon = reconcile.find(reg, period)
+    made = list(recon.rows.filter(document__in=written).values_list("pk", flat=True)) if recon and written else []
+    request.data["keep"] = [*_numbers(request.data.get("keep")), *made]
+    return _shown(request, reg, period, told, typed=out, made=made or [f"d{pk}" for pk in written])
 
 
 @api_view(["PUT"])

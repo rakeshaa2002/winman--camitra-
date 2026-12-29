@@ -6,6 +6,8 @@ What the software itself finds (screens.issues) is not in here: that goes away b
 """
 from __future__ import annotations
 
+import io
+
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
@@ -31,6 +33,31 @@ def as_json(r: GstRemark) -> dict:
 def shown(reg: GstRegistration, period: Period) -> dict:
     held = [as_json(r) for r in _of(reg, period).select_related("created_by", "cleared_by")]
     return {"period": period.label, "on": period.end, "type": period.type, "footnotes": [r for r in held if r["kind"] == GstRemark.FOOTNOTE], "pending": [r for r in held if r["kind"] == GstRemark.PENDING]}
+
+
+def workbook(reg: GstRegistration, period: Period) -> bytes:
+    """The two blocks of the window, a sheet for each."""
+    from openpyxl import Workbook
+
+    from .intake.workbook import _put
+    held, book = shown(reg, period), Workbook()
+    book.remove(book.active)
+    for title, of, heads in (("Footnotes", "footnotes", ("Sl.No.", "Footnotes")), ("Pending issues", "pending", ("Sl.No.", "Pending issues", "Cleared by", "Cleared on"))):
+        sheet = book.create_sheet(title)
+        _put(sheet, 1, 1, f"{title} of {reg.gstin}, {period.label}", bold=True)
+        for i, head in enumerate(heads, 1):
+            _put(sheet, 3, i, head, bold=True)
+        for at, r in enumerate(held[of], 4):
+            day = timezone.localtime(r["cleared_at"]).date() if r["cleared_at"] else ""
+            for i, value in enumerate((r["number"], r["text"], r["cleared_by"], day)[:len(heads)], 1):
+                _put(sheet, at, i, value)
+            if day:
+                sheet.cell(row=at, column=4).number_format = "dd-mm-yyyy"
+        sheet.column_dimensions["B"].width = 90
+        sheet.column_dimensions["C"].width = sheet.column_dimensions["D"].width = 16
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
 
 
 def counts(reg: GstRegistration, period: Period) -> dict:

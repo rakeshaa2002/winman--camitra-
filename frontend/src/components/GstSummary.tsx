@@ -42,6 +42,9 @@ function Rest({ r, items, title, locked, busy, onAdd, onNew }: { r: Against["res
 }
 
 /** What is said about the summary as a whole. */
+/** What stands beside the information icon of the summary of a month. */
+export const hsnSays = (of: HsnSummary): string[] => (of.portal_text ? [`${of.digits > 0 ? `At least ${of.digits} digits of the HSN code. ` : ""}${of.digits_why}`, "Grey lines are added up from the invoices and are changed there.", of.portal_text] : []);
+
 export function HsnNotes({ of }: { of: HsnSummary }) {
   if (!of.portal_text) { // the annual return: no invoices of its own
     const rest = Number(of.difference);
@@ -55,8 +58,6 @@ export function HsnNotes({ of }: { of: HsnSummary }) {
   return (
     <section className="stack hsn-summary">
       {of.without > 0 && <div className="alert warn">{of.without} line{of.without === 1 ? "" : "s"} of invoices {of.without === 1 ? "has" : "have"} no goods or service from the list, so {of.without === 1 ? "it is" : "they are"} not in the summary by {of.without === 1 ? "itself" : "themselves"}. Choose them in the invoices, or enter what is missing under the block.</div>}
-      <div className="muted small">Grey lines are added up from the invoices and are changed there. {of.digits > 0 && `At least ${of.digits} digits of the HSN code. `}{of.digits_why}</div>
-      <div className="muted small">{of.portal_text}</div>
     </section>
   );
 }

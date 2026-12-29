@@ -9,13 +9,14 @@ import datetime as dt
 
 from django.utils import timezone
 
-from . import registrations, screens
-from .models import COMPOSITION, FORM_NAMES, MONTHLY, QRMP, REGULAR, RETURN, GstCustomer, GstItem, GstRegistration, GstReturn, GstSupplier
+from . import lists, registrations, screens
+from .models import COMPOSITION, COMPOSITION_CATEGORIES, FORM_NAMES, MONTHLY, QRMP, REGULAR, RETURN, GstCustomer, GstItem, GstRegistration, GstReturn, GstSupplier
 from .periods import QUARTER, YEAR, Period
 from .reading import reading
 
 ORDER = ("GSTR1", "IFF", "GSTR1A", "GSTR3B", "GSTR2B", "GSTR2A", "CMP08", "GSTR4", "GSTR4A", "GSTR9", "GSTR9C")
 BY_THE_PORTAL = "Made by the portal, not filed"
+LISTS = (("items", "Goods/Services List", GstItem), ("customers", "Customer List", GstCustomer), ("suppliers", "Supplier List", GstSupplier))
 QUARTERLY = "GSTR-1, 3B - Quarterly Return & Monthly Payment"
 
 
@@ -32,9 +33,24 @@ def _home(reg, fy) -> dict:
     span, scheme, client = reg.type_on(day), reg.scheme_on(day), reg.client
     regular = span is not None and span.tax_payer_type == REGULAR
     return {"registration": {"id": reg.id, "gstin": reg.gstin, "trade_name": reg.trade_name, "status": reg.get_status_display(), "others": [{"id": r.id, "gstin": r.gstin} for r in client.gst_registrations.exclude(pk=reg.pk)]},
-            "client": {"id": client.id, "name": client.name, "mobile": client.mobile}, "fy": fy, "years": years, "on": day, "kind": span.get_tax_payer_type_display() if span else "",
+            "types": lists.options(lists.TAX_PAYER, year.start, year.end), "type": _type(span, year), "category": span.composition_category if span else "", "all_years": _years(years),
+            "client": {"id": client.id, "name": client.name, "mobile": client.mobile}, "fy": fy, "years": years, "on": day, "kind": span.get_tax_payer_type_display() if span else "", "categories": [{"value": v, "label": said} for v, said in COMPOSITION_CATEGORIES],
             "quarterly": _quarterly(reg, year, day, scheme) if regular else None, "forms": _forms(reg, year, today, span),
-            "lists": [{"kind": kind, "label": label, "count": model.objects.filter(client=client).count()} for kind, label, model in (("items", "Goods/Services List", GstItem), ("customers", "Customer List", GstCustomer), ("suppliers", "Supplier List", GstSupplier))]}
+            "lists": [{"kind": kind, "label": label, "count": model.objects.filter(client=client).count()} for kind, label, model in LISTS]}
+
+
+def _type(span, year: Period) -> str:
+    """The entry of the list that says what the taxpayer is. For some years a supplier of services has one of its own."""
+    if span is None:
+        return ""
+    own = f"{span.tax_payer_type}:{span.composition_category}"
+    return own if lists.has(lists.TAX_PAYER, own, year.start) else span.tax_payer_type
+
+
+def _years(there: list[str]) -> list[dict]:
+    """Every year of GST, the newest first. One the GSTIN has no returns in cannot be opened."""
+    first, last = lists.EVER, max(timezone.localdate(), Period.year(there[0]).start)
+    return [{"value": (fy := p.financial_year), "label": f"{p.start.year}-{p.end.year}", "off": fy not in there} for p in Period.each(YEAR, first, last)][::-1]
 
 
 def _quarterly(reg, year: Period, day: dt.date, scheme) -> dict:
@@ -44,7 +60,10 @@ def _quarterly(reg, year: Period, day: dt.date, scheme) -> dict:
     later = reg.schemes.order_by("-valid_from").first()
     since = [d for d in since if later is None or d >= later.valid_from]  # an entry in between would cut a later one short
     can, why = registrations.may_use_qrmp(reg, day)
-    return {"label": QUARTERLY, "on": on, "values": {"yes": QRMP, "no": MONTHLY}, "since": scheme.valid_from if scheme else None, "from": [{"value": d, "label": f"{d:%d-%m-%Y}"} for d in since], "allowed": can, "why": why,
+    starts = {str(q.start.month): max(q.start, reg.valid_from) for q in Period.each(QUARTER, year.start, year.end)}
+    held = next((v for v, d in starts.items() if on and scheme.valid_from and d >= scheme.valid_from), "")
+    spans = [{**o, "from": starts[o["value"]] if starts.get(o["value"]) in since else None} for o in lists.options(lists.QUARTERLY)]
+    return {"label": QUARTERLY, "spans": spans, "span": held, "on": on, "values": {"yes": QRMP, "no": MONTHLY}, "since": scheme.valid_from if scheme else None, "from": [{"value": d, "label": f"{d:%d-%m-%Y}"} for d in since], "allowed": can, "why": why,
             "current": max((d for d in since if d <= day), default=since[0] if since else None)}
 
 

@@ -189,7 +189,7 @@ class _Voucher:
             open_ = {r: x for r, x in taxed.items() if to not in x and x.get(TAXABLE)}
             share = {r: (x[TAXABLE] * Decimal(r) / 100 / (1 if to == IGST else 2)).quantize(PAISA) for r, x in open_.items()}
             if not share or abs(sum(share.values()) - pool) > RUPEE * len(share):
-                return f"{dict(mapping.TO)[to]} {pool:,.2f} is one amount for every rate, and does not fit the taxable values: they give {sum(share.values(), Decimal(0)):,.2f}."
+                return f"{dict(mapping.targets(mapping.SALES))[to]} {pool:,.2f} is one amount for every rate, and does not fit the taxable values: they give {sum(share.values(), Decimal(0)):,.2f}."
             last = max(share, key=share.get)
             share[last] += pool - sum(share.values())
             for r, n in share.items():

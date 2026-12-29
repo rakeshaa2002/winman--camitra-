@@ -18,6 +18,8 @@ from .models import NEW_LAW, NON_RESIDENT, OLD_LAW, QUARTERLY, SALARY, TanRegist
 
 ZERO = Decimal(0)
 AMOUNTS = [("tax", "Tax"), ("surcharge", "Surcharge"), ("cess", "Cess"), ("interest", "Interest"), ("fee", "Fee"), ("other", "Other")]
+# The forms where surcharge and cess are typed apart from the tax, on a challan and on a deduction. The return file from 2026-27 has one figure for the three: there they are written as their sum.
+WITH_SURCHARGE = {OLD_LAW: (SALARY, NON_RESIDENT), NEW_LAW: (SALARY, NON_RESIDENT)}
 
 
 def used(ids) -> dict[int, Decimal]:
@@ -65,7 +67,7 @@ def save(tan: TanRegistration, fy: str, quarter: int, purpose: str, data: dict, 
     for f, label in AMOUNTS:
         if f in data:
             setattr(c, f, fields.amount(data[f], label))
-    if c.law == NEW_LAW or c.purpose not in (SALARY, NON_RESIDENT):
+    if c.purpose not in WITH_SURCHARGE[c.law]:
         if c.surcharge or c.cess:
             raise BusinessRuleError("This form has no surcharge or cess of its own on a challan: enter the whole as tax.")
     for f, param, label in (("bsr", "bsr_digits", "BSR code"), ("serial_no", "serial_digits", "Serial number")):

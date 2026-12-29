@@ -16,6 +16,7 @@ from django.db import transaction
 from apps.core.exceptions import BusinessRuleError
 from apps.portal.vault import _box, ready  # noqa: F401  (ready: whether there is a key)
 
+from . import preferences
 from .models import GSP_PORTAL, PORTALS, GstCredential, GstCredentialUse, GstRegistration
 
 
@@ -41,10 +42,11 @@ def unseal(text: str):
 def save(reg: GstRegistration, portal: str, username: str, password: str) -> GstCredential:
     if portal not in dict(PORTALS):
         raise BusinessRuleError(f"'{portal}' is not a portal.")
-    if not username.strip() or not (password or portal == GSP_PORTAL):  # a provider asks for the user name and a one-time password
+    keeps = preferences.on(preferences.SAVE_PASSWORD, reg.firm_id, reg.client_id)
+    if not username.strip() or not (password or portal == GSP_PORTAL or not keeps):  # a provider asks for the user name and a one-time password
         raise BusinessRuleError("Enter both the user name and the password.")
     cred = GstCredential.objects.filter(registration=reg, portal=portal).first() or GstCredential(registration=reg, portal=portal)
-    cred.username, cred.sealed_secret = username.strip()[:60], seal(password) if password else ""
+    cred.username, cred.sealed_secret = username.strip()[:60], seal(password) if password and keeps else ""
     cred.save()
     return cred
 
@@ -57,6 +59,8 @@ def login(reg: GstRegistration, portal: str, user, purpose: str, period: str = "
     if cred is None:
         where = " Add the GST portal user name under GSTIN details." if portal == GSP_PORTAL else ""
         raise BusinessRuleError(f"No login is saved for {reg.gstin} on the {dict(PORTALS)[portal]}.{where}", code="no_credentials")
+    if not cred.sealed_secret and portal != GSP_PORTAL:
+        raise BusinessRuleError(f"The password for the {dict(PORTALS)[portal]} is not kept: the setting 'Auto-save password of GST website?' says No. Sign in on the portal yourself.", code="no_password")
     with transaction.atomic(durable=True):
         use = GstCredentialUse.objects.create(registration=reg, portal=portal, user=user, purpose=purpose[:200], period=period[:30])
     outcome = "Failed"

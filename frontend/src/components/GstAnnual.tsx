@@ -1,10 +1,12 @@
 // The parts of the annual returns that are no grid and no form with fixed rows: what the next year's returns still say about
-// this year, adjustments with their date, who signs and files, the yearly reconciliations, and the form as a whole.
-import { useState } from "react";
+// this year, adjustments with their date, who signs and files, and the form as a whole.
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dmy, errorText, inr, today } from "../format";
 import { gst } from "../gstApi";
 import type { ChainStep, Column, Earlier, FoundLater, Party } from "../gstApi";
+import { Help } from "./GstToolbar";
+import GstWindow from "./GstWindow";
 
 const HEADS: [("value" | "igst" | "cgst" | "sgst" | "cess"), string][] = [["value", "Taxable Value"], ["igst", "IGST"], ["cgst", "Central Tax"], ["sgst", "State Tax"], ["cess", "Cess"]];
 const money = (v: string | null | undefined | boolean) => (v === null || v === undefined || typeof v === "boolean" ? "" : Number(v) ? inr(v) : "");
@@ -15,15 +17,14 @@ export default function GstAnnual({ ret, view, onClose }: { ret: number; view: s
   return <Whole ret={ret} onClose={onClose} />;
 }
 
+/** The same window as every table. What is still open in a field is saved when it closes. */
 function Drawer({ title, note, busy, onClose, children }: { title: string; note?: string; busy?: boolean; onClose: () => void; children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [help, setHelp] = useState(false);
+  useEffect(() => { box.current?.focus(); }, []);
   return (
-    <div className="overlay" onMouseDown={onClose}>
-      <div className="drawer full-drawer annual" role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape" || e.key === "F12") { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur?.(); if (!e.repeat) onClose(); } }}>
-        <div className="drawer-head"><h2 className="grow">{title} {note && <span className="muted small">{note}</span>}</h2><span className={`saving${busy ? " on" : ""}`} role="status">{busy ? "Saving…" : ""}</span><button className="btn ghost" autoFocus aria-label="Close" onClick={onClose}>✕</button></div>
-        <div className="drawer-body stack" style={{ gap: 14 }}>{children}</div>
-        <div className="drawer-foot"><span className="grow" /><button className="btn" onClick={onClose}>Close</button></div>
-      </div>
-    </div>
+    <GstWindow ref={box} title={title} sub={note} busy={busy} notes={[]} helpOpen={help} onHelp={() => setHelp(!help)} help={<Help keys={[["Tab", "the next field; what was typed is saved"], ["F12 or Esc", "save and close"]]} />}
+               onOk={() => { (document.activeElement as HTMLElement | null)?.blur?.(); onClose(); }}>{children}</GstWindow>
   );
 }
 
@@ -169,39 +170,6 @@ function PartyCard({ p, shut, busy, onPut, onAttach, onDetach }: { p: Party; shu
         : !shut && <label className="field"><span>Certificate of the DSC{p.certificate_needed ? "" : " (optional)"}: the public part alone (.cer), exported without the private key</span><input className="input file" type="file" accept=".cer,.crt,.pem" disabled={busy} onChange={(e) => { const f = e.target.files?.[0], el = e.target; if (f) onAttach(f).finally(() => { el.value = ""; }); }} /></label>}
       {p.problems.map((x) => <div key={x} className="alert err" role="alert">{x}</div>)}
     </section>
-  );
-}
-
-// ---------------------------------------------------------------- the year against GSTR-2A and GSTR-2B
-
-export function Yearly({ reg, which, on, part: first, onClose }: { reg: number; which: string; on: string; /** B2B, B2B RC or the notes */ part: string; onClose: () => void }) {
-  const [view, setView] = useState("");
-  const [part, setPart] = useState(first);
-  const q = useQuery({ queryKey: ["gst-yearly", reg, which, on, part, view], queryFn: () => gst.yearly(reg, which, on, part, view), gcTime: 0, staleTime: 0, placeholderData: (old) => old });
-  const d = q.data;
-  const cols = d?.columns ?? [];
-  return (
-    <Drawer title={d?.label ?? "Annual reconciliation"} note={d ? `FY ${d.fy}` : ""} onClose={onClose}>
-      {q.isLoading && <div className="muted">Loading…</div>}
-      {q.error && <div className="alert err">{errorText(q.error)}</div>}
-      {d && <>
-        {d.missing.length > 0 && <div className="alert warn">{d.missing.join(" ")} Fetch it from the return screen first, or what is missing shows as a difference.</div>}
-        <table className="list yearly-sum"><thead><tr><th />{cols.map((c) => <th key={c.name} className="num">{c.label}</th>)}</tr></thead>
-          <tbody>{d.summary.map((s) => <tr key={s.label} className={s.strong ? "strong" : ""}><th scope="row">{s.label}</th>{cols.map((c) => <td key={c.name} className="num">{s[c.name] === null ? "" : money(s[c.name]) || "0"}</td>)}</tr>)}</tbody></table>
-        <div className="row"><span className="muted small">Documents</span><div className="seg" role="group" aria-label="Documents">{[...d.parts, { key: "", label: "All together", count: d.parts.reduce((n, p) => n + p.count, 0) }].map((p) => <button key={p.key} type="button" data-part={p.key || "ALL"} className={p.key === d.part ? "on" : ""} aria-pressed={p.key === d.part} onClick={() => { setPart(p.key); setView(""); }}>{p.label} <span className="small">{p.count}</span></button>)}</div></div>
-        <div className="tabs" role="tablist">{d.views.map((v) => <button key={v.key} role="tab" className={`tab${v.key === d.view ? " on" : ""}`} aria-selected={v.key === d.view} onClick={() => setView(v.key)}>{v.label} <span className="muted small">{v.count}</span></button>)}</div>
-        <div className="muted small">{d.remedy}</div>
-        <div className="grid-scroll"><table className="list yearly-rows">
-          <thead><tr><th>From</th><th>Supplier</th><th>GSTIN</th><th>Document</th><th>Date</th><th>In</th>{d.with_rate && <th className="num">Tax Rate (%)</th>}{cols.map((c) => <th key={c.name} className="num">{c.label}</th>)}<th>Credit taken in</th></tr></thead>
-          <tbody>{d.rows.flatMap((r) => r.sides.map((s, i) => <tr key={`${r.id}${s.origin}`} className={`${s.origin === "TWOB" ? "from-portal" : ""}${i === r.sides.length - 1 ? " pair-end" : ""}`}>
-            <td className="nowrap">{s.of}</td><td>{s.supplier}{i === r.sides.length - 1 && r.notes.map((n) => <div key={n} className="muted small">{n}</div>)}</td><td>{s.gstin}</td><td className={r.differs.includes("doc_no") ? "differs" : ""}>{s.doc_no}<div className="muted small">{s.kind}</div></td><td className={`nowrap${r.differs.includes("doc_date") ? " differs" : ""}`}>{dmy(s.doc_date)}</td><td className="nowrap">{s.period}</td>
-            {d.with_rate && <td className="num">{s.rates}</td>}{cols.map((c) => <td key={c.name} className={`num${r.differs.includes(c.name) ? " differs" : ""}`}>{money(s[c.name as "igst"])}</td>)}<td>{i === 0 ? r.claimed_in.join(", ") || <span className="muted">not taken</span> : ""}</td></tr>))}
-            {!d.rows.length && <tr><td colSpan={7 + cols.length + (d.with_rate ? 1 : 0)} className="muted">{d.none ? `No document of ${d.name} is kept for this year.` : "None."}</td></tr>}</tbody>
-        </table></div>
-        {d.more > 0 && <div className="muted small">{d.more} more are not shown.</div>}
-        <div className="muted small">{d.said} Differences of tax up to Rs {d.tolerance} are ignored ({d.tolerance_scope}).</div>
-      </>}
-    </Drawer>
   );
 }
 

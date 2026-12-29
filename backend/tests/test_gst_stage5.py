@@ -458,13 +458,13 @@ def test_g_table_5_is_grouped_by_meaning_with_the_letters_of_the_form(two_years,
     assert api.put(f"/api/gst/returns/{ret.id}/turnover-way", {"value": "itemised"}, format="json").status_code == 204
     data = ok(api.get(f"/api/gst/returns/{ret.id}/forms/TURN"))
     rows = data["blocks"][0]["rows"]
-    said = [r.get("ref") or r["label"] for r in rows]
+    said = [r.get("ref") or r["label"] for r in rows if r.get("kind") != "named"]  # a spare row under each 5O: Stage 7G, H6
     assert said == ["5A", "Additions:", "5B", "5C", "5D", "5F", "5J", "5M", "5N", "5O", "Deductions:", "5E", "5H", "5I", "5K", "5L", "5M", "5N", "5O", "5P", "5Q", "5R", "6"]
     assert data["blocks"][0]["ref_label"] == "9C Ref." and next(r for r in rows if r.get("ref") == "5Q")["cells"]["value"]["portal"]
     cell(api, ret, "5A", "value", 13000), cell(api, ret, "5O+", "value", 1500), cell(api, ret, "5E", "value", 500)
     assert on_form(ret, "TURN")["5P"]["value"] == 14000
     assert api.put(f"/api/gst/returns/{ret.id}/turnover-way", {"value": "single"}, format="json").status_code == 204
-    said = [r.get("ref") or r["label"] for r in ok(api.get(f"/api/gst/returns/{ret.id}/forms/TURN"))["blocks"][0]["rows"]]
+    said = [r.get("ref") or r["label"] for r in ok(api.get(f"/api/gst/returns/{ret.id}/forms/TURN"))["blocks"][0]["rows"] if r.get("kind") != "named"]
     assert "5B" not in said and said.count("5O") == 2 and "5E" in said  # what has a figure stays in sight
     assert ways.turnover_way(two_years.firm_id, two_years.client_id).value == "single"  # and the firm's next one begins like this
 

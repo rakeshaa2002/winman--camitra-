@@ -87,6 +87,12 @@ def form_of_year(purpose: str, fy: str) -> TdsForm:
     return form(purpose, start_of(fy))
 
 
+def earlier_number(f: TdsForm) -> str:
+    """What the form for the same purpose was called under the Act before. People go on saying the old number for years, so it is shown beside the new one."""
+    before = [x for x in forms() if x.purpose == f.purpose and x.law != f.law and x.valid_from < f.valid_from]
+    return max(before, key=lambda x: x.valid_from).number if before else ""
+
+
 # ---------------------------------------------------------------- rows that a firm can have a copy of
 
 def rows(model, firm_id: int | None) -> list:

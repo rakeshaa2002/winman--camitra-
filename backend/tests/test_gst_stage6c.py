@@ -88,7 +88,7 @@ def test_h6_a_locked_cell_refuses_input_on_the_screen_and_in_the_api(make_reg, a
 def test_c1_a_column_for_the_whole_tax_and_what_the_value_is_made_of(make_reg, api):
     ret = opened(make_reg(), "GSTR3B", OCT)
     data = type_in(api, ret, "OUT", **{"3.1(a).value": 1000, "3.1(a).igst": 100, "3.1(a).cgst": 40, "3.1(b).igst": 30, "3.1(d).igst": 7})
-    assert [c["label"] for c in data["blocks"][0]["columns"]] == ["Taxable value", "IGST", "Central Tax", "State Tax", "Cess", "Total Tax"]
+    assert [c["label"] for c in data["blocks"][0]["columns"]] == ["Total Taxable Value", "IGST", "Central Tax", "State Tax", "Cess", "Total Tax"]
     assert [D(cells(data, k)["tax"]["value"]) for k in ("3.1(a)", "3.1(b)", "total", "3.1(d)")] == [180, 30, 210, 7] and "tax" not in cells(data, "3.1(c)")
     assert any("Invoices + Debit notes - Credit notes + Advances received" in n for n in data["blocks"][0]["notes"])
 
@@ -96,7 +96,7 @@ def test_c1_a_column_for_the_whole_tax_and_what_the_value_is_made_of(make_reg, a
 def test_c3_the_reversal_by_rule_is_one_row(make_reg, api):
     ret = opened(make_reg(), "GSTR3B", OCT)
     data = type_in(api, ret, "ITC", **{"4(A)(5).igst": 500, "4(B)(1).igst": 120, "4(B)(2).igst": 30})
-    assert [r["label"] for r in data["blocks"][0]["rows"]][6:12] == ["Total", "ITC Reversed", "As per rules 38, 42, 43 and s.17(5)", "Others", "Total", "Net ITC Available"]
+    assert [r["label"] for r in data["blocks"][0]["rows"]][6:12] == ["Total", "ITC Reversed", "As per rules 38, 42 & 43 of CGST Rules and section 17(5)", "Others", "Total", "Net ITC Available"]
     assert money(cells(data, "4(B)"), "igst") == (150,) and money(cells(data, "4(C)"), "igst") == (350,)
     assert lifecycle.summary_figures(ret)["reversed_by_rule"]["igst"] == 120  # the file for the portal has it under RUL
 
@@ -117,7 +117,7 @@ def test_c3_it_warns_when_the_reconciliation_has_something_else(make_reg, api):
 def test_c4_the_rows_and_totals(make_reg, api):
     data = type_in(api, opened(make_reg(), "GSTR3B", OCT), "EXI", **{"5(1).inter": 100, "5(1).intra": 40, "5(2).intra": 5})
     block = data["blocks"][0]
-    assert [r["label"] for r in block["rows"]] == ["Composition, Exempt and Nil rated supplies", "Non-GST supplies", "Total"] and [c["label"] for c in block["columns"]] == ["Inter-State supplies", "Within State supplies", "Total"]
+    assert [r["label"] for r in block["rows"]] == ["Composition, Exempt and Nil rated supplies", "Non-GST supplies", "Total"] and [c["label"] for c in block["columns"]] == ["Inter-State", "Within State", "Total"]
     assert money(cells(data, "total"), "inter", "intra", "total") == (100, 45, 145) and D(cells(data, "5(1)")["total"]["value"]) == 140
 
 
@@ -153,7 +153,7 @@ def test_c2_three_blocks_filled_from_the_sales_from_november_2025(make_reg, api,
     assert [b["title"] for b in data["blocks"]] == ["To Unregistered Persons", "To Composition Taxable Persons", "To UIN holders"]
     assert [c["label"] for c in data["blocks"][0]["columns"]] == ["State of supply", "Total Taxable Value", "IGST"]
     assert [[(v["place_of_supply"], D(v["taxable_value"]), D(v["igst"])) for v in lines(data, i)] for i in range(3)] == [[("27", 300, 54)], [("33", 1000, 180)], [("27", 500, 90)]]
-    assert "Read only" in data["read_only"] and "to change, file GSTR-1A" in data["read_only"] and not any(b["can_add"] for b in data["blocks"])
+    assert "cannot be edited on the website" in data["read_only"] and "file GSTR-1A" in data["read_only"] and all(b["can_add"] for b in data["blocks"])  # Stage 7G, E2: said in red, and still typed in here
     shown = line(on_screen(api, reg, NOV, "GSTR3B"), "IST")
     assert (shown["count"], D(shown["value"]), D(shown["igst"])) == (3, 1800, 324)
     summary = lifecycle.summary_figures(ret)
@@ -162,20 +162,7 @@ def test_c2_three_blocks_filled_from_the_sales_from_november_2025(make_reg, api,
     assert D(lines(table(api, ret, "IST"), 1)[0]["taxable_value"]) == 1200  # it follows the sales
 
 
-def test_h10_read_only_for_november_2025_and_editable_for_october(make_reg, api):
-    reg = make_reg()
-    old, new = opened(reg, "GSTR3B", OCT), opened(reg, "GSTR3B", NOV)
-    for block, state in (("IST", "27"), ("IST_COMP", "33"), ("IST_UIN", "07")):
-        add(api, old, "IST", block, place_of_supply=state, taxable_value=1000, igst=180)
-        said = add(api, new, "IST", block, expect=400, place_of_supply=state, taxable_value=1000, igst=180)
-        assert "come from GSTR-1" in said["detail"] and "to change, file GSTR-1A" in said["detail"]
-    data = table(api, old, "IST")
-    assert data["read_only"] == "" and [len(b["rows"]) for b in data["blocks"]] == [1, 1, 1] and all(b["can_add"] and b["rows"][0]["editable"] for b in data["blocks"])
-    assert sorted(GstInterState.objects.filter(ret=old).values_list("customer_kind", "place_of_supply")) == [("COMP", "33"), ("UIN", "07"), ("URD", "27")] and not GstInterState.objects.filter(ret=new).exists()
-    row = data["blocks"][1]["rows"][0]
-    r = api.patch(f"/api/gst/returns/{old.id}/schedules/IST/{row['row_id']}/0", {"grid": "IST_COMP", "values": {"taxable_value": 2000}}, format="json")
-    assert r.status_code == 200 and D(lines(r.data, 1)[0]["taxable_value"]) == 2000
-    assert data["blocks"][0]["excel"] and not data["blocks"][1]["excel"]  # in Excel it stays one sheet
+# H10 (table 3.2 read only from November 2025) is replaced by L4 and L5 of Stage 7G: test_gst_stage7g_tables.py
 
 
 def test_c2_what_was_checked_keeps_its_table(make_reg, api, chief, book, client_meera):
@@ -269,7 +256,7 @@ def test_c5_what_is_worked_out_is_changed_with_a_reason(make_reg, api):
     assert said["code"] == "worked_out" and "say why" in said["detail"]
     assert change(api, ret, reason="  ", expect=400, **{"6.use.igst.cgst": 10, "6.use.igst.sgst": 40})["code"] == "reason"
     data = change(api, ret, reason="Split as on the portal", **{"6.use.igst.cgst": 10, "6.use.igst.sgst": 40, "6.use.sgst.sgst": 20})
-    row = next(r for r in data["blocks"][0]["rows"] if r["label"] == "ITC set off")
+    row = next(r for r in data["blocks"][0]["rows"] if r["label"] == "ITC set off:")
     assert row["change"] == "use" and f"Changed by {AuditLog.objects.latest('id').user.username} on {timezone.localdate():%d-%m-%Y}: Split as on the portal" in row["note"]
     now = cells(data, "6.use.igst")
     assert money(now, "igst", "cgst", "sgst") == (100, 10, 40) and now["cgst"]["typed_over"] and D(now["cgst"]["suggested"]) == 30 and not now["igst"]["typed_over"]
@@ -303,7 +290,7 @@ def test_c5_a_split_that_no_longer_fits_stops_the_return(make_reg, api):
     change(api, ret, **{"6.use.cgst.igst": 50})
     type_in(api, ret, "ITC", **{"4(A)(5).cgst": 40})
     found = step(api, ret, "validate")["done"]
-    assert not found["ok"] and any("split of the credit is not allowed any more: Central credit: only Rs 40 is there" in e["text"] for e in found["errors"])
+    assert not found["ok"] and any("split of the credit is not allowed any more: Central Tax credit: only Rs 40 is there" in e["text"] for e in found["errors"])
 
 
 def test_c5_money_under_tax_does_not_pay_interest_or_fee(make_reg, api):
@@ -312,7 +299,7 @@ def test_c5_money_under_tax_does_not_pay_interest_or_fee(make_reg, api):
     api.post(f"/api/gst/returns/{ret.id}/options", {"pay_on": ret.due_date.isoformat()}, format="json")
     data = type_in(api, ret, "SET", **{"6.cash.cgst": 500, "6.cash.sgst": 100, "6.interest.cgst": "12.40", "6.fee.sgst": 25})
     assert money(cells(data, "short"), "cgst", "sgst") == (D("12.40"), 25)
-    assert next(r for r in data["blocks"][0]["rows"] if r["key"] == "short")["note"] == "Interest Rs 12.40, Late fee Rs 25"
+    assert next(r for b in data["blocks"] for r in b["rows"] if r["key"] == "short")["note"] == "Interest Rs 12.40, Late fee Rs 25"
     assert (pay.for_return(ret)["cgst"]["interest"], pay.for_return(ret)["cgst"]["tax"], pay.for_return(ret)["sgst"]["fee"]) == (13, 0, 25)
     data = type_in(api, ret, "SET", **{"6.cashint.cgst": "12.40", "6.cashfee.sgst": 25})
     assert not any(money(cells(data, "short")))

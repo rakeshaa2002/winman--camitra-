@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { dmyTime } from "../format";
 import type { GstImport, MapChange, MapEntry } from "../gstApi";
+import { CellPick } from "./CellList";
 
 export default function GstMapping({ imp, busy, onAssign }: { imp: GstImport; busy: boolean; onAssign: (data: { changes?: MapChange[]; sheet?: string; row?: number; go?: boolean }) => void }) {
   const m = imp.columns!;
@@ -62,8 +63,8 @@ function Entry({ e, open, to, rates, busy, onSet }: { e: MapEntry; open: boolean
   return (
     <tr className={open ? "undecided" : ""} data-column={e.column}>
       <td><b>{e.column}</b></td><td className="muted">{e.sample}</td>
-      <td><select className="select" aria-label={`Destination of ${e.column}`} value={e.to} disabled={busy} onChange={(x) => onSet({ to: x.target.value })}>{!e.to && <option value="">Choose…</option>}{to.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></td>
-      <td>{e.needs_rate ? <select className="select" aria-label={`Tax rate of ${e.column}`} value={e.rate} disabled={busy} onChange={(x) => onSet({ rate: x.target.value })}>{!e.rate && <option value="">Choose…</option>}{!rates.includes(e.rate) && e.rate && <option value={e.rate}>{e.rate}</option>}{rates.map((r) => <option key={r} value={r}>{r}</option>)}</select> : <span className="muted">{e.to ? "NA" : ""}</span>}</td>
+      <td><span className="pick-box full"><CellPick name="to" label={`Destination of ${e.column}`} options={to} value={e.to} blank="Choose…" disabled={busy} onPick={(v) => onSet({ to: v })} /></span></td>
+      <td>{e.needs_rate ? <span className="pick-box short"><CellPick name="rate" label={`Tax rate of ${e.column}`} options={rates.map((r) => ({ value: r, label: r }))} value={e.rate} blank={e.rate || "Choose…"} disabled={busy} onPick={(v) => onSet({ rate: v })} /></span> : <span className="muted">{e.to ? "NA" : ""}</span>}</td>
       <td className="nowrap"><span className={`badge ${tone}`}>{e.to && !e.rate ? "Rate?" : said}</span>{e.how === "suggested" && e.to && e.rate && <button className="btn sm" style={{ marginLeft: 8 }} disabled={busy} onClick={() => onSet({ agree: true })}>Agree</button>}</td>
     </tr>
   );

@@ -401,7 +401,7 @@ def test_b6_excel_of_a_form_with_fixed_rows(make_reg, api):
     url = f"/api/gst/returns/{ret.id}/forms/OUT/excel"
     book, made = workbook(api, url)
     rows = {r[0]: r for r in book.worksheets[0].iter_rows(values_only=True) if r[0]}
-    assert rows["3.1(a)"][2] == "Outward taxable supplies (other than below)" and rows["3.1(a)"][3] == 1000 and book.worksheets[1].sheet_state == "hidden" and book.worksheets[0].column_dimensions["A"].hidden
+    assert rows["3.1(a)"][2] == "Outward taxable supplies - other than below" and rows["3.1(a)"][3] == 1000 and book.worksheets[1].sheet_state == "hidden" and book.worksheets[0].column_dimensions["A"].hidden
     assert api.post(url, made(), format="multipart").data == {"changes": [], "left": 0, "done": False}  # as it went out: nothing to do
     columns = [r for r in book.worksheets[0].iter_rows(values_only=True) if r[0] == "#0"][0]
     value, central = columns.index("Taxable value") if "Taxable value" in columns else 3, next(i for i, c in enumerate(columns) if c and "entral" in str(c))
@@ -440,7 +440,7 @@ def test_b6_excel_of_the_inter_state_table_and_of_gstr1a(make_reg, api, chief):
     from openpyxl import load_workbook
     book = load_workbook(io.BytesIO(sheet.content))
     page = book["3.2 Inter-state"]
-    assert [c.value for c in page[3]] == ["Supplied to", "State of supply", "Taxable value", "IGST"]
+    assert [c.value for c in page[3]] == ["Supplied to", "State of supply", "Total Taxable Value", "IGST"]
     page["A4"], page["B4"], page["C4"], page["D4"] = "Unregistered persons", "27 Maharashtra", 1000, 180
     out = io.BytesIO()
     book.save(out)
@@ -451,7 +451,9 @@ def test_b6_excel_of_the_inter_state_table_and_of_gstr1a(make_reg, api, chief):
     assert done.status_code == 200, done.data
     row = GstInterState.objects.get()
     assert (row.ret_id, row.place_of_supply, row.taxable_value, row.igst) == (old.id, "27", 1000, 180)
-    assert "come from GSTR-1. Correct them there" in send("2026-05-31").data["detail"]
+    r = send("2026-05-31")  # Stage 7G, E2: the table can be typed in every period. What is sent is another matter: test_gst_stage7g_tables.py
+    assert r.status_code == 201 and api.post(f"/api/gst/imports/{r.data['id']}/commit", {}, format="json").status_code == 200
+    assert GstInterState.objects.filter(ret=new).count() == 1
     sale(api, opened(reg, day=MAY))
     file_it(api, chief, opened(reg, day=MAY), DAY(2026, 6, 11))
     assert not on_screen(api, reg, MAY, "GSTR1A")["excel"]

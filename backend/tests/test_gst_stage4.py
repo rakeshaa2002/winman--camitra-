@@ -515,7 +515,7 @@ def test_the_two_columns_come_with_the_tick_of_their_table(filed_october, api):
     api.post(f"/api/gst/returns/{ret.id}/options", {"schedules": [*keys, "AMEND_B2B"]}, format="json")
     assert names("B2B")[-2:] == ["original_no", "original_date"] and "original_no" not in names("CDNR") and "original_period" not in names("B2C")  # one grid, two columns more
     api.post(f"/api/gst/returns/{ret.id}/options", {"schedules": [*keys, "AMEND_B2C"]}, format="json")
-    assert names("B2C")[-2:] == ["original_period", "original_state"] and "original_no" not in names("B2B")
+    assert names("B2C")[-1] == "original_period" and "original_no" not in names("B2B")  # Stage 7G, F5: one column. The state is that of the row, unless another one is given
 
 
 def test_i_amending_one_rate_brings_in_every_rate_of_the_invoice(filed_october, api):
@@ -636,13 +636,13 @@ def test_l_b2c_is_amended_by_state_and_period(make_reg, api, chief):
     with_amendments(api, ret)
     shown = api.get(f"/api/gst/returns/{ret.id}/schedules/B2C").data
     columns = {c["name"]: c for c in shown["blocks"][0]["columns"]}
-    assert "original_no" not in columns and columns["original_period"]["kind"] == "period" and columns["original_state"]["kind"] == "state"  # no invoice number anywhere
+    assert "original_no" not in columns and columns["original_period"]["kind"] == "period" and "original_state" not in columns  # no invoice number anywhere
     periods = shown["lists"]["periods"]
-    assert [p["label"] for p in periods] == ["Oct 2025"]
+    assert [p["label"] for p in periods] == ["Oct-25", "Sep-25", "Aug-25", "Jul-25", "Jun-25", "May-25", "Apr-25"]  # Stage 7G, DD-17: every month that can still be amended, not only those kept here
     done = add(api, ret, "B2C", original_period=periods[0]["value"], original_state="27", place_of_supply="27", gst_rate=18, taxable_value=450)["done"]
     row = GstConsumerSale.objects.get(pk=done["row_id"])
     assert (row.original_from, row.original_to, row.original_state) == (DAY(2025, 10, 1), DAY(2025, 10, 31), "27") and rates(row) == {"18": 450, "5": 200}  # every rate of that state and month
-    assert "Original Period and Original State of supply: enter both" in add(api, ret, "B2C", expect=400, original_period=periods[0]["value"], place_of_supply="29", gst_rate=18, taxable_value=1)["detail"]
+    assert "Original Period and Original State of supply: enter both" in add(api, ret, "B2C", expect=400, original_period=periods[0]["value"], original_state="", place_of_supply="29", gst_rate=18, taxable_value=1)["detail"]
     nothing = add(api, ret, "B2C", expect=400, original_period=periods[0]["value"], original_state="33", place_of_supply="33", gst_rate=18, taxable_value=1)
     assert nothing["code"] == "no_original" and "Nothing was filed under B2C (others) for Tamil Nadu" in nothing["detail"]
     found = api.get(f"/api/gst/returns/{ret.id}/originals?table=B2C").data["rows"]
@@ -704,10 +704,10 @@ def on_screen(api, reg, form="GSTR1A", on="2025-10-31"):
 
 def test_gstr1a_opens_with_a_filed_gstr1_and_closes_with_gstr3b(make_reg, api, chief):
     reg = make_reg()
-    assert on_screen(api, reg)["start"]["can"] is False and "GSTR-1 Oct 2025 is not filed yet" in on_screen(api, reg)["start"]["why"] and not on_screen(api, reg)["actions"]
+    assert on_screen(api, reg)["start"]["can"] and "GSTR-1 Oct 2025 is not filed yet" in on_screen(api, reg)["early"] and not on_screen(api, reg)["actions"]  # Stage 7G, A5: the box can always be ticked
     first, one = opened(reg, day=OCT), opened(reg, "GSTR1A", OCT)
-    refused = sale(api, one, "N1", expect=400)
-    assert refused["code"] == "locked" and "GSTR-1A is for what was filed" in refused["detail"]
+    row = sale(api, one, "N0")["done"]["row_id"]  # it can be prepared before; only its check and upload wait
+    api.delete(f"/api/gst/returns/{one.id}/schedules/B2B/{row}/1?grid=B2B")
     step_of = lambda: on_screen(api, reg)["actions"][0]  # noqa: E731
     assert (step_of()["label"], step_of()["enabled"]) == ("Validate", False) and "is not filed yet" in step_of()["why"]
     sale(api, first)
@@ -792,7 +792,7 @@ def test_a_later_amendment_of_b2c_stands_on_what_gstr1a_made_of_it(make_reg, api
     file_it(api, chief, first, DAY(2025, 11, 10))
     one = opened(reg, "GSTR1A", OCT)
     shown = api.get(f"/api/gst/returns/{one.id}/schedules/B2C").data
-    assert [p["label"] for p in shown["lists"]["periods"]] == ["Oct 2025"]
+    assert [p["label"] for p in shown["lists"]["periods"]] == ["Oct-25"]
     october = shown["lists"]["periods"][0]["value"]
     add(api, one, "B2C", original_period=october, original_state="27", place_of_supply="27", gst_rate=18, taxable_value=450)
     from apps.gst import sums

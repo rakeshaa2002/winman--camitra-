@@ -135,7 +135,7 @@ def of_year(tan: TanRegistration, fy: str) -> dict:
             begun = bool(r and (r.n or r.status != "DRAFT" or r.number or nil))
             cells.append({"quarter": q, "period": period_of(fy, q).label, "return": r.id if r else None, "status": r.status if begun else "", "status_label": ("Declared nil" if nil else r.get_status_display()) if begun else "", "kind": r.kind if r else "", "number": r.number if r else 0,
                           "rows": r.n if r else 0, "tax": (r.tax or ZERO) if r else ZERO, "due_date": due_date(tan, purpose, fy, q), "begun_yet": period_of(fy, q).start <= clock.today()})
-        out.append({"purpose": purpose, "form": form.number, "title": form.title, "quarters": cells})
+        out.append({"purpose": purpose, "form": form.number, "earlier": law.earlier_number(form), "title": form.title, "quarters": cells})
     return {"fy": fy, "forms": out}
 
 
@@ -194,10 +194,10 @@ def header(ret: TdsReturn, user) -> dict:
     line = list(tan.returns.filter(purpose=ret.purpose, fy=ret.fy, quarter=ret.quarter).order_by("number"))
     chain = [{"id": r.id, "number": r.number, "label": called(r, line), "status": r.status, "status_label": r.get_status_display(), "locked": r.locked} for r in line]
     return {"id": ret.id, "tan_id": tan.id, "tan": masked(tan.tan), "demo": tan.demo, "client": tan.client_id, "client_name": tan.client.name, "branch": tan.branch, "deductor_type": tan.deductor_type,
-            "purpose": ret.purpose, "fy": ret.fy, "quarter": ret.quarter, "law": ret.law, "form": form.number, "title": form.title, "certificate": form.certificate, "words": words, "act": law.get(ret.law).name,
+            "purpose": ret.purpose, "fy": ret.fy, "quarter": ret.quarter, "law": ret.law, "form": form.number, "earlier": law.earlier_number(form), "title": form.title, "certificate": form.certificate, "words": words, "act": law.get(ret.law).name,
             "period": {"start": period.start, "end": period.end, "label": period.label}, "number": ret.number, "kind": ret.kind, "nil": ret.kind == NIL_RETURN, "nil_reason": ret.nil_reason, "status": ret.status, "status_label": "Declared nil" if ret.kind == NIL_RETURN else ret.get_status_display(), "locked": ret.locked,
             "due_date": due, "late": bool(due and not ret.locked and due < clock.today()), "salary": ret.purpose == SALARY and ret.quarter == 4, "chain": chain,
             "totals": {"rows": sums["n"], "amount": sums["amount"] or ZERO, "tax": sums["tax"] or ZERO, "no_challan": sums["loose"], "challans": len(held), "deposited": deposited, "used": sum(spent.values(), ZERO),
                        "used_here": sum(used_here.values(), ZERO), "balance": deposited - sum(spent.values(), ZERO)},
             "tans": [{"id": t.id, "label": f"{masked(t.tan)}{', ' + t.branch if t.branch else ''}"} for t in tan.client.tans.order_by("id")], "years": years(tan),
-            "forms": [{"purpose": p, "form": law.form_of_year(p, ret.fy).number, "title": law.form_of_year(p, ret.fy).title} for p, _ in QUARTERLY], "can": of(user)}
+            "forms": [{"purpose": p, "form": f.number, "earlier": law.earlier_number(f), "title": f.title} for p, f in ((p, law.form_of_year(p, ret.fy)) for p, _ in QUARTERLY)], "can": of(user)}

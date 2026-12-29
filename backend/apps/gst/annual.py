@@ -20,6 +20,7 @@ next year does not reach back into it.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections import defaultdict
 from decimal import Decimal
 
@@ -47,6 +48,9 @@ UNTAXED = ("5A", "5B", "5C", "5D", "5E", "5F")
 NOT_TAXED = "NT"  # what table 5 has once for all its rows: adjustments, and what the next year declared
 WORKED_OUT_COLUMNS = ("total_paid", "difference", "short")
 SHARED = ("4I", "4J", "4K", "4L")  # one figure on the portal, one for each schedule here
+FIRST_ROWS = (*OUTWARD, "4G", "4G1", "6A")  # what the portal fills by itself: pink as soon as there is a figure
+NAMED = ("5O+", "5O-")  # rows of the form that can be several things, each with its name
+ONE_OF_THEM = re.compile(r"5O[+-]~\d{1,2}")
 
 
 # ---------------------------------------------------------------- what the form is in that year
@@ -223,15 +227,18 @@ class Annual:
                 if headed and x.section != last and x.section in ("PLUS", "MINUS"):
                     rows.append(figures.heading(plus if x.section == "PLUS" else minus))
                 last = x.section
-                rows.append(self.row(x))
-            out.append({"title": said(title, self.fy), "ref": "", "ref_label": "9 Ref." if self.ret.form == "GSTR9" else "9C Ref.", "columns": [{"name": c, "label": NAMES[c], "needs": NEEDS.get(c, "")} for c in columns], "rows": rows, "notes": []})
+                rows += [self.row(x), *self.below(x)]
+            nine, inner = self.ret.form == "GSTR9", sched.key == "TURN"
+            names = NAMES if nine else {**NAMES, "value": "Amount"} if columns == ["value"] else NAMES
+            out.append({"title": said(title, self.fy), "ref": "", "ref_label": "9 Ref." if nine else "9C Ref.", "first": "Description" if nine else said(sched.label, self.fy) if len(by_block) == 1 else "Particulars", "inner": inner,
+                        "columns": [{"name": c, "label": names[c], "needs": NEEDS.get(c, "")} for c in columns], "rows": [{**r, "inner": True} if inner and r.pop("listed", False) else r for r in rows], "notes": []})
         if out:
             out[-1]["notes"] = [n for n in notes if n]
         return out
 
     def row(self, line: GstFormLine) -> dict:
         label, key = said(line.label, self.fy), self.actual(line.key)
-        out = {"key": line.key, "label": label, "ref": line.ref, "note": self.notes.get(line.key, line.note), "optional": line.optional, "cells": {}}
+        out = {"key": line.key, "label": label, "ref": line.ref, "note": self.notes.get(line.key, line.note), "optional": line.optional, "cells": {}, **({"listed": True} if line.schedule == "TURN" and line.section in ("PLUS", "MINUS") else {})}
         if line.names == ["text"]:
             held = self.texts.get(line.key, "")
             return {**out, "kind": "text", "text": held, "editable": not self.sheet.locked, "needed": any(self.of(line.folds_into).values()), "about": line.folds_into}
@@ -250,7 +257,11 @@ class Annual:
                 cells[c]["editable"] = cells[c]["editable"] and f"{key}.{c}" in self.sheet.typed  # one that was typed before can be cleared
             if cells[c].get("portal") and given is not None and given.get(c, ZERO) != cells[c]["value"]:
                 cells[c]["ours"] = given.get(c, ZERO)
-        return {**out, "kind": "input", "cells": cells}
+        return {**out, "kind": "input", "cells": cells, **({"pink": True} if line.key in FIRST_ROWS and any(not c["editable"] for c in cells.values()) else {})}
+
+    def below(self, line: GstFormLine) -> list[dict]:
+        """Rows that stand under a row of the form and belong to it."""
+        return []
 
     goes: dict[str, str] = {}
     dated: set[str] = set()  # rows for which the returns are the source: they are not typed over, a difference has a date
@@ -539,6 +550,25 @@ class Gstr9c(Annual):
             if any(Decimal(v) for k, v in of.items() if k in HEADS):  # a rate of 0 bears no tax and has no row
                 self.give(key, {k: Decimal(v) for k, v in of.items()}, "the rates in the GSTR-1 behind GSTR-9")
 
+    def others(self, key: str) -> list[int]:
+        """The numbers of what was added under 'Other Additions' or 'Other Deductions'."""
+        return sorted({int(k.removesuffix(".value").partition("~")[2]) for k in (*self.sheet.typed, *self.texts) if k.startswith(f"{key}~")})
+
+    def of(self, key):
+        found = super().of(key)
+        if key in NAMED:
+            found = {**found, "value": found.get("value", ZERO) + sum((self.sheet.number(f"{key}~{n}.value") for n in self.others(key)), ZERO)}
+        return found
+
+    def below(self, line):
+        if line.key not in NAMED:
+            return []
+        there = self.others(line.key)
+        rows = there if self.sheet.locked else [*there, max(there, default=0) + 1]
+        named = {n: self.texts.get(f"{line.key}~{n}", "") for n in rows}
+        return [{"key": f"{line.key}~{n}", "label": f"Another of {line.label}", "ref": line.ref, "kind": "named", "text": text, "editable": not self.sheet.locked, "listed": True, "note": "", "optional": False,
+                 "cells": {"value": self.sheet.cell(f"{line.key}~{n}.value", f"{line.label}: {text or 'another one'}, {NAMES['value']}", low=0)}} for n, text in named.items()]
+
     def add_up(self):
         plus = [k for k, x in self.lines.items() if x.schedule == "TURN" and x.section == "PLUS"]
         minus = [k for k, x in self.lines.items() if x.schedule == "TURN" and x.section == "MINUS"]
@@ -613,7 +643,7 @@ def take_from_gstr9(ret: GstReturn):
 
 def set_text(ret: GstReturn, key: str, text: str):
     line = next((x for x in lines(ret.form, ret.period_start) if x.key == key and x.names == ["text"]), None)
-    if line is None:
+    if line is None and not (ret.form == "GSTR9C" and ONE_OF_THEM.fullmatch(key)):
         raise BusinessRuleError(f"Nothing is written at '{key}'.")
     ret.hold_open()
     text, row = entries.writable(text).strip(), ret.texts.filter(key=key).first()

@@ -14,7 +14,7 @@ from apps.core.exceptions import BusinessRuleError
 from apps.imports.models import StagedImport, StagedItem
 from apps.imports.staging import Reading, register
 
-from .. import matching, rules
+from .. import lists, matching
 from ..models import GstInwardDocument, GstSupplier
 from ..periods import year_start
 from .base import GstImporter
@@ -82,12 +82,12 @@ def follow(names: dict, item: StagedItem, column: str, value: str, given: set) -
 
 def columns(imp: StagedImport, sheet: str, column, states) -> list[dict]:
     """column: how the grid describes one (service._column)."""
-    rates = [f"{r.normalize():f}" for r in rules.options("gst_rate", imp.period_end)]
+    rates = [f"{r.normalize():f}" for r in lists.rates(imp.period_end)]
     note = sheet == NOTES
     return [*([column("doc_kind", "Note", "choice", [("DN", "Debit note"), ("CN", "Credit note")], asked=True, hint="Of the supplier: a debit note adds to the credit, a credit note takes from it")] if note else []),
             column("counterparty_gstin", "Supplier GSTIN", "gstin"), column("counterparty_name", "Supplier Name"), column("doc_no", "Note No." if note else "Invoice No.", hint="More than one rate: the same number again on the next line, with the other rate"), column("doc_date", "Note Date" if note else "Invoice Date", "date"),
             column("gst_rate", "Tax Rate (%)", "rate", [(r, f"{r}%") for r in rates], hint="Can stay blank: GSTR-2B is compared by the amounts"), column("taxable_value", "Taxable value", "amount"), column("igst", "IGST", "amount"), column("cgst", "Central Tax", "amount"), column("sgst", "State Tax", "amount"), column("cess", "Cess", "amount"),
-            *([column("reverse_charge", "Reverse Charge", "yesno", [("yes", "Yes"), ("no", "No")], asked=True, hint="Of the invoice the note is about")] if note else []),
+            *([column("reverse_charge", "Reverse Charge", "yesno", [("yes", "Yes"), ("no", "No")], asked=True, hint="Of the invoice the note is about"), column("supply_type", "Supply Type", "choice", lists.pairs(lists.NOTE_SUPPLY), hint="Blank: Regular")] if note else []),
             column("place_of_supply", "State of supply", "state", states, hint="Can stay blank: then it is not compared"), column("invoice_value", "Note value" if note else "Invoice value", "amount", hint="Can stay blank: then it is the sum of the line")]
 
 
