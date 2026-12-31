@@ -321,7 +321,9 @@ def test_deductor(api, tan):
     ret = ret_of(tan)
     url = f"/api/tds/returns/{ret.id}/deductor"
     got = ok(api.get(url))
-    assert {"district", "mobile"} <= {b["key"] for b in got["deductor"]} and "city" not in {b["key"] for b in got["deductor"]}
+    assert {"district", "mobile", "city"} <= {b["key"] for b in got["deductor"]}
+    # Stage 12T (D1) shows a City under both Acts. The file of 2026-27 has no place for it, so it is never asked for there
+    assert not next(b for b in got["deductor"] if b["key"] == "city")["needed"]
     assert got["missing"] and got["client_has"]["name"] == "Demo Works Private Limited"
     ok(api.put(url, {"data": {"name": "Another name", "door": "12", "pincode": "560001", "p_name": "Asha Rao", "p_pan": "ABCPR1234K"}}, format="json"))
     # what is there is written over only where the user said so

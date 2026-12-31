@@ -15,3 +15,6 @@ reference/tds-pack/*.pdf
 
 # the brief describes the screens of another product: kept on the office PC
 reference/gst-pack/STAGE-7G-PROMPT.txt
+
+# the same for the brief of the TDS screens and its sample
+reference/tds-pack/STAGE-12T-*

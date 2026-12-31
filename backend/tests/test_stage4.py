@@ -23,7 +23,7 @@ from apps.practice import changes, finder, pipeline, regime_option
 from apps.practice import settings as practice_settings
 from apps.practice.models import RegimeOption, ReturnPhase, SettingValue
 from apps.taxrules.models import HeadRule, SectionRef, TaxYear, TaxYearParam
-from conftest import day_is, employer_block, run
+from conftest import day_is, employer_block, not_yet_loaded, run
 from test_stage3 import INFO, answer, api, approve, approved, everything, filed, put, salaried  # noqa: F401 (api is a fixture)
 from test_status_axis import new_return, walk  # noqa: F401 (new_return is a fixture)
 
@@ -34,6 +34,7 @@ D = Decimal
 @pytest.fixture
 def next_year(db):
     """The year after, with this year's rows: what an administrator will have entered by then. In tests only."""
+    not_yet_loaded(NEXT)  # Stage 12T loads it for the salary of TDS returns only
     for model in (TaxYear, TaxYearParam, HeadRule, SectionRef, StatusHead, ItrForm, ItrField):
         for row in model.objects.filter(ay=AY):
             row.pk, row.ay, row._state.adding = None, NEXT, True

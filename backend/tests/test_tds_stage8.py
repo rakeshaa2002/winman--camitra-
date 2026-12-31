@@ -14,7 +14,7 @@ from apps.tds.certs import read, sending
 from apps.tds.certs.joining import join, signature
 from apps.tds.filing import asked
 from apps.tds.models import Deductee, TdsCertificate, TdsDueDate, TdsFile, TdsReturn, TdsSending
-from conftest import day_is
+from conftest import day_is, not_yet_loaded
 from tests.tdscertkit import ASHA, BUILD, RAVI, paper, salary_a, sign, zipped
 from tests.tdsfilekit import URL, client_of, fresh, start, upload
 from tests.tdskit import D, pay, payee, ret_of
@@ -238,6 +238,7 @@ def test_10_3_part_b_is_what_was_filed_and_not_what_was_changed_since(api, salar
 def test_10_3_the_lines_of_form_130_are_not_guessed(api, office, preparer, reviewer):  # noqa: F811
     from apps.tds.certs.partb import OwnPart
     from apps.tds.models import SALARY
+    not_yet_loaded("2027-28")
     ret = ret_of(office, SALARY, "2026-27", 4)
     assert "not loaded for Tax Year 2026-27" in OwnPart(ret).why_not(1)
     r = ret_of(office, SALARY, "2026-27", 1)

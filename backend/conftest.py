@@ -25,6 +25,15 @@ def day_is(year, month, day):
     clock.now = lambda: dt.datetime(year, month, day, 12, tzinfo=ZoneInfo("Asia/Kolkata"))
 
 
+def not_yet_loaded(ay):
+    """Takes out what the law tables have for an assessment year, for the tests of a year that nobody has entered yet."""
+    from apps.computation.models import SheetNode, StatusHead
+    from apps.filing.models import ItrField, ItrForm
+    from apps.taxrules.models import HeadRule, SectionRef, TaxYear, TaxYearParam
+    for model in (SheetNode, StatusHead, ItrField, ItrForm, HeadRule, SectionRef, TaxYear, TaxYearParam):
+        model.objects.filter(ay=ay).delete()
+
+
 @pytest.fixture(autouse=True)
 def _on_the_due_date(monkeypatch):
     """Interest, fee, section and regime follow the day. Unless a test says otherwise it is the due date itself: nothing is late yet."""

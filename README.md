@@ -853,13 +853,19 @@ when it is (`reconcile.work`).
     reverse-charge purchases is not split, and interest on the tax of an earlier month is not worked out.
 73. "Annual return filing is not yet started" is shown until the last day of the year. The portal may open GSTR-9 later than that.
 
-## TDS and TCS (Stages 0T to 11T)
+## TDS and TCS (Stages 0T to 12T)
 
 `apps/tds/`, screens under **TDS**. The brief is `reference/tds-pack/PROMPT.txt`; what is built, tested, assumed and still open stands, stage by stage, in
 `reference/tds-pack/PROGRESS.md`. Read that first.
 
 - **Two Acts.** The earlier of payment and credit decides: up to 31-03-2026 the 1961 Act (24Q, 26Q, 27Q, 27EQ), from 01-04-2026 the 2025 Act (138, 140, 144, 143).
   Form numbers, codes, rates, limits, due dates, labels and the official file formats are rows (`seed_data.py`, `official/`), changed under TDS > Rates and dates.
+- **The workspace (12T, `work/`, `pages/TdsWork.tsx`, `components/TdsWork*.tsx`).** A click on TDS opens one file: one TAN in one year with all four forms and all four quarters inside
+  (`TdsYearFile`), at `/tds/{file}/{form}/{quarter}/{screen}`. Records stand in columns and fields in rows; a cell is saved when it is left. No TAN is needed to begin: a New File hangs on a
+  client with `unsaved=True`, which no list, reminder or report shows, until the first Save gives it a name. Rows, lists and menus are data (`official/work.json`, tables `TdsScreenRow`,
+  `TdsListItem`, `TdsMenuEntry`); the server sends them with every screen. A window that needs a government site opens its page or takes a file, shows the values to copy, and says so.
+- **Firm view** (`/tds/firm`): the pages about all clients, as before. Old addresses of a return lead into the workspace.
+- **Demo client**: made-up data in the user's own firm (`work/demo.py`, `official/work_demo.json`), opened on the first visit, File > Open demo client later, taken away with one button in Settings.
 - **The way of a return.** Deductor, deductees, challans, deductions (typed, pasted, from Excel, from an old return file), the checks, the draft, the return file,
   the official checking utility, review by somebody else, the portal (a person does that), the receipt. Then the return is locked, in the database too.
   Afterwards: status, defaults, corrections from the consolidated file, certificates.
@@ -875,10 +881,11 @@ when it is (`reconcile.work`).
 ```powershell
 ..\venv\Scripts\python.exe manage.py seed_tds        # the tables; "seed" does it too, run it again after an update
 ..\venv\Scripts\python.exe manage.py poll_filings    # once a day: reminders of TDS, with the alerts of the other returns
+..\venv\Scripts\python.exe manage.py seed_tds_workspace --firm 1   # the demo client of the workspace in this firm; "seed --demo" does it too
 ..\venv\Scripts\python.exe manage.py seed_tds_demo   # a demo firm with made-up data; only where DJANGO_DEBUG=1. Logins tds-preparer and tds-reviewer
 ```
 
-**The whole way in a browser**: `backend/tests/browser/tds_journey.cjs` goes from a new client to the tax audit report, in Chrome. It writes, so give it a
+**The whole way in a browser**: `backend/tests/browser/tds_journey.cjs` goes from a new file to the tax audit report, in Chrome. It writes, so give it a
 server with a throwaway database. How to start it stands at its top.
 
 ## Points for a CA to confirm (marked VERIFY in `apps/taxrules/seed_data.py`)

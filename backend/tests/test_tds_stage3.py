@@ -14,7 +14,7 @@ from apps.computation.models import Computation, ComputationRow
 from apps.core.models import AuditLog, Client
 from apps.tds import returns, salary
 from apps.tds.models import RESIDENT, SALARY, Deductee, TdsConsent, TdsDeduction, TdsRight, TdsSalary
-from conftest import day_is, employer_block
+from conftest import day_is, employer_block, not_yet_loaded
 from tests.test_salary_fix import salary as put_salary
 from tests.test_salary_part_c import lists
 from tests.test_tds_stage2 import api, boss, ok, refused, tan  # noqa: F401 (fixtures)
@@ -172,6 +172,7 @@ def test_5_1_there_is_no_second_engine():
 # ---------------------------------------------------------------- 5.2, 5.9 the year
 
 def test_5_9_a_year_that_is_not_loaded_is_said_and_nothing_is_worked_out(api, tan, meera):  # noqa: F811
+    not_yet_loaded("2027-28")
     ret = ret_of(tan, SALARY, "2026-27", 4)
     t = table(api, ret)
     assert "Not loaded for Tax Year 2026-27" in t["not_loaded"] and "earlier year are not used" in t["not_loaded"]
