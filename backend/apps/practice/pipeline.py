@@ -194,12 +194,13 @@ def _whole_number(value, what: str) -> int | None:
 
 def listing(firm, ay: str = "", phase: str = "", owner: str = "", form: str = "", min_days: str = "", q: str = "", page: int = 1) -> dict:
     """Every return of the firm, the longest in its phase first. Counts per phase follow the other filters."""
-    from apps.computation.models import Computation, SheetNode
+    from apps.computation.models import Computation
+    from apps.computation.services import open_years
     if phase and phase not in LABELS:
         raise BusinessRuleError(f"Unknown phase '{phase}'.")
     owner_id, least = _whole_number("" if owner == "none" else owner, "Owner"), _whole_number(min_days, "Days in the phase")
     catch_up(firm)
-    years = sorted({*SheetNode.objects.values_list("ay", flat=True).distinct(), *Computation.objects.filter(firm=firm).values_list("ay", flat=True)}, reverse=True)
+    years = sorted({*open_years(), *Computation.objects.filter(firm=firm).values_list("ay", flat=True)}, reverse=True)
     ay = ay or (years[0] if years else "")
     rows = [_line(p) for p in ReturnPhase.objects.filter(left_at=None, computation__firm=firm, computation__superseded_by__isnull=True, **({"computation__ay": ay} if ay != "all" else {}))
             .select_related("computation__client", "owner")]

@@ -21,7 +21,8 @@ from apps.core.context import acting_as
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import AuditLog, Client, audit_event
 from apps.core.reading import reading
-from apps.taxrules.models import REGIMES
+from apps.taxrules.models import REGIMES, TaxYearParam
+from apps.taxrules.seed_data import TDS_ONLY
 from apps.taxrules.services import MissingRule, RuleSet, rule_set
 
 from apps.filing import info as itr_info
@@ -135,13 +136,19 @@ def parse_amount(value) -> Decimal | None:
     return d.quantize(Decimal("0.01"))
 
 
+def open_years() -> list[str]:
+    """The years a return of income can be begun in, newest first. A year that was loaded only for the salary of TDS returns is not one."""
+    shut = set(TaxYearParam.objects.filter(key=TDS_ONLY).values_list("ay", flat=True))
+    return sorted(set(SheetNode.objects.order_by().values_list("ay", flat=True).distinct()) - shut, reverse=True)
+
+
 @transaction.atomic
 def create_computation(firm, client: Client, ay: str, filing_regime: str | None = None, user=None) -> Computation:
     if client.firm_id != firm.id:
         raise BusinessRuleError("This client belongs to another firm.", status_code=404)
     if Computation.objects.filter(client=client, ay=ay).exists():
         raise BusinessRuleError(f"A computation for AY {ay} already exists for this client.", code="duplicate")
-    if not SheetNode.objects.filter(ay=ay).exists():
+    if not (SheetNode.objects.filter(ay=ay).exists() if client.employee_of_id else ay in open_years()):  # the employee of a deductor files no return here
         raise BusinessRuleError(f"AY {ay} is not set up (no sheet). Run manage.py seed_sheet.")
     if heads.missing(ay, client.assessee_status):  # a new year needs its own lines: nothing is taken over from the year before
         raise BusinessRuleError(f"AY {ay} is not set up for {statuses.WITH_ARTICLE[client.assessee_status]}: the table of statuses and heads of income "

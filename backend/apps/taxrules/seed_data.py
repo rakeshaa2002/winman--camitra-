@@ -10,8 +10,10 @@ STATUS AND REGIME: the database row is keyed (AY, status, regime, parameter). ru
 the tables below into those rows: a figure that is the same for everyone becomes one ALL / ALL row; one that belongs to
 some statuses only (OWNERS) gets rows for those; STATUS_PARAMS holds what is particular to a status.
 """
+import re
 from decimal import Decimal as D
 
+from apps.core.ay import parse_ay
 from apps.core.statuses import AJP, AOP, AOP_MMR, BOI, BOI_MMR, COOP, DOMESTIC_CO, FIRM, FOREIGN_CO, HUF, INDIVIDUAL, LLP, LOCAL_AUTHORITY, PDT, PDT_MMR, TRUST
 
 from .models import ALL
@@ -477,6 +479,24 @@ def earlier_rows(ay: str):
         values = {k: PARAMS[k][1] for k in SAME_IN_ALL} | {"surcharge_rate_4": top_surcharge, "rebate_87a_income_limit": limit, "rebate_87a_max": most, "rebate_87a_marginal_relief": marginal}
         params += [(INDIVIDUAL, regime, k, v, f"{PARAMS[k][2]}. For relief u/s 89", "") for k, v in values.items()]
     return slabs, params
+
+
+# Years for which only the salary of a TDS return can be worked out; a return of income cannot be begun in them (year_is_open).
+# A.Y. 2027-28, Tax Year 2026-27: the slabs, rebate, standard deduction, surcharge and cess are those of the year before. CA to confirm.
+TDS_SALARY_YEARS = ("2027-28",)
+TDS_ONLY = "tds_salary_only"
+
+
+def salary_rows(ay: str):
+    """The rows of such a year: those of an individual and of every status. A date of the year itself moves with it."""
+    later = parse_ay(ay) - parse_ay(AY)
+    mine = (INDIVIDUAL, ALL)
+
+    def moved(v):
+        return f"{int(v[:4]) + later}{v[4:]}" if isinstance(v, str) and re.fullmatch(rf"{parse_ay(AY)}-\d\d-\d\d", v) else v
+    slabs, params, heads = rule_rows()
+    return ([r for r in slabs if r[0] in mine], [(s, r, k, moved(v), d, ref) for s, r, k, v, d, ref in params if s in mine]
+            + [(ALL, ALL, TDS_ONLY, 1, "1 = loaded for the salary in TDS returns only. CA to confirm the rates of this year", "")], [r for r in heads if r[0] in mine])
 
 
 # s.115BAA(2)(i): no Chapter VI-A deduction except these. 80LA is for a unit in an International Financial Services Centre.

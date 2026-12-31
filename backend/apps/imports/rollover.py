@@ -45,7 +45,7 @@ def next_ay(ay: str) -> str:
 
 
 def is_set_up(ay: str) -> bool:
-    return SheetNode.objects.filter(ay=ay).exists()
+    return ay in services.open_years()
 
 
 def _last_year(origin: str, years: int) -> str:

@@ -176,9 +176,9 @@ def put(user, scope: str, key: str, value, firm=None, client=None, comp=None):
         raise BusinessRuleError(f"{d.label}: '{value}' is not in the list.")
     status = client.assessee_status if client else None
     if key == "default_regime" and value and status:
-        from apps.computation.models import SheetNode
-        years = sorted(set(SheetNode.objects.values_list("ay", flat=True)))
-        if years and not _fits_regime(status, years[-1])(value):
+        from apps.computation.services import open_years
+        years = open_years()
+        if years and not _fits_regime(status, years[0])(value):
             raise BusinessRuleError(f"{statuses.LABELS[status]}: this regime does not exist for this status.")
     if key == "default_verification" and not _fits_verification(status)(value):
         raise BusinessRuleError("A company verifies its return by digital signature (DSC) only.")

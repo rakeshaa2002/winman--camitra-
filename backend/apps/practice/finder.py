@@ -263,7 +263,7 @@ def _index(comp=None, ay: str = "", status: str = "", engine=None, decided=None)
         decided = decided or forms.decision(comp)
         return Index(comp.ay, comp.assessee_status, comp.filing_regime, engine.rules, engine, (decided.form, decided.why))
     status = status if status in statuses.LABELS else statuses.INDIVIDUAL
-    ay = ay or SheetNode.objects.order_by("-ay").values_list("ay", flat=True).first() or ""
+    ay = ay or next(iter(services.open_years()), "")
     rules = services.rules_for(ay, status)
     return Index(ay, status, "old" if "old" in rules.regimes() else rules.regimes()[0], rules)  # the regime with the most rows
 

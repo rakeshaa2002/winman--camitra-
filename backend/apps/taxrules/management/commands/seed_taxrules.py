@@ -44,10 +44,10 @@ def seed_earlier() -> list[str]:
 
 
 def seed(ay: str = seed_data.AY) -> dict:
-    if ay != seed_data.AY:
+    if ay != seed_data.AY and ay not in seed_data.TDS_SALARY_YEARS:
         raise CommandError(f"Seed data exists only for AY {seed_data.AY}")
     counts = {"slabs": 0, "params": 0, "head_rules": 0, "section_refs": 0}
-    slabs, params, heads = seed_data.rule_rows()
+    slabs, params, heads = seed_data.rule_rows() if ay == seed_data.AY else seed_data.salary_rows(ay)
     with transaction.atomic():
         kept = write_rates(ay, slabs, params)
         counts.update(slabs=len(slabs), params=len(params))
@@ -110,5 +110,8 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         counts = seed(opts["ay"])
         self.stdout.write(self.style.SUCCESS(f"AY {opts['ay']} seeded: {counts}"))
+        for ay in seed_data.TDS_SALARY_YEARS:
+            seed(ay)
+            self.stdout.write(f"AY {ay}: the salary of TDS returns only")
         years = seed_earlier()
         self.stdout.write(f"Rates for relief u/s 89: AY {years[0]} to {years[-1]}")

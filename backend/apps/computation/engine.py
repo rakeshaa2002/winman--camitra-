@@ -235,11 +235,11 @@ class SheetDef:
         return order
 
 
-def validate_sheet(ay: str) -> list[str]:
-    """Returns configuration problems for any status (empty list = the sheet is consistent)."""
+def validate_sheet(ay: str, for_statuses=statuses.ALL_STATUSES) -> list[str]:
+    """Returns configuration problems for any of these statuses (empty list = the sheet is consistent)."""
     from .labels import problems as label_problems  # labels use this module
     problems = []
-    for status in statuses.ALL_STATUSES:
+    for status in for_statuses:
         try:
             rules = RuleSet(ay, status)
             problems += [f"{statuses.LABELS[status]}: {p}" for p in [*heads.missing(ay, status), *label_problems(SheetDef(ay, status, rules), rules)]]

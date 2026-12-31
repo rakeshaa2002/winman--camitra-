@@ -6,7 +6,8 @@ from apps.computation import picker_catalogue, section_seed, sheet_seed
 from apps.computation.engine import validate_sheet
 from apps.computation.heads import HEADS
 from apps.computation.models import SheetNode, StatusHead
-from apps.core.statuses import ALL_STATUSES, every_status
+from apps.core.statuses import ALL_STATUSES, INDIVIDUAL, every_status
+from apps.taxrules.seed_data import TDS_SALARY_YEARS
 
 OPTION_FIELDS = {
     "col": "value_col", "mirror": "mirror_col", "style": "label_style", "formula": "formula", "vis": "regime_visibility",
@@ -53,7 +54,7 @@ def seed_heads(ay: str):
 
 
 def seed(ay=sheet_seed.AY) -> int:
-    if ay != sheet_seed.AY:
+    if ay != sheet_seed.AY and ay not in TDS_SALARY_YEARS:
         raise CommandError(f"Sheet definition exists only for AY {sheet_seed.AY}")
     with transaction.atomic():
         seed_heads(ay)
@@ -89,7 +90,7 @@ def seed(ay=sheet_seed.AY) -> int:
         if stale.exists():
             stale.update(parent=None)
             stale.delete()
-        problems = validate_sheet(ay)
+        problems = validate_sheet(ay, ALL_STATUSES if ay == sheet_seed.AY else (INDIVIDUAL,))
         if problems:
             raise CommandError("Sheet is inconsistent: " + "; ".join(problems))
     return len(keys)
@@ -104,3 +105,6 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         n = seed(opts["ay"])
         self.stdout.write(self.style.SUCCESS(f"Sheet for AY {opts['ay']}: {n} nodes, formulas validated, no cycles."))
+        for ay in TDS_SALARY_YEARS:
+            if ay != opts["ay"]:
+                self.stdout.write(f"Sheet for AY {ay}: {seed(ay)} nodes, for the salary of TDS returns only")
