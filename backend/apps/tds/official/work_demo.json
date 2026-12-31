@@ -1,0 +1,633 @@
+{
+ "file": "Sahyadri Traders Pvt Ltd (Demo)",
+ "client": {
+  "name": "Sahyadri Traders Pvt Ltd (Demo)",
+  "pan": "AAACS1111A",
+  "born": "2015-04-01"
+ },
+ "fy": "2026-27",
+ "deductor": {
+  "tan": "AAAA11111A",
+  "pan": "AAACS1111A",
+  "deductor_type": "Company",
+  "name": "Sahyadri Traders Private Limited",
+  "dept_name": "SAHYADRI TRADERS PRIVATE LIMITED",
+  "door": "12/145",
+  "building": "Lake View",
+  "road": "7th Cross",
+  "area": "Jayanagar",
+  "post": "Jayanagar",
+  "city": "Bengaluru",
+  "district": "Bengaluru Urban",
+  "state": "Karnataka",
+  "pincode": "560041",
+  "mobile": "9000000001",
+  "email": "accounts@example.com",
+  "p_name": "Priya Nair",
+  "p_designation": "Director",
+  "p_door": "12/145",
+  "p_building": "Lake View",
+  "p_road": "7th Cross",
+  "p_area": "Jayanagar",
+  "p_post": "Jayanagar",
+  "p_city": "Bengaluru",
+  "p_district": "Bengaluru Urban",
+  "p_state": "Karnataka",
+  "p_pincode": "560041",
+  "p_mobile": "9000000002",
+  "p_email": "priya@example.com",
+  "p_pan": "AAAPN1111A"
+ },
+ "people": {
+  "SALARY": [
+   {
+    "empId": "234",
+    "name": "Anand Shetty",
+    "desig": "Manager",
+    "from": "01-Apr-2026",
+    "to": "31-Mar-2027",
+    "pan": "AAAPS1111A",
+    "type": "Others",
+    "panResult": "VALID PAN",
+    "panName": "Anand Shetty"
+   },
+   {
+    "empId": "452",
+    "name": "Divya Menon",
+    "desig": "Supervisor",
+    "from": "01-Apr-2026",
+    "to": "31-Mar-2027",
+    "pan": "AAAPM1111A",
+    "type": "Woman",
+    "panResult": "VALID PAN",
+    "panName": "Divya Menon"
+   },
+   {
+    "empId": "256",
+    "name": "Arun Prakash",
+    "desig": "Supervisor",
+    "from": "01-Apr-2026",
+    "to": "31-Mar-2027",
+    "pan": "AAAPP1111A",
+    "type": "Others",
+    "panResult": "VALID PAN",
+    "panName": "Arun Prakash"
+   },
+   {
+    "empId": "847",
+    "name": "Arjun Hegde",
+    "desig": "Accountant",
+    "from": "01-Apr-2026",
+    "to": "31-Mar-2027",
+    "pan": "AAAPH1111A",
+    "type": "Others",
+    "panResult": "",
+    "panName": ""
+   }
+  ],
+  "RESIDENT": [
+   {
+    "name": "Karthik Rao",
+    "pan": "AAAPR1111A",
+    "type": "Non Company",
+    "panResult": "VALID PAN",
+    "panName": "Karthik Rao"
+   },
+   {
+    "name": "Greenfield Works Pvt Ltd",
+    "pan": "AAACG1111A",
+    "type": "Company",
+    "panResult": "VALID PAN",
+    "panName": "Greenfield Works Private Limited"
+   },
+   {
+    "name": "Nandi Engineering Pvt Ltd",
+    "pan": "AAACN1111A",
+    "type": "Company",
+    "panResult": "VALID PAN",
+    "panName": "Nandi Engineering Private Limited"
+   },
+   {
+    "name": "Meera Kulkarni",
+    "pan": "AAAPK1111A",
+    "type": "Non Company",
+    "panResult": "VALID PAN",
+    "panName": "Meera Kulkarni"
+   },
+   {
+    "name": "Suresh Pai",
+    "pan": "AAAPP2222A",
+    "type": "Non Company",
+    "panResult": "VALID PAN",
+    "panName": "Manoj Kamath"
+   },
+   {
+    "name": "Modern Stationers",
+    "pan": "PAN Not Available",
+    "type": "Non Company",
+    "panResult": "",
+    "panName": ""
+   }
+  ],
+  "TCS": [
+   {
+    "name": "Kaveri Metals Pvt Ltd",
+    "pan": "AAACK1111A",
+    "type": "Company",
+    "nonRes": "No",
+    "optOut": "No",
+    "panResult": "VALID PAN",
+    "panName": "Kaveri Metals Private Limited"
+   }
+  ],
+  "NON_RESIDENT": [
+   {
+    "name": "Blue Harbour Pte Ltd",
+    "pan": "AAACB1111A",
+    "type": "01 - Company, other than domestic company",
+    "tin": "SG0000000A",
+    "faddr": "1 Example Quay, Singapore",
+    "country": "Singapore",
+    "email": "ap@example.com",
+    "contact": "+65 0000 0000",
+    "optOut": "No",
+    "panResult": "VALID PAN",
+    "panName": "Blue Harbour Pte Ltd"
+   }
+  ]
+ },
+ "returns": [
+  {
+   "form": "RESIDENT",
+   "quarter": 2,
+   "challans": [
+    {
+     "ref": "R4",
+     "date": "16-Sep-2026",
+     "section": "1023",
+     "codes": [
+      [
+       "1023",
+       28597
+      ],
+      [
+       "1024",
+       30000
+      ]
+     ],
+     "tax": 58597,
+     "interest": 3504,
+     "serial": "00005",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Partially matched"
+    },
+    {
+     "ref": "X2",
+     "date": "05-Sep-2026",
+     "section": "1029",
+     "codes": [
+      [
+       "1029",
+       150000
+      ],
+      [
+       "1002",
+       116798
+      ]
+     ],
+     "tax": 266798,
+     "interest": 1989,
+     "fee": 500,
+     "other": 458,
+     "serial": "00003",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Matched"
+    }
+   ],
+   "deductions": [
+    {
+     "ch": 1,
+     "p": 1,
+     "amount": 585970,
+     "paid": "01-Aug-2026"
+    },
+    {
+     "ch": 1,
+     "p": 2,
+     "amount": 485750,
+     "paid": "01-Aug-2026",
+     "section": "1024"
+    },
+    {
+     "ch": 2,
+     "p": 3,
+     "amount": 88930,
+     "paid": "01-Aug-2026"
+    },
+    {
+     "ch": 2,
+     "p": 4,
+     "amount": 75258,
+     "paid": "01-Aug-2026"
+    }
+   ]
+  },
+  {
+   "form": "SALARY",
+   "quarter": 2,
+   "challans": [
+    {
+     "ref": "X2",
+     "date": "05-Sep-2026",
+     "tax": 266798,
+     "interest": 1989,
+     "fee": 500,
+     "other": 458,
+     "section": "1002",
+     "codes": [
+      [
+       "1002",
+       116798
+      ],
+      [
+       "1029",
+       150000
+      ]
+     ],
+     "serial": "00003",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Matched"
+    },
+    {
+     "ref": "S3",
+     "date": "07-Oct-2026",
+     "tax": 50000,
+     "sc": 1320,
+     "cess": 1200,
+     "interest": 2548,
+     "section": "1002",
+     "serial": "00008",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": ""
+    }
+   ],
+   "deductions": [
+    {
+     "ch": 1,
+     "p": 3,
+     "amount": 50124,
+     "paid": "01-Aug-2026",
+     "tax": 5578
+    },
+    {
+     "ch": 1,
+     "p": 4,
+     "amount": 34564,
+     "paid": "01-Aug-2026",
+     "tax": 8150
+    }
+   ]
+  },
+  {
+   "form": "SALARY",
+   "quarter": 1,
+   "challans": [
+    {
+     "ref": "S1",
+     "date": "07-May-2026",
+     "tax": 19896,
+     "cess": 796,
+     "section": "1002",
+     "serial": "00011",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Matched"
+    }
+   ],
+   "deductions": [
+    {
+     "ch": 1,
+     "p": 1,
+     "amount": 150000,
+     "paid": "30-Apr-2026",
+     "tax": 12083
+    },
+    {
+     "ch": 1,
+     "p": 2,
+     "amount": 125000,
+     "paid": "30-Apr-2026",
+     "tax": 7813
+    }
+   ]
+  },
+  {
+   "form": "SALARY",
+   "quarter": 3,
+   "challans": [
+    {
+     "ref": "S4",
+     "date": "07-Dec-2026",
+     "tax": 19896,
+     "cess": 796,
+     "section": "1002",
+     "serial": "00021",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Matched"
+    }
+   ],
+   "deductions": [
+    {
+     "ch": 1,
+     "p": 1,
+     "amount": 150000,
+     "paid": "30-Nov-2026",
+     "tax": 12083
+    },
+    {
+     "ch": 1,
+     "p": 2,
+     "amount": 125000,
+     "paid": "30-Nov-2026",
+     "tax": 7813
+    }
+   ]
+  },
+  {
+   "form": "RESIDENT",
+   "quarter": 1,
+   "challans": [
+    {
+     "ref": "R1",
+     "date": "07-May-2026",
+     "section": "1027",
+     "tax": 11525,
+     "serial": "45533",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Matched"
+    },
+    {
+     "ref": "R2",
+     "date": "05-Jun-2026",
+     "section": "1009",
+     "tax": 6000,
+     "serial": "62358",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Matched"
+    },
+    {
+     "ref": "R3",
+     "date": "06-Jul-2026",
+     "section": "1024",
+     "tax": 2400,
+     "serial": "00442",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Matched"
+    }
+   ],
+   "deductions": [
+    {
+     "ch": 1,
+     "p": 1,
+     "amount": 55000,
+     "paid": "30-Apr-2026"
+    },
+    {
+     "ch": 1,
+     "p": 4,
+     "amount": 60250,
+     "paid": "30-Apr-2026"
+    },
+    {
+     "ch": 2,
+     "p": 4,
+     "amount": 60000,
+     "paid": "31-May-2026"
+    },
+    {
+     "ch": 3,
+     "p": 2,
+     "amount": 120000,
+     "paid": "20-Jun-2026"
+    }
+   ]
+  },
+  {
+   "form": "RESIDENT",
+   "quarter": 3,
+   "challans": [
+    {
+     "ref": "R6",
+     "date": "06-Nov-2026",
+     "section": "1027",
+     "tax": 1025,
+     "serial": "45601",
+     "bsr": "",
+     "minor": "Self Assessment-200",
+     "verify": ""
+    },
+    {
+     "ref": "R7",
+     "date": "07-Dec-2026",
+     "section": "1006",
+     "tax": 3000,
+     "serial": "62411",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": ""
+    }
+   ],
+   "deductions": [
+    {
+     "ch": 1,
+     "p": 1,
+     "amount": 5000,
+     "paid": "31-Oct-2026",
+     "tax": 500
+    },
+    {
+     "ch": 1,
+     "p": 3,
+     "amount": 5250,
+     "paid": "31-Oct-2026",
+     "ded": "",
+     "tax": 525,
+     "noDed": 1
+    },
+    {
+     "ch": 2,
+     "p": 4,
+     "amount": 48000,
+     "paid": "30-Nov-2026"
+    },
+    {
+     "ch": 2,
+     "p": 6,
+     "amount": 30000,
+     "paid": "30-Nov-2026",
+     "tax": 600
+    }
+   ]
+  },
+  {
+   "form": "NON_RESIDENT",
+   "quarter": 1,
+   "challans": [
+    {
+     "ref": "N1",
+     "date": "07-May-2026",
+     "tax": 200000,
+     "cess": 8000,
+     "section": "1057",
+     "serial": "00071",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Matched"
+    }
+   ],
+   "deductions": [
+    {
+     "ch": 1,
+     "p": 1,
+     "amount": 1000000,
+     "paid": "30-Apr-2026",
+     "nature": "21 - Fees for technical / included services",
+     "rateBox": 20,
+     "gross": "No",
+     "basis": "IT Act",
+     "form145": ""
+    }
+   ]
+  },
+  {
+   "form": "TCS",
+   "quarter": 1,
+   "challans": [
+    {
+     "ref": "C1",
+     "date": "06-Jun-2026",
+     "section": "1073",
+     "tax": 10000,
+     "serial": "00093",
+     "bsr": "1234567",
+     "minor": "Self Assessment-200",
+     "verify": "Matched"
+    }
+   ],
+   "deductions": [
+    {
+     "ch": 1,
+     "p": 1,
+     "amount": 500000,
+     "paid": "31-May-2026"
+    }
+   ]
+  }
+ ],
+ "order": {
+  "138Q2": [
+   "X2",
+   "S3"
+  ],
+  "140Q2": [
+   "R4",
+   "X2"
+  ]
+ },
+ "salary": [
+  {
+   "who": 1,
+   "basic": 1200000,
+   "da2": 120000,
+   "hra": 480000
+  },
+  {
+   "who": 2,
+   "basic": 1000000,
+   "arr": 100000,
+   "hra": 400000
+  }
+ ],
+ "older": {
+  "fy": "2025-26",
+  "deductor": {"branch": "NA", "std": "080", "phone": "20000001"},
+  "form": "RESIDENT",
+  "quarter": 4,
+  "challans": [
+   {
+    "ref": "O1",
+    "date": "07-Mar-2026",
+    "tax": 10000,
+    "section": "194J(b)",
+    "serial": "00131",
+    "bsr": "1234567",
+    "verify": "Matched"
+   },
+   {
+    "ref": "O2",
+    "date": "05-May-2026",
+    "tax": 4000,
+    "section": "194C",
+    "serial": "00012",
+    "bsr": "1234567",
+    "verify": "Matched"
+   }
+  ],
+  "deductions": [
+   {
+    "ch": 1,
+    "p": 1,
+    "amount": 100000,
+    "paid": "15-Feb-2026",
+    "tax": 10000
+   },
+   {
+    "ch": 2,
+    "p": 2,
+    "amount": 200000,
+    "paid": "10-Mar-2026",
+    "tax": 4000
+   }
+  ],
+  "filed": {
+   "on": "2026-05-28",
+   "ack": "DEMO-ACK-0001",
+   "prn": "DEMO-PRN-0001",
+   "processed": "2026-06-04",
+   "default": {
+    "kind": "PAY_LATE",
+    "amount": 180,
+    "challan": 2
+   }
+  },
+  "here": 1,
+  "asked": 2
+ },
+ "to_pay": {
+  "form": "TCS",
+  "quarter": 3,
+  "who": 1,
+  "amount": 100000,
+  "paid": "15-Dec-2026",
+  "section": "1073"
+ },
+ "by_pan": {
+  "purpose": "PROPERTY",
+  "day": "2026-11-10",
+  "data": {"kind_of": "BUILDING", "door": "12", "city": "Bengaluru", "state": "29", "pincode": "560001", "agreed_on": "2026-09-01", "value": 6000000, "stamp": 6500000},
+  "payee": {"name": "Meera Kulkarni", "pan": "AAAPK1111A", "address": "4 Lake Road, Bengaluru"}
+ },
+ "tasks": {
+  "fy": "2026-27",
+  "quarter": 3,
+  "form": "RESIDENT"
+ }
+}

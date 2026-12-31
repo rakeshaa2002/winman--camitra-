@@ -10,6 +10,7 @@ TDS and TCS beside income tax and GST: one client, one or more TANs, a return fo
   By PAN, without TAN  PanForm with its PanFormBuyer and PanFormRow: Form 141, and 26QB to 26QE before it (bypan/)
   What came of it      TdsFile, TdsStep, TdsStatusEvent, TdsBase (what a correction starts from), TdsDefault, TdsCertificate
   Who may do what      TdsRight
+  The workspace        TdsYearFile (one TAN in one year), TdsOpened, TdsDraft; its rows, lists and menus: TdsScreenRow, TdsListItem, TdsMenuEntry
 
 THREE RULES THE DATABASE KEEPS
   A deduction has one challan, or none yet.
@@ -65,7 +66,7 @@ PAN_IN_FILE = {PAN_MISSING: "PANNOTAVBL", PAN_APPLIED: "PANAPPLIED", PAN_INVALID
 
 UNCHECKED = "UNCHECKED"
 PAN_CHECKS = [(UNCHECKED, "Not checked"), ("VALID", "Valid"), ("INVALID", "Invalid"), ("INOPERATIVE", "Inoperative"), ("NAME_DIFFERS", "Valid, but the name differs")]
-CHALLAN_CHECKS = [(UNCHECKED, "Not checked"), ("MATCHED", "Matched"), ("PARTLY", "Partly matched"), ("NOT_FOUND", "Not found")]
+CHALLAN_CHECKS = [(UNCHECKED, "Not checked"), ("MATCHED", "Matched"), ("PARTLY", "Partially matched"), ("NOT_FOUND", "Not found")]
 EMPLOYEE_TYPES = [("O", "Others"), ("S", "Senior citizen"), ("V", "Very senior citizen"), ("W", "Woman")]
 
 
@@ -274,7 +275,7 @@ class TdsLayout(BaseModel):
 class TanRegistration(NumbersMasked, FirmScopedModel):
     masked_fields = ("tan",)
     client = models.ForeignKey("core.Client", on_delete=models.PROTECT, related_name="tans")
-    tan = models.CharField(max_length=10)
+    tan = models.CharField(max_length=10, blank=True, default="")  # empty in a draft: only the return file needs it
     branch = models.CharField(max_length=75, blank=True, default="")
     deductor_type = models.CharField(max_length=2, blank=True, default="")
     valid_from = models.DateField(null=True, blank=True)
@@ -284,7 +285,7 @@ class TanRegistration(NumbersMasked, FirmScopedModel):
 
     class Meta:
         ordering = ["client__name", "tan"]
-        constraints = [models.UniqueConstraint(fields=["firm", "tan"], name="tan_once_per_firm")]
+        constraints = [models.UniqueConstraint(fields=["firm", "tan"], condition=~Q(tan=""), name="tan_once_per_firm")]
 
     def __str__(self):
         return f"TAN of {self.client.name}"  # the number itself is kept out of logs
@@ -398,6 +399,8 @@ class Deductee(NumbersMasked, FirmScopedModel):
     employed_from = models.DateField(null=True, blank=True)
     employed_to = models.DateField(null=True, blank=True)
     employee_type = models.CharField(max_length=1, choices=EMPLOYEE_TYPES, blank=True, default="")
+    forms = models.JSONField(default=list, blank=True)  # the forms they were entered in: a payee without a deduction is still shown there
+    more = models.JSONField(default=dict, blank=True)   # what only some forms ask: permanent establishment, director, opting out
 
     class Meta:
         ordering = ["name", "id"]
@@ -1060,3 +1063,97 @@ class TdsRight(BaseModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["firm", "role", "right"], name="tds_right_once", nulls_distinct=False)]
+
+
+# ---------------------------------------------------------------- the workspace
+
+SCREENS = [("deductor", "Deductor"), ("deductee", "Deductee"), ("challan", "Challan"), ("deduction", "Deduction"), ("salary", "Salary")]
+
+
+class TdsYearFile(FirmScopedModel):
+    """What a person opens and saves: one TAN in one year, with all four forms and four quarters. It holds no figures of its own."""
+    tan = models.ForeignKey(TanRegistration, on_delete=models.CASCADE, related_name="year_files")
+    fy = models.CharField(max_length=7)
+    name = models.CharField(max_length=100, blank=True, default="")  # empty: a New File that was never saved
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [models.UniqueConstraint(fields=["tan", "fy"], name="tds_file_once")]
+
+    def __str__(self):
+        return self.name or "New File"
+
+
+class TdsOpened(models.Model):
+    """Where a user was last. It is no business record, so it leaves no line in the change log."""
+    user = models.OneToOneField("core.User", on_delete=models.CASCADE, related_name="tds_opened")
+    file = models.ForeignKey(TdsYearFile, on_delete=models.CASCADE, related_name="+")
+    purpose = models.CharField(max_length=12, choices=QUARTERLY)
+    quarter = models.PositiveSmallIntegerField(default=1)
+    screen = models.CharField(max_length=10, choices=SCREENS, default="deductor")
+    at = models.DateTimeField(auto_now=True)
+
+
+class TdsDraft(NumbersMasked, BaseModel):
+    """A column of the table that is not complete enough to be a record yet: a challan without a date, a deduction without an amount.
+    It is kept as it was typed, counts in no sum, and stands in the error list. Once the rest is there it becomes the record."""
+    ret = models.ForeignKey(TdsReturn, on_delete=models.CASCADE, related_name="drafts")
+    screen = models.CharField(max_length=10, choices=SCREENS)
+    challan = models.ForeignKey(TdsChallan, null=True, blank=True, on_delete=models.CASCADE, related_name="drafts")
+    data = models.JSONField(default=dict)
+    audit_exclude = ("data",)  # it can hold a PAN
+
+    class Meta:
+        ordering = ["id"]
+
+
+class TdsScreenRow(BaseModel):
+    """One field name at the left of a screen. What it does is in `flags`, with the letters of the owner's sample (official/work.json)."""
+    screen = models.CharField(max_length=10, choices=SCREENS)
+    purpose = models.CharField(max_length=12, choices=QUARTERLY, blank=True, default="")  # empty: the same in every form
+    part = models.CharField(max_length=8, blank=True, default="")  # of the Deductor screen: left, right, govt
+    position = models.PositiveSmallIntegerField()
+    key = models.CharField(max_length=20)
+    label = models.CharField(max_length=80, blank=True, default="")
+    old_label = models.CharField(max_length=80, blank=True, default="")
+    list_code = models.CharField(max_length=20, blank=True, default="")
+    shown_when = models.CharField(max_length=60, blank=True, default="")
+    flags = models.JSONField(default=dict, blank=True)
+    help = models.TextField(blank=True, default="")
+    source = models.CharField(max_length=4, blank=True, default="")
+
+    class Meta:
+        ordering = ["screen", "purpose", "part", "position"]
+        constraints = [models.UniqueConstraint(fields=["screen", "purpose", "part", "key"], name="tds_screen_row_once")]
+
+
+class TdsListItem(BaseModel):
+    """One line of a dropdown of the workspace. A line with a firm is one the firm added with F3."""
+    firm = models.ForeignKey("core.Firm", null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    list_code = models.CharField(max_length=20)
+    position = models.PositiveSmallIntegerField(default=0)
+    label = models.CharField(max_length=300)
+    code = models.CharField(max_length=40, blank=True, default="")   # what is kept and goes into the file
+    law = models.CharField(max_length=4, blank=True, default="")     # empty: under both Acts
+    source = models.CharField(max_length=4, blank=True, default="")
+
+    class Meta:
+        ordering = ["list_code", "position", "id"]
+        constraints = [models.UniqueConstraint(fields=["firm", "list_code", "law", "label"], name="tds_list_item_once", nulls_distinct=False)]
+
+
+class TdsMenuEntry(BaseModel):
+    """One entry of the menus and of the right-click menus."""
+    menu = models.CharField(max_length=24)
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.CASCADE, related_name="below")
+    position = models.PositiveSmallIntegerField()
+    label = models.CharField(max_length=160, blank=True, default="")  # empty: a line between two groups
+    key = models.CharField(max_length=20, blank=True, default="")
+    act = models.CharField(max_length=60, blank=True, default="")
+    only = models.JSONField(default=list, blank=True)     # the forms that have it; empty: all
+    flags = models.JSONField(default=dict, blank=True)
+    off = models.CharField(max_length=300, blank=True, default="")  # why it is grey
+    source = models.CharField(max_length=4, blank=True, default="")
+
+    class Meta:
+        ordering = ["menu", "position"]

@@ -61,14 +61,18 @@ class Office:
 
     def __init__(self, firm, tans=None):
         self.firm, self.today = firm, clock.today()
-        found = TanRegistration.objects.filter(firm=firm) if tans is None else tans
+        found = TanRegistration.objects.filter(firm=firm, client__unsaved=False) if tans is None else tans
         self.tans: dict[int, TanRegistration] = {t.pk: t for t in found.select_related("client", "in_charge")}
         self.all = tans is None
         self.government = {t.pk: returns.government(t) for t in self.tans.values()}
+        self._new = list(TanRegistration.objects.filter(firm=firm, client__unsaved=True).values_list("pk", flat=True)) if tans is None else []  # files nobody has saved yet
         self._days: dict = {}
 
     def _mine(self, rows, path: str = "tan"):
-        return rows.filter(**({f"{path}__firm": self.firm} if self.all else {f"{path}__in": list(self.tans)}))
+        if not self.all:
+            return rows.filter(**{f"{path}__in": list(self.tans)})
+        rows = rows.filter(**{f"{path}__firm": self.firm})
+        return rows.exclude(**{f"{path}__in": self._new}) if self._new else rows  # a short list and no join: the join took ten times as long with many TANs
 
     def last_day(self, what: str, purpose: str, period: Period, tan: int | None = None) -> dt.date | None:
         key = (what, purpose, period.start, period.end, self.government.get(tan, False))

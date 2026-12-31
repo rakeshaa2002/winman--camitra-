@@ -1,0 +1,45 @@
+{
+ "otherIncome": {"title": "Other income/House property loss", "of": "income", "list": "TD-34", "heads": ["Description", "Amount"],
+  "fixed": [
+   {"item": "bank.savings", "label": "Interest on savings bank account"},
+   {"item": "bank.fd", "label": "Interest from Bank/Post office"},
+   {"item": "dividends", "label": "Dividend income"},
+   {"item": "let.gav", "label": "House Property income", "note": "The rent received. 30% is taken off by the software."},
+   {"item": "house.interest", "label": "Interest on borrowed capital - self occupied property", "minus": true, "note": "Taken off, up to the limit of the year."},
+   {"item": "let.interest", "label": "Loss from Let-out Property", "minus": true, "note": "Taken off."}],
+  "more": [
+   {"item": "bank.rd", "label": "Interest on recurring deposits"}, {"item": "bank.other", "label": "Other interest of a bank"}, {"item": "pension", "label": "Family pension"},
+   {"item": "let.municipal", "label": "House, let out: municipal tax", "minus": true}, {"item": "other", "label": "Other income"}],
+  "notes": ["Amounts that are taken off are typed without a minus sign."]},
+ "invest": {"title": "Investment u/s 123, 124 [80C, CCC, CCD]", "old_title": "Investment u/s 80C, CCC, CCD", "of": "via", "sections": ["80C", "80CCC", "80CCD(1)", "80CCD(1B)"], "list": "TD-35", "heads": ["Description", "Amount", "Eligible deduction"],
+  "fixed": [
+   {"item": "v_ccc", "label": "80CCC: Contribution to pension fund"},
+   {"item": "v_ccd1", "label": "NPS - Employee's contribution"},
+   {"item": "v_ccd1b", "label": "Additional Deduction u/s 124(3) [80CCD(1B)]", "old": "Additional Deduction u/s 80CCD(1B)"}],
+  "sums": [
+   {"label": "Eligible deduction u/s 123 [80C]", "old": "Eligible deduction u/s 80C", "sections": ["80C"], "after": "free"},
+   {"label": "Deduction u/s 80CCD(1)", "sections": ["80CCD(1)"]},
+   {"label": "NPS Contribution by Employer u/s 124(1)(a) [80CCD(2)]", "old": "NPS Contribution by Employer u/s 80CCD(2)", "sections": ["80CCD(2)"], "counts": true}],
+  "notes": ["Type what was paid. The software applies the limits.", "The employer's NPS is typed in the window of the salary. It is allowed in the default regime too."]},
+ "medical": {"title": "126 [80D] - Medical insurance premia", "old_title": "80D - Medical insurance premia", "of": "via", "sections": ["80D"], "heads": ["Description", "Amount", "Senior citizen", "Eligible deduction"], "flag": "Senior citizen",
+  "fixed": [
+   {"item": "v_d1", "label": "Health insurance: self, spouse and children"}, {"item": "v_d2", "label": "Health insurance: parents"},
+   {"item": "v_dc1", "label": "Preventive health check-up: self and family"}, {"item": "v_dc2", "label": "Preventive health check-up: parents"},
+   {"item": "v_dm1", "label": "Medical expenses of a senior citizen: self or spouse"}, {"item": "v_dm2", "label": "Medical expenses of senior citizen parents"}],
+  "notes": ["Type what was paid. The software applies the limits."]},
+ "donation": {"title": "133 [80G] - Donations", "old_title": "80G - Donations", "of": "via", "sections": ["80G"], "heads": ["Description", "Amount", "Eligible deduction"],
+  "fixed": [
+   {"item": "v_g1", "label": "100% deduction, no limit"}, {"item": "v_g2", "label": "50% deduction, no limit"}, {"item": "v_g3", "label": "100% deduction, with limit"}, {"item": "v_g4", "label": "50% deduction, with limit"}],
+  "notes": ["An employer allows only donations that the employer's own rules cover. The employee claims the others in the own return."]},
+ "otherDed": {"title": "Other Deductions, Chapter VIII [VI A]", "old_title": "Other Deductions, Chapter VI A", "of": "via", "sections": [], "heads": ["Section", "Amount", "Severe disability / senior", "Eligible deduction"], "flag": "Severe disability / senior",
+  "fixed": [
+   {"item": "v_dd", "label": "127 [80DD]", "old": "80DD"}, {"item": "v_ddb", "label": "128 [80DDB]", "old": "80DDB"}, {"item": "v_ee", "label": "130 [80EE]", "old": "80EE"},
+   {"item": "v_eea", "label": "131 [80EEA]", "old": "80EEA"}, {"item": "v_eeb", "label": "132 [80EEB]", "old": "80EEB"}, {"item": "v_gg", "label": "134 [80GG]", "old": "80GG"},
+   {"item": "v_gga", "label": "135 [80GGA]", "old": "80GGA"}, {"item": "v_ggc", "label": "137 [80GGC]", "old": "80GGC"}, {"item": "v_rrb", "label": "80RRB"}, {"item": "v_qqb", "label": "80QQB"}, {"item": "v_u", "label": "154 [80U]", "old": "80U"}],
+  "not_here": ["80C", "80CCC", "80CCD(1)", "80CCD(1B)", "80CCD(2)", "80D", "80E", "80G", "80TTA", "80TTB"],
+  "notes": ["For 127 [80DD] and 154 [80U] the deduction is a fixed sum: write Yes in Amount. For 134 [80GG] type the rent paid."],
+  "old_notes": ["For 80DD and 80U the deduction is a fixed sum: write Yes in Amount. For 80GG type the rent paid."]},
+ "landlord": {"title": "Details of Landlord/Lender", "of": "parties", "heads": ["", "Name", "PAN"], "notes": ["The return has room for four landlords and four lenders. Without a PAN choose one of the words of the list in PAN."]},
+ "fund": {"title": "TDS on Superannuation fund repayment", "of": "fund", "heads": ["Name of the Superannuation fund", "Date from which contributed", "Date to which contributed", "Amount repaid", "Average rate of tax", "Tax deducted on repayment"],
+  "notes": ["One fund for each employee, as the return file has it. This tax is shown in the return, and is not taken off what is still to be deducted."]}
+}

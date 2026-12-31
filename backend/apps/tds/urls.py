@@ -6,8 +6,34 @@ from .certs import views as certs
 from .filing import views as filing
 from .firm import views as firm
 from .making import views as making
+from .work import views as work
 
 urlpatterns = [
+    path("tds/work", work.where),
+    path("tds/work/menus", work.menu),
+    path("tds/work/files", work.the_files),
+    path("tds/work/files/<str:file>", work.one_file),
+    path("tds/work/files/<str:file>/year", work.change_year),
+    path("tds/work/files/<str:file>/copy", work.copy_file),
+    path("tds/work/returns/<int:ret_id>", work.of_return),
+    path("tds/work/demo", work.the_demo),
+    path("tds/work/tans/<int:tan_id>/<str:fy>", work.of_tan),
+    path("tds/work/lists", work.own_list),
+    path("tds/work/banks", work.bank_names),
+    path("tds/work/merge", work.merge),
+    path("tds/work/lists/<int:pk>", work.one_of_list),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/errors", work.error_list),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/blank", work.blank_form),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/salary/<str:column>/<str:kind>", work.salary_window),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/copy-address", work.copy_address),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/department-name", work.department_name),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/challans/<int:challan_id>/codes", work.challan_codes),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/report/<str:kind>", work.report),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/help/<path:topic>", work.help_),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/<str:screen>/paste", work.paste),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/<str:screen>", work.one_screen),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/<str:screen>/cell", work.cell),
+    path("tds/work/<str:file>/<str:number>/<int:quarter>/<str:screen>/delete", work.delete_column),
     path("tds/tans", views.tans),
     path("tds/tans/<int:tan_id>", views.one_tan),
     path("tds/tans/<int:tan_id>/open", views.open_return),

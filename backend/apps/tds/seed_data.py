@@ -259,6 +259,7 @@ PARAMS = [  # parameter, option, from, to, value, unit, description, source
     ("remind_request_after", "", LONG_AGO, None, "1", "day", "After a request at TRACES: when to look whether the file is ready", "Setting"),
     *[(f"remind_before_{what}", str(i), LONG_AGO, None, days, "days", f"Reminder {i}, before the last day for {name}. 0: none", "Setting")
       for what, name, all_days in (("deposit", "the deposit of the tax", ("5", "1")), ("statement", "the return", ("15", "7", "1")), ("certificate", "the certificates", ("7", "1"))) for i, days in enumerate(all_days, 1)],
+    ("cess_rate", "", LONG_AGO, None, "4", "%", "Health and education cess, on the tax with the surcharge", "Finance Act"),
     ("usual_minor_head", "", LONG_AGO, None, "200", "code", "Type of payment when the deductor pays the tax of a month", "Challan ITNS 281"),
     ("demand_minor_head", "", LONG_AGO, None, "400", "code", "Type of payment when the department has raised a demand", "Challan ITNS 281"),
     ("proof_pairs", "", LONG_AGO, None, "3", "pairs", "How many PANs with their amounts TRACES asks for as a proof", "TRACES"),

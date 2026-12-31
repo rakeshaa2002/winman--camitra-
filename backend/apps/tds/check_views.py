@@ -127,6 +127,12 @@ def mark_pan(request, payee_id: int):
     return reply({**people.as_json(p), "kept": kept})
 
 
+def _only(request, held) -> list:
+    """?only: the one payee or challan that was right-clicked in the workspace; without it all of the return."""
+    only = str(request.data.get("only") or "")
+    return [x for x in held if not only or str(x.pk) == only]
+
+
 @api_view(["POST"])
 def pan_file(request, ret_id: int):
     """The result file of the portal. Without save=1 it only says what is in it."""
@@ -136,7 +142,7 @@ def pan_file(request, ret_id: int):
         lines = pan_check.read(name, raw)
     except Unreadable as exc:
         raise BusinessRuleError(str(exc), code="unreadable") from exc
-    there = list(people.of_return(ret))
+    there = _only(request, people.of_return(ret))
     if not fields.yes(request.data.get("save")):
         return reply(pan_check.compare(there, lines))
     with transaction.atomic():
@@ -149,7 +155,7 @@ def pan_file(request, ret_id: int):
 def ask_service(request, ret_id: int):
     """The next few PANs that are not checked, asked of the licensed service. The page calls again until none is left."""
     ret = _ret(request, ret_id, "PREPARE")
-    got = pan_check.ask_service(list(people.of_return(ret)))
+    got = pan_check.ask_service(_only(request, people.of_return(ret)))
     return reply({**got, "summary": pan_check.summary(list(people.of_return(ret)))})
 
 
@@ -179,8 +185,9 @@ def bank_file(request, ret_id: int):
         paid, whole = bank.read(name, raw)
     except Unreadable as exc:
         raise BusinessRuleError(str(exc), code="unreadable") from exc
-    got = bank.check(ret.tan, list(challans.of_return(ret)), paid, whole)
-    shown = {"rows": [bank.shown(r) for r in got["rows"]], "not_here": [bank.payment(x) for x in got["not_here"]], "found": len(paid)}
+    got = bank.check(ret.tan, _only(request, challans.of_return(ret)), paid, whole)
+    others = [] if request.data.get("only") else got["not_here"]  # with one challan picked, every other one of the file is "not here"
+    shown = {"rows": [bank.shown(r) for r in got["rows"]], "not_here": [bank.payment(x) for x in others], "found": len(paid)}
     if not fields.yes(request.data.get("save")):
         return reply(shown)
     with transaction.atomic():

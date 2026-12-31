@@ -10,6 +10,8 @@ from apps.core.validators import is_valid_pan, is_valid_tan
 
 DAY_FIRST = re.compile(r"^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})$")
 PLAIN = re.compile(r"^(\d{2})(\d{2})(\d{4})$")
+WORDS = re.compile(r"^(\d{1,2})[-/. ]*([A-Za-z]{3})[A-Za-z]*[-/., ]*(\d{4}|\d{2})$")
+MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
 
 def amount(value, name: str = "Amount", *, empty=Decimal(0)) -> Decimal | None:
@@ -40,7 +42,7 @@ def rate(value, name: str = "Rate") -> Decimal | None:
 
 
 def date(value, name: str = "Date", *, needed: bool = False) -> dt.date | None:
-    """2026-05-10, 10-05-2026, 10/05/26 or 10052026: the day comes first, as it is written in India."""
+    """2026-05-10, 10-05-2026, 10/05/26, 10052026, 10-May-2026 or 10 may 26: the day comes first, as it is written in India."""
     if isinstance(value, dt.datetime):
         return value.date()
     if isinstance(value, dt.date):
@@ -53,8 +55,11 @@ def date(value, name: str = "Date", *, needed: bool = False) -> dt.date | None:
     try:
         if len(text) >= 10 and text[4] == "-":
             return dt.date.fromisoformat(text[:10])
-        m = DAY_FIRST.match(text) or PLAIN.match(text)
-        d, mo, y = (int(x) for x in m.groups())
+        if w := WORDS.match(text):
+            d, mo, y = int(w[1]), MONTHS.index(w[2].lower()) + 1, int(w[3])
+        else:
+            m = DAY_FIRST.match(text) or PLAIN.match(text)
+            d, mo, y = (int(x) for x in m.groups())
         return dt.date(y + 2000 if y < 100 else y, mo, d)
     except (AttributeError, ValueError):
         raise BusinessRuleError(f"{name}: '{text[:30]}' is not a date. Write it like 10-05-2026.") from None

@@ -49,5 +49,6 @@ class Command(BaseCommand):
         Client.objects.get_or_create(firm=firm, pan="AFKPS1234Q", defaults={
             "name": "Suresh Sharma", "date_of_birth": dt.date(1966, 4, 1), "residential_status": "resident",
             "address": "Pune, Maharashtra"})
+        call_command("seed_tds_workspace", firm=firm.pk)
         self.stdout.write(self.style.SUCCESS(
             f"Demo firm ready: users 'preparer' and 'reviewer' (password: {'from DEMO_PASSWORD' if 'DEMO_PASSWORD' in os.environ else password})."))

@@ -182,10 +182,11 @@ class FirmScopedModel(BaseModel):
 
 class ClientManager(models.Manager):
     """The clients of a firm. An employee whose salary stands in a TDS return is a record of the same kind, but no client: nothing
-    that lists or finds clients finds them. Client.everyone has both."""
+    that lists or finds clients finds them. The same holds for the deductor of a TDS file that has not been saved yet. Client.everyone
+    has them all."""
 
     def get_queryset(self):
-        return super().get_queryset().filter(employee_of=None)
+        return super().get_queryset().filter(employee_of=None, unsaved=False)
 
 
 class Client(FirmScopedModel):
@@ -208,11 +209,13 @@ class Client(FirmScopedModel):
     employee_of = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="employees",
                                     help_text="An employee of this client, for the salary in its TDS returns (tds/salary.py). Their PAN is not kept here")
 
+    unsaved = models.BooleanField(default=False, help_text="Stands for the deductor of a new TDS file until it is saved for a client (tds/work/files.py)")
+
     objects = ClientManager()
     everyone = models.Manager()
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["firm", "pan"], condition=models.Q(employee_of=None), name="client_pan_unique_per_firm")]
+        constraints = [models.UniqueConstraint(fields=["firm", "pan"], condition=models.Q(employee_of=None, unsaved=False) & ~models.Q(pan=""), name="client_pan_unique_per_firm")]
         ordering = ["name"]
 
     def __str__(self):

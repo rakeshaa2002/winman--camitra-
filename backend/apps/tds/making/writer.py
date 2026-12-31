@@ -186,7 +186,7 @@ class Writer:
             self.add(DD, v, ("deductions", r.pk, f"{r.deductee.name}, {r.paid_on:%d-%m-%Y}"), payee=r.deductee, **more)
 
     def row(self, challan: int, number: int, c, r) -> tuple[dict, object, dict]:
-        ret, who, extra, facts = self.ret, r.deductee, r.extra or {}, self.facts
+        ret, who, extra, facts = self.ret, r.deductee, answers(r), self.facts
         pan, in_kind = who.pan_in_file, r.code in facts["in_kind"]
         known = pan not in WORDS
         tax, surcharge, cess, total = (ZERO, ZERO, ZERO, ZERO) if in_kind else (r.tax, r.surcharge, r.cess, r.total)
@@ -326,9 +326,16 @@ class Writer:
             "interest": sum((c.interest for c in held), ZERO), "fee": sum((c.fee for c in held), ZERO), "other": sum((c.other for c in held), ZERO), "paid": sum((c.total for c in held), ZERO),
             "elsewhere": sum((s for s in spent.values()), ZERO) - sum((r.total for r in rows if r.challan_id), ZERO), "unused": sum((b for _, b in left if b > 0), ZERO),
             "open": [{"id": c.pk, "date": c.date, "bsr": c.bsr, "serial_no": c.serial_no, "deposited": c.tax_paid, "used": spent.get(c.pk, ZERO), "balance": b} for c, b in left if b > 0]}
-        quiet = sum(1 for r in rows if self.ret.purpose in (NON_RESIDENT, TCS) and not (r.extra or {}).get("opting_out"))
+        quiet = sum(1 for r in rows if self.ret.purpose in (NON_RESIDENT, TCS) and not answers(r).get("opting_out"))
         if quiet:
             self.made.notes.append(f"Opting out of the new regime: {quiet} row{' says' if quiet == 1 else 's say'} nothing about it. The file says No there.")
+
+
+def answers(r) -> dict:
+    """The answers of a row. Where the row says nothing, those of its deductee hold."""
+    m = r.deductee.more or {}
+    known = {"opting_out": m.get("opt_out"), "resident": {"Y": "N", "N": "Y"}.get(m.get("non_res")), "pe": m.get("pe")}
+    return {**{k: v for k, v in known.items() if v}, **{k: v for k, v in (r.extra or {}).items() if v not in ("", None)}}
 
 
 def number_of(who) -> str:

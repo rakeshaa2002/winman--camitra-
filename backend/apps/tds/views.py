@@ -55,7 +55,7 @@ def tans(request):
             tan = returns.add_tan(client, request.data)
         return reply(returns.tan_json(tan), status=status.HTTP_201_CREATED)
     firm = rights.need(request)
-    rows = TanRegistration.objects.filter(firm=firm).select_related("client", "in_charge")
+    rows = TanRegistration.objects.filter(firm=firm, client__unsaved=False).select_related("client", "in_charge")
     return reply({"tans": [returns.tan_json(t) for t in rows], "types": [{"value": c.code, "label": c.name} for c in law.codes("DEDUCTOR", NEW_LAW)], "can": rights.of(request.user),
                   "users": [{"value": u.id, "label": str(u)} for u in User.objects.filter(firm=firm, is_active=True).order_by("username")]})
 

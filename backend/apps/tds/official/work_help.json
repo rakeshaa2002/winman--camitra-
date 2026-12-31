@@ -1,0 +1,126 @@
+{
+ "topics": [
+  {"key": "faq", "for": ["faq"], "title": "FAQ", "text": [
+    "Where do I begin? Fill the screens in this order: Deductor (F8), Deductee (F11), Challan (F10), Deduction (F12). Then press the e-R icon to make the return.",
+    "How do I enter a new record? Go to the first empty column and type. There is no Add button. The number of the column turns red while something is missing.",
+    "How do I save? The first time with Ctrl+S, to give the file a name. After that every change is saved by itself.",
+    "How do I change the form or the quarter? Click the form in the menu bar and choose Q1 to Q4.",
+    "What does the mark at the right end of the menu bar say? A green tick: no errors in this form and quarter. A red triangle: click it to see the errors.",
+    "Why is a cell yellow? The software filled it or worked it out. A cell that can be typed in can still be changed.",
+    "Can one challan be used in two quarters or forms? Yes. Type its date, bank branch code and serial number there once more. It is the same challan, and Balance counts every use.",
+    "Does CA Mitra file the return? No. It makes and checks the file. A person uploads it, signs and submits on the income tax website."]},
+  {"key": "salary-in", "for": ["import salary"], "title": "Import salary details", "text": [
+    "This fills the Salary screen from the income tax computation of an employee who is also a client of the firm.",
+    "Open the last quarter of the salary form, choose Import, and pick the employee. You see both records side by side and say what is taken.",
+    "Figures that were typed by hand stay unless you choose to replace them."]},
+  {"key": "salary-out", "for": ["export salary"], "title": "Export salary details", "text": [
+    "This sends the salary details of an employee to the income tax computation of the same person.",
+    "The person must be a client of the firm with the same PAN. You see both records side by side before anything is written."]},
+  {"key": "revised", "for": ["revised return", "revised"], "title": "Revised return", "text": [
+    "From the consolidated file: ask for the consolidated file at TRACES, download it, and choose it here. It is the only base that the department accepts for a correction.",
+    "From this file: only for a return that was rejected. It is made once more from the data here, as a new original return.",
+    "While a revised return is open, Revised1 stands beside the year. Only what was changed goes into the file. Forms, View Revised Return Changes shows it."]},
+  {"key": "challans-in-revised", "for": ["add challans in revised", "how to add challans"], "title": "How to add Challans in Revised return?", "text": [
+    "Open the revised return first: Revised Return in the menu bar, from the consolidated file.",
+    "Go to Challans and type the new challan in the next empty column, or download it with the blue arrow beside the title.",
+    "Go to Deductions, choose the new challan under Select Challan, and type its deductions.",
+    "Only the new challan and its deductions are sent, with everything else as it was filed."]},
+  {"key": "add-challan", "for": ["add challan"], "title": "Add Challan", "text": [
+    "A challan that is missing in a filed return can be added at TRACES itself, under Defaults, Request for Correction, if a digital signature is registered there.",
+    "The other way is a revised return: open it here, type the challan and its deductions, make the file and upload it."]},
+  {"key": "signer", "for": ["digital signer"], "title": "PDF Digital Signer", "text": [
+    "Certificates are signed on your own computer, because the token with the signature never leaves it.",
+    "Download the certificates, sign them with the program that came with your token, and bring them back under Certificates. They are then sent signed."]},
+  {"key": "merge", "for": ["pdf merge"], "title": "PDF Merge Utility", "text": [
+    "Choose two or more PDF files. They are joined into one, in the order you see. You can change the order first.",
+    "Nothing is kept: the joined file is saved on your computer."]},
+  {"key": "conso", "for": ["consolidated fvu", "consolidated"], "title": "Consolidated FVU file", "text": [
+    "It is asked for at TRACES, after login as deductor, under Statements / Payments, Request for Conso File.",
+    "TRACES wants proof first: the token number of the return, one challan and up to three PANs with their amounts. CA Mitra shows these values with a Copy button. You type the captcha.",
+    "The file is ready after some hours. Download it there, and choose it here under Revised return, From the consolidated file."]},
+  {"key": "justification", "for": ["justification", "defaults"], "title": "'Defaults' file (Justification report)", "text": [
+    "It says why the department asks for more: short payment, short deduction, interest and late fee, line by line.",
+    "Ask for it at TRACES under Defaults, Request for Justification Report Download. The proof is the same as for the consolidated file.",
+    "Choose the downloaded file here under View Justification report. Each line then shows the deduction it is about."]},
+  {"key": "certificate", "for": ["form 131", "form 16a", "form 130", "form 133", "form 27d"], "title": "Certificates", "text": [
+    "The certificate itself comes from TRACES. It can be asked for once the return is processed.",
+    "Download the zip there and bring it here: every certificate is matched with its person and can be sent by e-mail.",
+    "What CA Mitra prints itself is Part B of the salary certificate, and statements for checking. It never prints a paper that looks as if TRACES had issued it."]},
+  {"key": "transaction", "for": ["transaction based"], "title": "Transaction Based Report", "text": [
+    "TRACES has this report for deductions to non-residents. It is asked for there under Downloads.",
+    "CA Mitra opens TRACES and shows the values to type. It does not read the report yet."]},
+  {"key": "property", "for": ["sale of property", "rent of property", "virtual digital", "form 141", "26qb"], "title": "Tax deducted without a TAN", "text": [
+    "A person who buys property, pays rent or a contractor above the limit, or buys virtual digital assets deducts tax with the PAN alone.",
+    "Prepare online opens the form in CA Mitra. The software works out the tax and the last date and shows the values to type at the portal.",
+    "One form is needed for each buyer and seller. The payment is made on the portal, by you."]},
+  {"key": "filing", "for": ["online filing"], "title": "Online Filing Help", "text": [
+    "1. Make the return with Ctrl+R. The checked file ends with .fvu.",
+    "2. Open the income tax website and log in with the TAN of the deductor.",
+    "3. e-File, Income Tax Forms, File Income Tax Forms, then the TDS form. Choose the year, the quarter and the .fvu file.",
+    "4. Sign with the digital signature or with the code sent to the registered mobile, and submit. This is done by a named person.",
+    "5. Save the acknowledgement, and enter the token number here under Acknowledgement Receipt."]},
+  {"key": "correction", "for": ["online correction"], "title": "Online Correction in TRACES", "text": [
+    "Small corrections can be made at TRACES without a file: a PAN, the match of a challan, or an overbooked challan.",
+    "For most of them the digital signature must be registered at TRACES. What is changed there should be entered here too, with a revised return from the new consolidated file."]},
+  {"key": "download-challans", "for": ["download challans", "download challan"], "title": "Download Challans", "text": [
+    "Log in to the income tax website with the TAN, open e-Pay Tax, Payment History, and download the list for the dates you need.",
+    "Choose that file here. New challans are added, those already present are skipped, and those of another year are listed with the reason."]},
+  {"key": "verify", "for": ["verify challan", "verify all challans", "verify"], "title": "Verify Challan", "text": [
+    "Download the challan receipts or the list of payments from the website and choose the file here.",
+    "Bank branch code, date, serial number, amount, section and type of payment are compared. The row Challan verification result then reads Matched, Partially matched or Not found.",
+    "Click ... in that row to see each field. When a challan is changed, its result is cleared."]},
+  {"key": "excel", "for": ["excel"], "title": "How to import data from Excel?", "text": [
+    "Tools, Excel Import/Export, Export To Excel, Export format for importing. Tick with existing data if the sheet should hold what is here already.",
+    "Fill the sheets Challan and Deduction. The lists of the screen are also in the cells of the sheet. The serial number in Deduction says which challan it belongs to.",
+    "Then Import from Excel. Every row is checked and shown before anything is saved. A wrong row is not taken, and you can fix it there.",
+    "A few rows can also be copied in Excel and pasted here with Ctrl+V: one row of Excel is one column here, with the fields in the order of the screen.",
+    "For your own sheet with other headings use Tools, Format Wizard. You say once what each column is, and it is remembered."]},
+  {"key": "others", "for": ["others"], "title": "Others", "text": [
+    "Everything that is done at a website is opened in a new tab. You type the password, the captcha and the code there yourself.",
+    "CA Mitra never submits, signs or pays anything."]}
+ ],
+ "cells": {
+  "tan": "Ten characters: four letters, five digits, one letter. It can stay empty until the return file is made.",
+  "pan": "Type the PAN. If there is none, choose the entry of the list: tax is then worked out at the higher rate.",
+  "gstin": "Fifteen characters. Only if the deductor is registered under GST.",
+  "dept_name": "The name in the records of the tax department. Look the TAN up on the income tax portal, under Know TAN Details, and note here the name you see.",
+  "mobile": "Ten digits. For a number outside India type + and the country code; the row Country Code then appears.",
+  "p_mobile": "Ten digits. For a number outside India type + and the country code.",
+  "_h2": "The person who signs the statement.",
+  "deductor_type": "The category of the deductor. For a government deductor the details below must be filled.",
+  "address_changed": "Yes only if the address is not the one of the last return.",
+  "type": "Filled from the fourth letter of the PAN. It decides the rate for companies and others.",
+  "country": "The country of residence. It decides whether a treaty rate can apply.",
+  "optOut": "Yes: the person has given up the default regime and uses the old rates.",
+  "panResult": "Right-click the column to check one PAN or all PANs.",
+  "panName": "The name that belongs to the PAN. It turns red when it differs from the name typed above.",
+  "date": "The day on which the bank took the tax. 1/8/26, 01-08-2026 and 1 aug 26 are all understood.",
+  "serial": "Five digits from the challan. For a book entry: the serial number of the DDO.",
+  "bsr": "Seven digits from the challan. F3 adds the code to the list.",
+  "section": "The section or code of the payment. A new deduction takes it from the challan.",
+  "minor": "By the tax payer, or on a demand of the department. Filled when the date is typed. An office of the Central or a State Government that pays by book entry empties this field: it then says Book entry, the serial number is that of the DDO, and the branch code is the receipt number of the Form 24G or its successor.",
+  "verify": "Right-click the column to check one challan or all challans. Click ... to see each field.",
+  "intAlloc": "The part of the interest that belongs to this quarter. It is the whole interest unless the challan serves several quarters.",
+  "othAlloc": "The part of Other Amount that belongs to this quarter.",
+  "party": "Choose the name. A new person is entered under Deductee (F11).",
+  "amount": "The amount paid or credited, without GST if GST is shown apart in the bill.",
+  "paid": "The day of payment or of credit, whichever comes first.",
+  "ded": "The day on which the tax was deducted. Usually the day of payment. Leave it empty only if nothing was deducted.",
+  "tax": "Worked out from amount and rate. Another amount can be typed, or another rate in the white box.",
+  "cess": "Filled where the law adds it. It can be changed.",
+  "reason": "Empty when tax was deducted at the usual rate. Without a valid PAN the software chooses the reason itself.",
+  "cert": "Ten characters from the certificate of the Assessing Officer. Needed with the reason Lower / no deduction.",
+  "cash": "Only for cash withdrawal: the amount above the limit of the year.",
+  "uin": "The number the payer gave to the declaration of the payee.",
+  "rate": "Tax divided by amount, in per cent, with four decimals.",
+  "short": "What the rate asks for, less what was deducted. A minus is an excess.",
+  "nature": "What the payment to the non-resident was for, from the official list.",
+  "gross": "Yes: the payer bears the tax, and the amount is grossed up.",
+  "basis": "Whether the rate comes from the Act or from the treaty with the country.",
+  "opt": "No means the default regime. HRA, investments and most deductions then count nothing; the employer's NPS does.",
+  "sal": "Click ... to fill it by parts: basic, allowances and HRA.",
+  "landlord": "Needed when HRA is exempt or interest on a housing loan is taken off. Click ... to fill it.",
+  "relief": "For arrears of salary. It comes from the window of the relief in the computation of this person."
+ },
+ "kinds": {"lock": "CA Mitra works this out. It cannot be typed.", "list": "Choose from the list. F4 opens it.", "window": "Click ... to fill it by parts.", "date": "Type the date as day, month, year: 1/8/26 becomes 01-Aug-2026.", "money": "Type the amount without paise.", "text": "Type the value and press Enter."}
+}

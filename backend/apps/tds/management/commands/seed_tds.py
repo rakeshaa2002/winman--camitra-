@@ -10,7 +10,7 @@ from django.db import transaction
 
 from apps.gst.management.commands.seed_gst import _put
 from apps.tds import seed_data as data
-from apps.tds.models import TdsCode, TdsDueDate, TdsForm, TdsLaw, TdsLayout, TdsParam, TdsRight, TdsRule, TdsTaskStep
+from apps.tds.models import TdsCode, TdsDueDate, TdsForm, TdsLaw, TdsLayout, TdsListItem, TdsMenuEntry, TdsParam, TdsRight, TdsRule, TdsScreenRow, TdsTaskStep
 
 OFFICIAL = Path(__file__).resolve().parents[2] / "official"
 NUMBERS = ("rate", "limit", "single_limit", "no_pan_rate")
@@ -43,6 +43,7 @@ def seed():
         found_by = {k: row.pop(k) for k in ("law", "purpose", "part", "kind", "version")}
         values = {**row, "valid_from": dt.date.fromisoformat(row["valid_from"]), "valid_to": dt.date.fromisoformat(row["valid_to"]) if row["valid_to"] else None}
         _put(TdsLayout, found_by, values)
+    _workspace()
 
 
 def _codes():
@@ -59,6 +60,30 @@ def _codes():
         elif any(getattr(row, f) != v for f, v in values.items()):
             TdsCode.objects.filter(pk=row.pk).update(**values)
     TdsCode.objects.bulk_create(new, batch_size=500)
+
+
+def _workspace():
+    """The rows, lists and menus of the workspace, from the owner's sample. What a firm added to a list (F3) has the firm on it and stays."""
+    given = json.loads((OFFICIAL / "work.json").read_text(encoding="utf-8"))
+    kept: dict = {TdsListItem: set(), TdsScreenRow: set(), TdsMenuEntry: set()}
+
+    def put(model, key: dict, values: dict):
+        _put(model, key, values)
+        kept[model].add(model.objects.get(**key).pk)
+        return key
+    for r in given["lists"]:
+        put(TdsListItem, {"firm": None, "list_code": r["list"], "law": r["law"], "label": r["label"]}, {"position": r["position"], "code": r["code"], "source": r["source"]})
+    for r in given["rows"]:
+        put(TdsScreenRow, {"screen": r["screen"], "purpose": r["purpose"], "part": r["part"], "key": r["key"]},
+            {"position": r["position"], "label": r["label"], "old_label": r["old_label"], "list_code": r["list"], "shown_when": r["when"], "flags": r["flags"], "source": r["source"]})
+    made: list = []
+    for r in given["menus"]:
+        key = {"menu": r["menu"], "parent": made[r["parent"]] if r["parent"] is not None else None, "position": r["position"]}
+        put(TdsMenuEntry, key, {"label": r["label"], "key": r["key"], "act": r["act"], "only": r["only"], "off": r["off"], "flags": r["flags"], "source": r["source"]})
+        made.append(TdsMenuEntry.objects.get(**key))
+    for model, ids in kept.items():
+        for gone in model.objects.exclude(pk__in=ids).filter(**({"firm": None} if model is TdsListItem else {})):
+            gone.delete()
 
 
 class Command(BaseCommand):

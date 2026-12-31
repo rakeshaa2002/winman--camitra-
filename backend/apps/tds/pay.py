@@ -60,6 +60,11 @@ def _whole(amount: Decimal) -> Decimal:
     return amount.quantize(RUPEE, ROUND_CEILING)
 
 
+def head_of(payee, purpose: str) -> str:
+    """The major head: the tax of a company is paid under one of its own."""
+    return "0020" if payee.kind == COMPANY and purpose != SALARY else "0021"
+
+
 def sheet(tan: TanRegistration, month: Period, today: dt.date | None = None) -> dict:
     day, fy = today or clock.today(), financial_year(month.start)
     made = list(TdsPayment.objects.filter(tan=tan, month=month.start).select_related("challan"))
@@ -79,7 +84,7 @@ def sheet(tan: TanRegistration, month: Period, today: dt.date | None = None) -> 
         late = asked.get(r.pk, ZERO) if r.pk not in charged and not r.ret.locked else ZERO
         if not (tax_open or late):
             continue
-        head = "0020" if r.deductee.kind == COMPANY and r.ret.purpose != SALARY else "0021"
+        head = head_of(r.deductee, r.ret.purpose)
         line = held.setdefault((r.ret.purpose, head), {}).setdefault(r.code, {**dict.fromkeys((*TAXES, "interest"), ZERO), "rows": [], "interest_for": []})
         if tax_open:
             line["rows"].append(r.pk)

@@ -241,6 +241,10 @@ def _without_pan(rule: TdsRule, day, firm_id, purpose: str) -> Decimal:
     return max(rule.rate, rule.no_pan_rate if rule.no_pan_rate is not None else law.need("no_pan_rate", day, firm_id))
 
 
+def rate_without_limit(rule: TdsRule, payee: Deductee, day, firm_id, purpose: str) -> Decimal:
+    return rule.rate if payee.has_pan else _without_pan(rule, day, firm_id, purpose)
+
+
 def _non_filer(rule: TdsRule, payee: Deductee, day, firm_id) -> Decimal | None:
     least = law.param("non_filer_rate", day, firm_id)
     if least is None or not payee.non_filer:

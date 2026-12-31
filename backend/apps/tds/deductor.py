@@ -6,7 +6,7 @@ from Tax Year 2026-27 post office, district, country and a contact number with i
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from apps.core import clock
 from apps.core.exceptions import BusinessRuleError
@@ -37,12 +37,13 @@ class Box:
     options: tuple = ()
     list: str = ""          # one of the official code lists
     types: tuple = ()       # asked of these deductor types only
+    must: tuple = BOTH      # under which Act a needed box is really needed: the other one's file has no place for it
 
 
 def _address(p: str) -> list[Box]:
     return [
-        Box(f"{p}door", "Door no.", needed=True), Box(f"{p}building", "Building", laws=OLD), Box(f"{p}post", "Post office", laws=NEW), Box(f"{p}road", "Road"), Box(f"{p}area", "Area"),
-        Box(f"{p}city", "City", laws=OLD, needed=True), Box(f"{p}district", "District", laws=NEW), Box(f"{p}state", "State", 2, "list", True, list="STATE"),
+        Box(f"{p}door", "Door no.", needed=True), Box(f"{p}building", "Building"), Box(f"{p}post", "Post office"), Box(f"{p}road", "Road"), Box(f"{p}area", "Area"),
+        Box(f"{p}city", "City", needed=True, must=OLD), Box(f"{p}district", "District"), Box(f"{p}state", "State", 2, "list", True, list="STATE"),
         Box(f"{p}pincode", "Pincode", 6, "digits", True), Box(f"{p}country", "Country", needed=True, laws=NEW)]
 
 
@@ -50,12 +51,13 @@ DEDUCTOR = [
     Box("pan", "PAN", 10, "pan", True), Box("pan_not_required", "PAN not required", kind="yes"), Box("gstin", "GSTIN", 15),
     Box("name", "Name", 75, needed=True), Box("dept_name", "Name as per department records", 75), Box("branch", "Branch or division", 75, laws=OLD, needed=True, hint="NA if there is none"),
     *_address(""),
-    Box("std", "STD code", 5, "digits", laws=OLD), Box("phone", "Telephone", 10, "digits", laws=OLD), Box("mobile_code", "Country code", 5, "digits", True, NEW), Box("mobile", "Contact number", 10, "digits", True, NEW),
+    Box("std", "STD code", 5, "digits", laws=OLD), Box("phone", "Telephone", 10, "digits", laws=OLD), Box("mobile_code", "Country code", 5, "digits", True, NEW), Box("mobile", "Contact number", 10, "digits", True, must=NEW),
     Box("email", "Email", 75, "email", True),
     Box("ministry", "Ministry", 3, "list", True, list="MINISTRY", types=("A", "D", "G")), Box("ministry_other", "Name of the other ministry", 150, types=("A", "D", "G")),
     Box("government_state", "State of the Government", 2, "list", True, list="STATE", types=OF_STATE),
-    Box("pao", "PAO code", 20, laws=OLD, types=OF_CENTRE + OF_STATE), Box("ddo", "DDO code", 20, laws=OLD, types=OF_CENTRE + OF_STATE),
-    Box("pao_reg", "PAO registration no.", 7, "digits", laws=OLD, types=OF_CENTRE + OF_STATE), Box("ddo_reg", "DDO registration no.", 10, laws=OLD, types=OF_CENTRE + OF_STATE),
+    # the files of 2026-27 have no place for the next four; they are kept here for the office itself
+    Box("pao", "PAO code", 20, types=OF_CENTRE + OF_STATE), Box("ddo", "DDO code", 20, types=OF_CENTRE + OF_STATE),
+    Box("pao_reg", "PAO registration no.", 7, "digits", types=OF_CENTRE + OF_STATE), Box("ddo_reg", "DDO registration no.", 10, types=OF_CENTRE + OF_STATE),
     Box("ain", "Accounts office number (AIN)", 7, "digits", types=(CENTRAL, STATE_GOVT)),
 ]
 PERSON = [
@@ -76,7 +78,9 @@ def since_last(law_code: str) -> list[Box]:
 def boxes(law_code: str, deductor_type: str) -> tuple[list[Box], list[Box]]:
     def fit(b: Box) -> bool:
         return law_code in b.laws and (not b.types or deductor_type in b.types)
-    return [b for b in DEDUCTOR if fit(b)], [b for b in PERSON if fit(b)]
+    def as_now(part) -> list[Box]:
+        return [replace(b, needed=b.needed and law_code in b.must) for b in part if fit(b)]
+    return as_now(DEDUCTOR), as_now(PERSON)
 
 
 def profile(tan: TanRegistration, fy: str) -> DeductorProfile:

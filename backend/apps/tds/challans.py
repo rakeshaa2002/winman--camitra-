@@ -38,7 +38,8 @@ def where_used(c: TdsChallan) -> dict:
 def of_return(ret: TdsReturn):
     """Those entered in this quarter of this form, and those from elsewhere that it uses."""
     own = TdsChallan.objects.filter(tan=ret.tan, fy=ret.fy, quarter=ret.quarter, purpose=ret.purpose)
-    return (own | TdsChallan.objects.filter(tan=ret.tan, deductions__ret=ret)).distinct().prefetch_related("codes", "allocations").order_by("date", "id")
+    linked = TdsChallan.objects.filter(tan=ret.tan, allocations__purpose=ret.purpose, allocations__fy=ret.fy, allocations__quarter=ret.quarter)
+    return (own | TdsChallan.objects.filter(tan=ret.tan, deductions__ret=ret) | linked).distinct().prefetch_related("codes", "allocations").order_by("date", "id")
 
 
 def as_json(c: TdsChallan, spent: Decimal, ret: TdsReturn | None = None) -> dict:
@@ -81,6 +82,8 @@ def save(tan: TanRegistration, fy: str, quarter: int, purpose: str, data: dict, 
         c.book_entry = fields.yes(data["book_entry"])
     if "minor_head" in data or new:
         c.minor_head = _listed(data.get("minor_head") or c.minor_head or "", "MINOR", c.law, "Type of payment")
+    if data.get("emptied"):  # a blank alone keeps what is there: the blank box of an Excel row is no answer
+        c.minor_head = ""
     if "major_head" in data:
         c.major_head = fields.text(data["major_head"], 4, "Major head")
     if c.bsr and c.serial_no and TdsChallan.objects.filter(tan=tan, date=c.date, bsr=c.bsr, serial_no=c.serial_no).exclude(pk=c.pk).exists():
@@ -112,15 +115,16 @@ def _listed(code: str, kind: str, law_code: str, label: str) -> str:
     return code
 
 
-def _section(tan, c: TdsChallan, given) -> str:
-    """94C or 194C: people write either."""
+def _section(tan, c: TdsChallan, given, other_forms: bool = False) -> str:
+    """94C or 194C: people write either. other_forms: a challan with several codes can serve more than one form, so those of the others count too."""
     text = str(given or "").strip().upper().replace(" ", "")
     if not text:
         return ""
     day = law.challan_day(c)
-    for s in law.sections(tan.firm_id, c.purpose, day):
-        if text in (s["code"], s["label"].upper(), s["section"].upper().replace(" ", "")):
-            return s["code"]
+    for purpose in (c.purpose, *([p for p, _ in QUARTERLY if p != c.purpose] if other_forms else ())):
+        for s in law.sections(tan.firm_id, purpose, day):
+            if text in (s["code"], s["label"].upper(), s["section"].upper().replace(" ", "")):
+                return s["code"]
     raise BusinessRuleError(f"'{text[:20]}' is not a {law.on(day).words['code'].lower()} of this form.")
 
 
@@ -130,7 +134,7 @@ def _codes(c: TdsChallan, rows: list[dict]):
     for r in rows:
         if not (r.get("code") or fields.amount(r.get("tax"), "Tax")):
             continue
-        code = _section(c.tan, c, r.get("code"))
+        code = _section(c.tan, c, r.get("code"), other_forms=len(rows) > 1)
         if not code:
             raise BusinessRuleError("Pick a payment code for each amount.")
         if code in taken:

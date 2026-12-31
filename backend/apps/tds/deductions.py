@@ -27,6 +27,7 @@ EXTRA = {  # columns that only some forms have: key -> (label, length, forms)
     "received": ("Amount received", 20, (TCS,)), "resident": ("Resident", 1, (TCS,)), "pe": ("Permanent establishment in India", 1, (TCS,)),
     "liable_to_tds": ("The buyer has to deduct TDS", 1, (TCS,)), "paid_serial": ("Challan no. of that TDS", 5, (TCS,)), "paid_to_government": ("Date on which that TDS was deposited", 10, (TCS,)),
     "cash_excess": ("Cash withdrawn above the limit", 20, ()), "note": ("Note", 200, ()),
+    "deposited": ("Tax deposited", 20, ()), "cess_typed": ("Cess typed by hand", 1, ()),
 }
 
 
@@ -139,7 +140,7 @@ def _code(ret: TdsReturn, given, day: dt.date) -> str:
     raise BusinessRuleError(f"'{text[:20]}' is not a {law.of_year(ret.fy).words['code'].lower()} of Form {law.form_of_year(ret.purpose, ret.fy).number}.", code="code")
 
 
-def _tax(ret: TdsReturn, row: TdsDeduction, given: dict, book: rates.Book):
+def _tax(ret: TdsReturn, row: TdsDeduction, given: dict, book: rates.Book, *, ask_why: bool = True):
     """The tax of the row, from what the law says or from what was typed."""
     who, day = row.deductee, row.paid_on if financial_year(row.paid_on) == ret.fy else start_of(ret.fy)
     got = rates.work_out(ret.tan, who, ret.purpose, row.code, row.amount, day, key=row.pk, book=book)
@@ -150,7 +151,7 @@ def _tax(ret: TdsReturn, row: TdsDeduction, given: dict, book: rates.Book):
         raise BusinessRuleError(f"Reason '{reason[:4]}' is not one of this form.")
     row.typed = ""
     if rate is not None and (not got.loaded or rate != got.rate):
-        if got.loaded and not reason:
+        if got.loaded and not reason and ask_why:
             raise BusinessRuleError(f"The rate is {rates.percent(got.rate or 0)} ({got.why}). Give a reason for {rates.percent(rate)}.", code="reason_needed", details={"worked_out": f"{got.rate:f}"})
         if reason == OWN_REASON and not (row.extra or {}).get("note"):
             raise BusinessRuleError("Write the reason in the note.", code="note_needed")
@@ -184,8 +185,9 @@ def _tax(ret: TdsReturn, row: TdsDeduction, given: dict, book: rates.Book):
 
 
 @transaction.atomic
-def save(ret: TdsReturn, given: list[dict]) -> dict:
-    """Many rows in one go. If one of them is wrong nothing is saved, and each wrong row says why."""
+def save(ret: TdsReturn, given: list[dict], *, ask_why: bool = True) -> dict:
+    """Many rows in one go. If one of them is wrong nothing is saved, and each wrong row says why. ask_why: a typed rate needs a reason;
+    the workspace takes it without one and shows the shortfall instead."""
     open_for_change(ret)
     if not isinstance(given, list) or not all(isinstance(g, dict) for g in given):
         raise BusinessRuleError("Send a list of rows.")
@@ -217,7 +219,7 @@ def save(ret: TdsReturn, given: list[dict]) -> dict:
     fresh = []
     for n, (i, row, g) in enumerate(sorted(rows, key=lambda x: (x[1].paid_on, x[1].pk or rates.Book.LAST, x[0]))):
         try:
-            _tax(ret, row, g, book)
+            _tax(ret, row, g, book, ask_why=ask_why)
         except BusinessRuleError as exc:
             errors[i] = _said(exc)
             continue

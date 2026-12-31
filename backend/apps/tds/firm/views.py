@@ -103,7 +103,7 @@ def task_steps(request):
 def _clients(firm) -> list[dict]:
     """The clients with a TAN, and their TANs."""
     out: dict = {}
-    for t in TanRegistration.objects.filter(firm=firm).select_related("client").order_by("client__name", "client_id", "id"):
+    for t in TanRegistration.objects.filter(firm=firm, client__unsaved=False).select_related("client").order_by("client__name", "client_id", "id"):
         out.setdefault(t.client_id, {"id": t.client_id, "name": t.client.name, "tans": []})["tans"].append({"id": t.pk, "tan": rights.masked(t.tan) + (f", {t.branch}" if t.branch else "")})
     return list(out.values())
 
