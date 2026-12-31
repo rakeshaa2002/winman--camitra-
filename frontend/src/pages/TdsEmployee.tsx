@@ -37,7 +37,7 @@ export default function TdsEmployee() {
 
   const top = (
     <div className="employee-top">
-      <div className="who"><div className="crumb-line"><Link to="/tds">TDS and TCS</Link><span>/</span><Link to={back}>{head ? `Form ${head.form}, ${head.fy}` : "The return"}</Link></div>
+      <div className="who"><div className="crumb-line"><Link to="/tds/firm">TDS and TCS</Link><span>/</span><Link to={back}>{head ? `Form ${head.form}, ${head.fy}` : "The return"}</Link></div>
         <h1>{s.name} {s.employee_id && <span className="muted small">{s.employee_id}</span>} {head?.demo && <Demo />}</h1></div>
       <div className="row">
         {can && <button className="btn sm" title="From the totals of a Form 16 to every allowance, perquisite and its calculator" onClick={async () => { setError(""); try { setPart((await tds.salaryByParts(ret, who)).row); await refresh(); } catch (x) { setError(errorText(x)); } }}>Enter every part of the salary</button>}
@@ -137,7 +137,7 @@ function Fund({ s, can, onSave }: { s: SalaryOf; can: boolean; onSave: (v: Value
 }
 
 /** The two records of one person beside each other; one fills the other only after the employee agreed. */
-function OwnReturn({ ret, who, s, can, onClose, onDone }: { ret: number; who: number; s: SalaryOf; can: boolean; onClose: () => void; onDone: () => Promise<void> }) {
+export function OwnReturn({ ret, who, s, can, onClose, onDone }: { ret: number; who: number; s: SalaryOf; can: boolean; onClose: () => void; onDone: () => Promise<void> }) {
   const q = useQuery({ queryKey: ["tds-own", ret, who, s.compare], queryFn: () => tds.ownReturn(ret, who), staleTime: 0, gcTime: 0 });
   const [way, setWay] = useState<Fill["way"]>("IN");
   const [error, setError] = useState("");

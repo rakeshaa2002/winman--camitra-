@@ -92,7 +92,7 @@ export default function TdsRates() {
   const head = (cells: string[]) => <thead><tr>{d.can.RATES && <th><input type="checkbox" aria-label="All that are not confirmed" checked={waiting.length > 0 && ticked.length === waiting.length} disabled={!waiting.length} onChange={(e) => setTicked(e.target.checked ? waiting : [])} /></th>}{[...cells, "Source", "Valid", "State"].map((c) => <th key={c}>{c}</th>)}</tr></thead>;
   return (
     <div className="stack">
-      <PageHead title="Rates and dates of TDS and TCS" way={<Link to="/tds">TDS and TCS</Link>} said={`${d.act}. The software takes every rate, limit and date from here.`}>
+      <PageHead title="Rates and dates of TDS and TCS" way={<Link to="/tds/firm">TDS and TCS</Link>} said={`${d.act}. The software takes every rate, limit and date from here.`}>
         <select className="select" aria-label="Year" value={d.fy} onChange={(e) => put({ fy: e.target.value })}>{d.years.map((y) => <option key={y.fy} value={y.fy}>{y.label}</option>)}</select>
       </PageHead>
       <TdsNav />

@@ -81,8 +81,12 @@ const query = (data: Record<string, string | number | undefined>) => {
 const changeQuery = (f: ChangeFilter) => query({ by: f.by, since: f.since, until: f.until, after_review: f.after_review ? "1" : "", page: f.page > 1 ? f.page : "" });
 
 /** Authenticated file download (the API needs the token header, so a plain link will not do). */
-export async function openFile(path: string, filename?: string, nameOfServer = false) {
-  const res = await fetch(`/api${path}`, { headers: auth.token ? { Authorization: `Token ${auth.token}` } : {} });
+export const openFile = (path: string, filename?: string, nameOfServer = false) => download(path, {}, filename, nameOfServer);
+/** Files sent, and the file made of them saved. */
+export const openForm = (path: string, form: FormData) => download(path, { method: "POST", body: form }, undefined, true);
+
+async function download(path: string, ask: RequestInit, filename?: string, nameOfServer = false) {
+  const res = await fetch(`/api${path}`, { ...ask, headers: auth.token ? { Authorization: `Token ${auth.token}` } : {} });
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

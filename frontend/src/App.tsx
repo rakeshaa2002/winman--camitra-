@@ -25,7 +25,6 @@ import GstHome from "./pages/GstHome";
 import GstIms from "./pages/GstIms";
 import GstScreen from "./pages/GstScreen";
 import Tds from "./pages/Tds";
-import TdsBring from "./pages/TdsBring";
 import TdsImport from "./pages/TdsImport";
 import TdsMany from "./pages/TdsMany";
 import TdsRates from "./pages/TdsRates";
@@ -34,7 +33,8 @@ import TdsCertList from "./pages/TdsCertList";
 import TdsPanForm from "./pages/TdsPanForm";
 import TdsStatus from "./pages/TdsStatus";
 import TdsEmployee from "./pages/TdsEmployee";
-import TdsReturn from "./pages/TdsReturn";
+import { TdsHome, TdsOfReturn, TdsOfTan } from "./pages/TdsWays";
+import TdsWork from "./pages/TdsWork";
 import TdsPay from "./pages/TdsPay";
 import TdsTan from "./pages/TdsTan";
 import TdsAudits, { TdsAuditPage } from "./pages/TdsAudit";
@@ -132,7 +132,10 @@ export default function App() {
       <Route path="/clients" element={<Private><Clients /></Private>} />
       <Route path="/clients/:id" element={<Private><ClientPage /></Private>} />
       <Route path="/gst" element={<Private><Gst /></Private>} />
-      <Route path="/tds" element={<Private><Tds /></Private>} />
+      <Route path="/tds" element={<Private><TdsHome /></Private>} />
+      <Route path="/tds/firm" element={<Private><Tds /></Private>} />
+      <Route path="/tds/firm/:id" element={<Private><TdsTan /></Private>} />
+      <Route path="/tds/:file/:form/:quarter/:screen" element={<Private><TdsWork /></Private>} />
       <Route path="/tds/tasks" element={<Private><TdsTasks /></Private>} />
       <Route path="/tds/reports" element={<Private><TdsReports /></Private>} />
       <Route path="/tds/audit" element={<Private><TdsAudits /></Private>} />
@@ -144,11 +147,11 @@ export default function App() {
       <Route path="/tds/certificates" element={<Private><TdsCertList /></Private>} />
       <Route path="/tds/import" element={<Private><TdsMany /></Private>} />
       <Route path="/tds/imports/:id" element={<Private><TdsImport /></Private>} />
-      <Route path="/tds/returns/:id/import" element={<Private><TdsBring /></Private>} />
-      <Route path="/tds/returns/:id" element={<Private><TdsReturn /></Private>} />
+      <Route path="/tds/returns/:id/import" element={<Private><TdsOfReturn win="excel" /></Private>} />
+      <Route path="/tds/returns/:id" element={<Private><TdsOfReturn /></Private>} />
       <Route path="/tds/returns/:id/salary/:who" element={<Private><TdsEmployee /></Private>} />
       <Route path="/tds/:id/payments" element={<Private><TdsPay /></Private>} />
-      <Route path="/tds/:id" element={<Private><TdsTan /></Private>} />
+      <Route path="/tds/:id" element={<Private><TdsOfTan /></Private>} />
       <Route path="/gst/annual" element={<Private><GstAnnualPipeline /></Private>} />
       <Route path="/gst/tasks" element={<Private><GstTasks /></Private>} />
       <Route path="/gst/masters/:clientId" element={<Private><GstMasters /></Private>} />

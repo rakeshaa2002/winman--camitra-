@@ -1,5 +1,5 @@
 // Who does what for the returns of a quarter, and by when.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import PageHead, { EmptyRow } from "../components/PageHead";
@@ -48,6 +48,9 @@ export default function TdsTasks() {
   const asked = { ...f, who: f.who === "all" ? "" : f.who };
   const q = useQuery({ queryKey: ["tds-tasks", asked], queryFn: () => firm.tasks(asked), placeholderData: keepPreviousData, staleTime: 0 }), d = q.data;
   const set = (k: string, v: string) => { const p = new URLSearchParams(at); if (v) p.set(k, v); else p.delete(k); if (k !== "from") p.delete("from"); setAt(p, { replace: true }); setPicked([]); };
+  // somebody without a task of their own begins with everybody's, not with an empty page
+  const nothing = !!d && !q.isPlaceholderData && !d.rows.length && !at.toString();
+  useEffect(() => { if (nothing) setAt({ who: "all" }, { replace: true }); }, [nothing]); // eslint-disable-line react-hooks/exhaustive-deps
   const change = async (ids: number[], data: Parameters<typeof firm.changeTasks>[1]) => {
     setError(""); setSaid("");
     try { await firm.changeTasks(ids, data); setPicked([]); setSkip(null); await qc.invalidateQueries({ queryKey: ["tds-tasks"] }); } catch (x) { setError(errorText(x)); }
@@ -65,7 +68,7 @@ export default function TdsTasks() {
   );
   return (
     <div className="stack">
-      <PageHead title="Tasks" said="The steps of each return, from the preparer to the reviewer." way={<Link to="/tds">TDS and TCS</Link>}>
+      <PageHead title="Tasks" said="The steps of each return, from the preparer to the reviewer." way={<Link to="/tds/firm">TDS and TCS</Link>}>
         <button className="btn" onClick={() => setOpen("steps")}>Steps</button>{may && <button className="btn primary" onClick={() => setOpen("make")}>Make the tasks of a quarter</button>}
       </PageHead>
       <TdsNav />

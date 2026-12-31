@@ -27,7 +27,7 @@ export default function TdsCertList() {
   );
   return (
     <div className="stack tds-status">
-      <PageHead title="TDS and TCS certificates" said="Who still has to get a certificate, for every filed return of the firm." way={<Link to="/tds">TDS and TCS</Link>}>
+      <PageHead title="TDS and TCS certificates" said="Who still has to get a certificate, for every filed return of the firm." way={<Link to="/tds/firm">TDS and TCS</Link>}>
         {d?.links.TRACES && <a className="btn" href={d.links.TRACES.url} target="_blank" rel="noreferrer">Open TRACES</a>}<button className="btn" disabled={!d?.total} onClick={() => file("xlsx")}>Excel</button><button className="btn" disabled={!d?.total} onClick={() => file("pdf")}>PDF</button>
       </PageHead>
       <TdsNav />

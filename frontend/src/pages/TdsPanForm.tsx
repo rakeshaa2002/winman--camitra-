@@ -22,7 +22,7 @@ export default function TdsPanForm() {
   return (
     <div className="stack tds-page pan-form">
       <header className="tds-top">
-        <div className="who"><div className="crumb-line"><Link to="/tds">TDS and TCS</Link><span>/</span><Link to="/tds/by-pan">Forms by PAN</Link></div><h1>{d.client_name} {d.demo && <Demo />}</h1></div>
+        <div className="who"><div className="crumb-line"><Link to="/tds/firm">TDS and TCS</Link><span>/</span><Link to="/tds/by-pan">Forms by PAN</Link></div><h1>{d.client_name} {d.demo && <Demo />}</h1></div>
         <div className="field-shown"><span>PAN of the payer</span><b className="as-text"><Masked number={d.pan} what="payer" id={d.id} can={d.can.PAN} /></b></div>
         <div className="field-shown"><span>Month of deduction</span><b className="as-text">{d.month_label}</b></div>
         {d.can_go_on && !d.next && d.can.PREPARE && <button className="btn sm" onClick={() => setGoing(true)}>Next instalment…</button>}

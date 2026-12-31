@@ -30,7 +30,7 @@ export default function TdsPay() {
   const [error, setError] = useState(""), [notes, setNotes] = useState<string[]>([]);
   const d = q.data, t = tan.data;
   const go = (to: string) => { setError(""); setNotes([]); setAt({ month: to }); };
-  if (q.error || tan.error) return <div className="stack"><div className="alert err">{errorText(q.error ?? tan.error)}</div><div><Link className="btn" to={`/tds/${id}`}>Back to the forms</Link></div></div>;
+  if (q.error || tan.error) return <div className="stack"><div className="alert err">{errorText(q.error ?? tan.error)}</div><div><Link className="btn" to={`/tds/firm/${id}`}>Back to the forms</Link></div></div>;
   if (!d || !t) return <div className="muted">Working it out…</div>;
   const refresh = () => Promise.all([q.refetch(), qc.invalidateQueries({ queryKey: ["tds-return"] }), qc.invalidateQueries({ queryKey: ["tds-table"] })]);
   /** Runs a step and shows the sheet as it is afterwards. */
@@ -38,7 +38,7 @@ export default function TdsPay() {
   const open = d.made.filter((p) => p.state !== "PAID"), done = d.made.filter((p) => p.state === "PAID");
   return (
     <div className="stack tds-pay" data-month={d.month}>
-      <PageHead title={<>Payment sheet {t.demo && <Demo />}</>} way={<><Link to="/tds">TDS and TCS</Link><span>/</span><Link to={`/tds/${id}?fy=${d.fy}`}>{t.client_name}</Link></>}
+      <PageHead title={<>Payment sheet {t.demo && <Demo />}</>} way={<><Link to="/tds/firm">TDS and TCS</Link><span>/</span><Link to={`/tds/firm/${id}?fy=${d.fy}`}>{t.client_name}</Link></>}
                 said={<>TAN <Masked number={t.tan} what="tan" id={id} can={d.can.PAN} />{t.branch && `, ${t.branch}`}. What has to be paid for the tax deducted in the month, ready to copy into the portal.</>}>
         <select className="select" aria-label="Year" value={d.fy} onChange={(e) => { const y = Number(e.target.value.slice(0, 4)), end = `${y + 1}-03`, now = today().slice(0, 7); go(now < end ? now : end); }}>{d.years.map((y) => <option key={y.fy} value={y.fy}>{y.label}</option>)}</select>
         <select className="select" aria-label="Month" value={d.month} onChange={(e) => go(e.target.value)}>{d.months.map((m) => <option key={m.value} value={m.value}>{m.label}{some(m.open) ? `: ${money(m.open)} open` : ""}</option>)}</select>

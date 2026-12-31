@@ -71,13 +71,13 @@ export default function Tds() {
         <div>{add || <span className="muted small">Ask somebody who may prepare returns to add the TAN.</span>}</div>
       </section>}
       {!list ? <TdsBoard /> : <div className="table-wrap"><table className="list">
-        <thead><tr><th>Client</th><th>TAN</th><th>Branch</th><th>Deductor type</th><th>In charge</th></tr></thead>
+        <thead><tr><th>Client</th><th>TAN</th><th>Branch</th><th>Deductor type</th><th>In charge</th><th /></tr></thead>
         <tbody>
-          {found.map((r) => <tr key={r.id} className="clickable" onClick={() => nav(`/tds/${r.id}`)}><td className="lead"><Link to={`/tds/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.client_name}</Link> {r.demo && <Demo />}</td><td className="nowrap">{r.tan}</td><td>{r.branch}</td><td>{r.deductor_type_label}</td><td>{r.in_charge_name}</td></tr>)}
-          {q.data && !found.length && (all.length ? <EmptyRow span={5} title="Nothing found">Try part of the name.</EmptyRow> : <EmptyRow span={5} title="No TAN entered yet" action={add}>Add the TAN of a client to begin their TDS returns.</EmptyRow>)}
+          {found.map((r) => <tr key={r.id} className="clickable" onClick={() => nav(`/tds/${r.id}`)}><td className="lead"><Link to={`/tds/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.client_name}</Link> {r.demo && <Demo />}</td><td className="nowrap">{r.tan}</td><td>{r.branch}</td><td>{r.deductor_type_label}</td><td>{r.in_charge_name}</td><td className="acts"><Link className="btn sm" to={`/tds/firm/${r.id}`} title="Branch, type, who is in charge, and all quarters" onClick={(e) => e.stopPropagation()}>Details</Link></td></tr>)}
+          {q.data && !found.length && (all.length ? <EmptyRow span={6} title="Nothing found">Try part of the name.</EmptyRow> : <EmptyRow span={6} title="No TAN entered yet" action={add}>Add the TAN of a client to begin their TDS returns.</EmptyRow>)}
         </tbody>
       </table></div>}
-      {adding && q.data && <TanForm types={q.data.types} users={q.data.users} onCancel={() => setAdding(false)} onSaved={(x) => { qc.invalidateQueries({ queryKey: ["tds-tans"] }); setAdding(false); nav(`/tds/${x.id}`); }} />}
+      {adding && q.data && <TanForm types={q.data.types} users={q.data.users} onCancel={() => setAdding(false)} onSaved={(x) => { qc.invalidateQueries({ queryKey: ["tds-tans"] }); setAdding(false); nav(`/tds/firm/${x.id}`); }} />}
     </div>
   );
 }

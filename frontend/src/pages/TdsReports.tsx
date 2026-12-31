@@ -22,7 +22,7 @@ export default function TdsReports() {
   const file = (as: FileKind) => { setError(""); firm.reportFile(String(client!.id), kind, what, as).catch((x) => setError(errorText(x))); };
   return (
     <div className="stack">
-      <PageHead title="Reports" said="For one client and year, over all TANs, forms and quarters." way={<Link to="/tds">TDS and TCS</Link>}>
+      <PageHead title="Reports" said="For one client and year, over all TANs, forms and quarters." way={<Link to="/tds/firm">TDS and TCS</Link>}>
         {(["xlsx", "pdf", "docx"] as const).map((as) => <button key={as} className="btn" disabled={!p} onClick={() => file(as)}>{{ xlsx: "Excel", pdf: "PDF", docx: "Word" }[as]}</button>)}
       </PageHead>
       <TdsNav />

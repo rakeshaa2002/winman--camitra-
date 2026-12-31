@@ -117,8 +117,9 @@ function dropOutput(out: Outputs, path: Path, block: string, index: number): Out
   return { ...out, items: { ...out.items, [at.block]: (out.items?.[at.block] ?? []).map((o, i) => (i === at.index ? { ...o, sub: dropOutput(o.sub ?? {}, rest, block, index) } : o)) } };
 }
 
-export default function ScheduleDrawer({ compId, target, onClose, onSheet }: {
+export default function ScheduleDrawer({ compId, target, onClose, onSheet, top }: {
   compId: number; target: ScheduleTarget; onClose: () => void; onSheet: (p: SheetPayload) => void;
+  /** a line above the form that can lead to another one; `leave` saves first what was typed, and says whether it may be left */ top?: (leave: () => Promise<boolean>) => React.ReactNode;
 }) {
   const [sched, setSched] = useState<SchedulePayload | null>(null);
   const [data, setData] = useState<Row>({});
@@ -273,6 +274,7 @@ export default function ScheduleDrawer({ compId, target, onClose, onSheet }: {
           {locked && <span className="badge warn">locked: computation is not in draft</span>}
           <button className="btn ghost" onClick={close} aria-label="Close">✕</button>
         </div>
+        {top?.(async () => !dirty || save())}
         {hint && <div className="alert info" role="status" style={{ margin: "10px 18px 0" }}>{hint}</div>}
         <div className="drawer-body" ref={bodyRef} key={path.map((p) => `${p.block}:${p.index}`).join("/")}>
           {!sched && !error && <div className="muted">Loading…</div>}

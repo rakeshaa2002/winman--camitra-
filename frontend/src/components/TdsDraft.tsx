@@ -17,10 +17,10 @@ function DraftPanel({ head, full, onFull, onClose }: { head: Header; full: boole
                      extra={head.can.PAN && <label className="row small nowrap"><input type="checkbox" checked={full} onChange={(e) => onFull(e.target.checked)} />Full PANs</label>} />;
 }
 
-export default function TdsDraft({ head }: { head: Header }) {
+export default function TdsDraft({ head, open = false }: { head: Header; /** the paper is there at once */ open?: boolean }) {
   const ret = head.id, qc = useQueryClient();
   const q = useQuery({ queryKey: ["tds-return", ret, "approvals"], queryFn: () => out.approvals(ret), staleTime: 0 });
-  const [paper, setPaper] = useState(false), [full, setFull] = useState(false), [form, setForm] = useState<"" | "send" | number>(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [paper, setPaper] = useState(open), [full, setFull] = useState(false), [form, setForm] = useState<"" | "send" | number>(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const d = q.data, can = head.can.PREPARE && !head.locked;
   const work = async (step: () => Promise<unknown>) => { setBusy(true); setError(""); try { await step(); setForm(""); await qc.invalidateQueries({ queryKey: ["tds-return", ret, "approvals"] }); } catch (x) { setError(errorText(x)); } finally { setBusy(false); } };
   const text = (e: React.FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget); return { v: (k: string) => String(f.get(k) ?? ""), file: (f.get("file") as File | null)?.size ? (f.get("file") as File) : null }; };

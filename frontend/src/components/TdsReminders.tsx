@@ -20,7 +20,7 @@ export default function TdsReminders() {
         <button className="btn sm" onClick={() => act(firm.remindAgain)}>Look again</button></div>
       {error && <div className="alert err" role="alert">{error}</div>}
       {rows.length > 0 && <ul>{(more ? rows : rows.slice(0, SHOWN)).map((r) => (
-        <li key={r.id} className={r.late ? "late" : ""} data-reminder={r.id}><Link to={r.link || "/tds"} className="grow">{r.text}</Link>{all && <span className="muted small nowrap">{r.to_name || "Nobody in charge"}</span>}
+        <li key={r.id} className={r.late ? "late" : ""} data-reminder={r.id}><Link to={r.link || "/tds/firm"} className="grow">{r.text}</Link>{all && <span className="muted small nowrap">{r.to_name || "Nobody in charge"}</span>}
           <button className="link-btn small" onClick={() => act(() => firm.reminderSeen(r.id))}>Mark as seen</button></li>))}</ul>}
       {rows.length > SHOWN && <button className="link-btn small" onClick={() => setMore(!more)}>{more ? "Show fewer" : `Show ${rows.length - SHOWN} more`}</button>}
       {!q.data.mail && rows.length > 0 && <div className="muted small">They are shown here only: e-mail is not set up on this installation.</div>}

@@ -17,7 +17,7 @@ export default function TdsAudits() {
   const rows = d?.rows.filter((r) => r.name.toLowerCase().includes(text.trim().toLowerCase())) ?? [];
   return (
     <div className="stack">
-      <PageHead title="Tax audit: the TDS part" said="Made from the filed returns. The figures of the books are typed, and a reviewer confirms." way={<Link to="/tds">TDS and TCS</Link>}>
+      <PageHead title="Tax audit: the TDS part" said="Made from the filed returns. The figures of the books are typed, and a reviewer confirms." way={<Link to="/tds/firm">TDS and TCS</Link>}>
         <input className="input search" aria-label="Search" placeholder="Search client" value={text} onChange={(e) => setText(e.target.value)} />
         {d && <select className="select" aria-label="Year" value={d.fy} onChange={(e) => setAt({ fy: e.target.value }, { replace: true })}>{d.years.map((y) => <option key={y.fy} value={y.fy}>{y.label}</option>)}</select>}
       </PageHead>
@@ -53,7 +53,7 @@ export function TdsAuditPage() {
   const file = (as: "xlsx" | "pdf" | "docx") => { setError(""); firm.auditFile(id, fy, as).catch((x) => setError(errorText(x))); };
   return (
     <div className="stack audit">
-      <PageHead title={<>{d.client} {d.demo && <Demo />}</>} said={`TDS part of the tax audit report, Form ${d.form}. ${d.year}.`} way={<><Link to="/tds">TDS and TCS</Link> / <Link to={`/tds/audit?fy=${fy}`}>Tax audit</Link></>}>
+      <PageHead title={<>{d.client} {d.demo && <Demo />}</>} said={`TDS part of the tax audit report, Form ${d.form}. ${d.year}.`} way={<><Link to="/tds/firm">TDS and TCS</Link> / <Link to={`/tds/audit?fy=${fy}`}>Tax audit</Link></>}>
         <button className="btn" onClick={() => file("xlsx")}>Excel</button><button className="btn" onClick={() => file("pdf")}>PDF</button><button className="btn" onClick={() => file("docx")}>Word</button>
         {d.can.REVIEW && (d.confirmed ? <button className="btn" disabled={busy} onClick={() => act(() => firm.auditStep(id, fy, "open"))}>Open again</button> : <button className="btn primary" disabled={busy} onClick={() => act(() => firm.auditStep(id, fy, "confirm"))}>Confirm</button>)}
       </PageHead>

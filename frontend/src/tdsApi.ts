@@ -92,7 +92,7 @@ export interface BankPayment { date: string | null; serial_no: string; bsr: stri
 export interface BankFile { rows: { id: number; date: string; serial_no: string; bsr: string; total: string; state: string; label: string; differs: Record<string, string> }[]; not_here: BankPayment[]; found: number; saved?: number }
 
 /** A file, and whether what is in it is saved or only shown. */
-const sent = (file: File, save: boolean) => { const f = new FormData(); f.append("file", file); if (save) f.append("save", "1"); return f; };
+const sent = (file: File, save: boolean, only?: number) => { const f = new FormData(); f.append("file", file); if (save) f.append("save", "1"); if (only) f.append("only", String(only)); return f; };
 const at = (ret: number) => `/tds/returns/${ret}`;
 /** A text about tax deducted, in the words of the return: collected, collector and collectee for TCS. All of them have the same stem. */
 export const told = (of: { purpose: string }, text: string) => of.purpose === "TCS" ? text.replace(/Deduct/g, "Collect").replace(/deduct/g, "collect") : text;
@@ -148,10 +148,10 @@ export const tds = {
   accept: (ret: number, keys: string[], reason: string) => http.post<Findings>(`${at(ret)}/findings`, { keys, reason }),
   takeBack: (ret: number, id: number) => http.del<Findings>(`${at(ret)}/findings/${id}`),
   markPan: (payee: number, state: string, name: string) => http.post<Payee & { kept: number }>(`/tds/payees/${payee}/check`, { state, name }),
-  panFile: <T>(ret: number, file: File, save: boolean) => http.upload<T>(`${at(ret)}/pans/file`, sent(file, save)),
-  askService: (ret: number) => http.post<{ done: number; left: number; error: string; summary: PanSummary }>(`${at(ret)}/pans/ask`, {}),
+  panFile: <T>(ret: number, file: File, save: boolean, only?: number) => http.upload<T>(`${at(ret)}/pans/file`, sent(file, save, only)),
+  askService: (ret: number, only?: number) => http.post<{ done: number; left: number; error: string; summary: PanSummary }>(`${at(ret)}/pans/ask`, only ? { only } : {}),
   markChallan: (ret: number, challan: number, body: { state: string } | { take: true | string[] }) => http.post<{ id: number; check_state: string }>(`${at(ret)}/challans/${challan}/check`, body),
-  bankFile: (ret: number, file: File, save: boolean) => http.upload<BankFile>(`${at(ret)}/challans/file`, sent(file, save)),
+  bankFile: (ret: number, file: File, save: boolean, only?: number) => http.upload<BankFile>(`${at(ret)}/challans/file`, sent(file, save, only)),
   paper: (ret: number, kind: string) => http.get<GstPaper>(`${at(ret)}/paper/${kind}`),
   paperFile: (ret: number, kind: string, as: "xlsx" | "docx") => openFile(`${at(ret)}/paper/${kind}?as=${as}`, "", true),
   keepPaper: (ret: number, kind: string) => http.post<TdsFile>(`${at(ret)}/paper/${kind}`, {}),

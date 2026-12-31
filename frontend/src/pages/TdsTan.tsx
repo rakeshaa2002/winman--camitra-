@@ -23,14 +23,14 @@ export default function TdsTan() {
   };
   const remove = async () => {
     if (!window.confirm("Delete this TAN? It has nothing in it that would be lost: one with challans or deductions cannot be deleted.")) return;
-    try { await tds.removeTan(id); qc.invalidateQueries({ queryKey: ["tds-tans"] }); nav("/tds"); } catch (x) { setError(errorText(x)); }
+    try { await tds.removeTan(id); qc.invalidateQueries({ queryKey: ["tds-tans"] }); nav("/tds/firm"); } catch (x) { setError(errorText(x)); }
   };
   const now = d?.years.find((y) => today() >= `${y.fy.slice(0, 4)}-04-01`)?.fy; // the year that is running: its sheet opens at this month
   if (q.error) return <div className="alert err">{errorText(q.error)}</div>;
   if (!d) return <div className="muted">Loading…</div>;
   return (
     <div className="stack">
-      <PageHead title={<>{d.client_name} {d.demo && <Demo />}</>} way={<Link to="/tds">TDS and TCS</Link>} said={<>TAN <Masked number={d.tan} what="tan" id={d.id} can={d.can.PAN} />{d.branch && `, ${d.branch}`}{d.deductor_type_label && `, ${d.deductor_type_label}`}{d.valid_to && `, until ${dmy(d.valid_to)}`}</>}>
+      <PageHead title={<>{d.client_name} {d.demo && <Demo />}</>} way={<Link to="/tds/firm">TDS and TCS</Link>} said={<>TAN <Masked number={d.tan} what="tan" id={d.id} can={d.can.PAN} />{d.branch && `, ${d.branch}`}{d.deductor_type_label && `, ${d.deductor_type_label}`}{d.valid_to && `, until ${dmy(d.valid_to)}`}</>}>
         <select className="select" aria-label="Year" value={d.fy} onChange={(e) => setAt({ fy: e.target.value })}>{d.years.map((y) => <option key={y.fy} value={y.fy}>{y.label}</option>)}</select>
         <Link className="btn" to={`/tds/${id}/payments${d.fy === now ? "" : `?month=${Number(d.fy.slice(0, 4)) + 1}-03`}`}>Payment sheet</Link>
         {d.can.PREPARE && <button className="btn" onClick={() => setDetails(true)}>TAN details</button>}

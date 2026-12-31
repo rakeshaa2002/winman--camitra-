@@ -53,7 +53,7 @@ export default function TdsByPan() {
   );
   return (
     <div className="stack tds-status">
-      <PageHead title="Forms by PAN" said="Rent, property, contracts and virtual assets: tax that a payer deducts without a TAN." way={<Link to="/tds">TDS and TCS</Link>}>{add}</PageHead>
+      <PageHead title="Forms by PAN" said="Rent, property, contracts and virtual assets: tax that a payer deducts without a TAN." way={<Link to="/tds/firm">TDS and TCS</Link>}>{add}</PageHead>
       <TdsNav />
       {q.error && <div className="alert err" role="alert">{errorText(q.error)}</div>}
       {d && <form className="row wrap ends" onSubmit={(e) => { e.preventDefault(); set("search", text.trim()); }}>

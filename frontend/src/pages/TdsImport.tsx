@@ -14,8 +14,9 @@ import type { Mode, TdsImport as Import } from "../tdsImportApi";
 
 const sum = (v: string | undefined) => inr(v ?? "0", { paise: !/\.00$|^\d+$/.test(v ?? "0") }) || "0";
 
-export default function TdsImport() {
-  const id = Number(useParams().id), nav = useNavigate(), qc = useQueryClient(), key = ["tds-import", id];
+/** In a window of the workspace the page gets the file as `of`; `onLeave` then takes the place of going back. */
+export default function TdsImport({ of, onLeave, onSaved }: { of?: number; onLeave?: () => void; onSaved?: () => void } = {}) {
+  const asked = Number(useParams().id), id = of ?? asked, nav = useNavigate(), qc = useQueryClient(), key = ["tds-import", id];
   const may = !!useQuery({ queryKey: ["tds-tans"], queryFn: tds.tans }).data?.can.PREPARE;
   const q = useQuery({ queryKey: key, queryFn: () => intake.one(id), staleTime: 0, gcTime: 0, refetchInterval: (x) => (running(x.state.data) ? 1000 : false) });
   const [error, setError] = useState("");
@@ -26,7 +27,7 @@ export default function TdsImport() {
   const [tab, setTab] = useTab(imp);
   const run = async (call: () => Promise<Import | void>) => {
     setBusy(true); setError("");
-    try { const now = await call(); if (now) { await qc.invalidateQueries({ queryKey: ["tds-import-rows", id] }); qc.setQueryData(key, now); if (now.status === "posted" || now.status === "undone") ["tds-table", "tds-return", "tds-imports"].forEach((k) => qc.removeQueries({ queryKey: [k] })); } return true; }
+    try { const now = await call(); if (now) { await qc.invalidateQueries({ queryKey: ["tds-import-rows", id] }); qc.setQueryData(key, now); if (now.status === "posted" || now.status === "undone") { ["tds-table", "tds-return", "tds-imports"].forEach((k) => qc.removeQueries({ queryKey: [k] })); onSaved?.(); } } return true; }
     catch (x) { setError(errorText(x)); return false; } finally { setBusy(false); }
   };
   const step = (what: Parameters<typeof intake.step>[1], data?: object) => run(() => intake.step(id, what, data));
@@ -37,13 +38,13 @@ export default function TdsImport() {
   const n = Object.values(o.counts ?? {}).reduce((s, of) => ({ go: s.go + (of?.add ?? 0) + (of?.change ?? 0), wrong: s.wrong + (of?.error ?? 0) }), { go: 0, wrong: 0 });
   const removes = o.removes ?? {}, takes = listed(removes);
   const mode = (m: Mode) => { if (m !== o.mode) { setWant(m); step("review", { mode: m }).then(() => setWant(null)); } }, now = want ?? o.mode;
-  const discard = () => { if (window.confirm(`Discard "${imp.name}"? Nothing of it is saved.`)) run(async () => { await intake.discard(id); nav(imp.kind === "TDS_FILE" && !imp.ret ? "/tds/import" : back); }); };
+  const discard = () => { if (window.confirm(`Discard "${imp.name}"? Nothing of it is saved.`)) run(async () => { await intake.discard(id); if (onLeave) return onLeave(); nav(imp.kind === "TDS_FILE" && !imp.ret ? "/tds/import" : back); }); };
   const back = imp.ret ? `/tds/returns/${imp.ret}/import` : "/tds/import";
   return (
     <div className="stack tds-import">
-      <PageHead title={<>{imp.name} {imp.demo && <Demo />}</>} way={<><Link to="/tds">TDS and TCS</Link> / <Link to={back}>{imp.ret ? "Import and export" : "Import return files"}</Link></>} said={<>{imp.kind_label}{imp.client_name && `. ${imp.client_name}, ${imp.tan}`}{where && `. ${where}`}. <StateOf i={imp} /></>}>
+      {onLeave ? <div className="row wrap"><b className="grow">{imp.name}. {imp.kind_label}{where && `. ${where}`}. <StateOf i={imp} /></b>{open && may && !works && <button className="btn sm" disabled={busy} onClick={discard}>Discard</button>}</div> : <PageHead title={<>{imp.name} {imp.demo && <Demo />}</>} way={<><Link to="/tds/firm">TDS and TCS</Link> / <Link to={back}>{imp.ret ? "Import and export" : "Import return files"}</Link></>} said={<>{imp.kind_label}{imp.client_name && `. ${imp.client_name}, ${imp.tan}`}{where && `. ${where}`}. <StateOf i={imp} /></>}>
         {open && may && !works && <button className="btn" disabled={busy} onClick={discard}>Discard</button>}<Link className="btn" to={back}>Back</Link>
-      </PageHead>
+      </PageHead>}
       {error && <div className="alert err" role="alert">{error}</div>}
       {!works && imp.job?.state === "FAILED" && !error && <div className="alert err" role="alert">{imp.job.error}</div>}
       {works ? <section className="card"><Progress job={imp.job} /></section>

@@ -29,7 +29,7 @@ export default function TdsMany() {
   const working = all.filter(running).length;
   return (
     <div className="stack tds-many">
-      <PageHead title="Import return files" way={<Link to="/tds">TDS and TCS</Link>} said="Bring in returns made with another software, for all clients at once. The TAN, form, year and quarter are read from each file." />
+      <PageHead title="Import return files" way={<Link to="/tds/firm">TDS and TCS</Link>} said="Bring in returns made with another software, for all clients at once. The TAN, form, year and quarter are read from each file." />
       {can && <section className="card stack">
         <FileDrop label="Choose return files" accept=".txt,.fvu,.tds,.zip" busy={busy} onFiles={bring} hint="Return input (.txt), checked file (.fvu), file from TRACES (.tds), or a zip of them. Up to 200 at once." />
         <label className="row small wrap">Password, if the files from TRACES have one<input className="input" type="password" autoComplete="off" style={{ width: 200 }} value={password} onChange={(e) => setPassword(e.target.value)} /><span className="muted">It is used once and not kept.</span></label>

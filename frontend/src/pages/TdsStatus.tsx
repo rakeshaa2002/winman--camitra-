@@ -30,7 +30,7 @@ export default function TdsStatus() {
   );
   return (
     <div className="stack tds-status">
-      <PageHead title="Status of the filed returns" said="Accepted, processed, with defaults: what TRACES says about every return of the firm." way={<Link to="/tds">TDS and TCS</Link>}>
+      <PageHead title="Status of the filed returns" said="Accepted, processed, with defaults: what TRACES says about every return of the firm." way={<Link to="/tds/firm">TDS and TCS</Link>}>
         {d?.links.TRACES && <a className="btn" href={d.links.TRACES.url} target="_blank" rel="noreferrer">Open TRACES</a>}
         <button className="btn" disabled={!d?.total} onClick={() => { setError(""); filing.statusFile(f).catch((x) => setError(errorText(x))); }}>Excel</button>
         {d?.can.PREPARE && <button className="btn primary" aria-expanded={bring} onClick={() => setBring(!bring)}>Bring in the list of TRACES</button>}
