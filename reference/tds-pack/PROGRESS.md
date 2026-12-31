@@ -17,6 +17,7 @@ Read `PROMPT.txt` first, then this file. It says what is built, how it was teste
 | 9T | Form 141 by PAN, TCS | Done. Whole test suite with it: 1,630 tests, all passed (28-12-2026). Installed on this PC on 28-12-2026. |
 | 10T | Tax audit report, the firm's view, reminders, tasks, rights, reports | Done. Full suite: 1,674 tests, 1,673 passed in the run and 1 failed (test_tds_stage2 test_c_500_rows_in_one_action took 26.3 s against its limit of 25 s while builds and browser checks ran on the same PC; run again alone it passed 3 times out of 3 in 9 to 11 s, nothing was changed for it). Installed on this PC on 28-12-2026. |
 | 11T | Final check | Done. Whole test suite with it: 1,679 tests, all passed (28-12-2026). Installed on this PC on 28-12-2026. |
+| 12T | The screens as in Winman | Done. Whole test suite with it: 1,839 tests, all passed (31-12-2026) |
 
 ## Where the code is
 
@@ -329,6 +330,73 @@ Left as they are, and why:
 Files: `backend/apps/tds/law.py`, `returns.py`, `challans.py`, `deductions.py`, `making/writer.py`; `frontend/src/tdsApi.ts`, `pages/Tds.tsx`, `pages/TdsReturn.tsx`, `pages/TdsTan.tsx`. No migration and no seeding.
 
 Tests: `tests/test_tds_known_numbers.py`, 13 tests, two of them with the official utility. All tests of income tax, GST and TDS in one run: **1,693 tests, 1,692 passed**. The one that did not is the stopwatch of `test_6_6_five_hundred_rows_are_quick` (6.8 seconds against 5, with the PC busy for the whole run; 1.9 and 3.0 seconds for the test when run by itself, twice). Its count of database questions passed (28-12-2026).
+
+## Stage 12T: the screens as in Winman
+
+The brief is `STAGE-12T-PROMPT.txt` with the sample `STAGE-12T-sample.html` (both stay on the office PC, not in the public repository). It wins over every earlier description of the TDS screens.
+
+### Built
+
+| Part | What | Where |
+|---|---|---|
+| A1 to A6 | A click on TDS opens the workspace with the file opened last, or the demo client on the first visit, or an empty New File. No TAN is needed to open or fill a screen. First save = "Create New File". Addresses `/tds/{file}/{form}/{quarter}/{screen}`. The nine pages of the firm stand behind "Firm view" | `work/files.py`, `work/demo.py`, `pages/TdsWork.tsx`, `pages/TdsWays.tsx`, `components/TdsNav.tsx`, `components/TdsDemo.tsx` |
+| B1 to B9 | Menu bar, icons, info bar, selection line, table, buttons, totals line, key line; the page never scrolls | `pages/TdsWork.tsx`, `components/TdsWorkFrame.tsx`, `TdsWorkMenu.tsx`, `tds-work.css` |
+| C1 to C12 | One turned table for deductees, challans, deductions and salary: a record is a column, the list opens in the cell, what fills itself, paste, right-click | `work/table.py`, `work/moves.py`, `components/TdsWorkTable.tsx`, `TdsWorkList.tsx` |
+| D1 to D6 | The rows of every screen, of 2026-27 and of the years before | `official/work.json` (rows of the table `TdsScreenRow`), `work/form.py`, `work/table.py`, `work/salary_screen.py` |
+| E (TD-01 to TD-35) | Every list as rows of the database | `official/work.json`, `work/lists.py` |
+| F1 to F6 | All menus and the right-click menus | `official/work.json`, `work/menus.py` |
+| G1 to G20 | Windows and reports, with Excel | `work/windows.py`, `work/papers.py`, `work/errors.py`, `work/helps.py`, `components/TdsWork{Files,Return,Online,Reports,Windows}.tsx` |
+| H1 to H12 | The windows of the salary screen | `work/salary_windows.py`, `official/work_salary.json`, `components/TdsWorkSalary.tsx` |
+| I1 to I4 | The demo client | `official/work_demo.json`, `work/demo.py` |
+
+Migrations: `core.0009`, `tds.0012`, `tds.0013`. None changes or deletes client data. After the update run `seed_taxrules`, `seed_sheet` and `seed_tds`; `seed_tds_workspace --firm N` puts the demo client into a firm (`seed --demo` does it for the demo firm; other firms use File > Open demo client).
+
+The old pages with tabs (`TdsReturn`, `TdsBring`, `TdsDeductor`, `TdsMake`, `TdsPaste`, `TdsSalary`, `TdsTable`) are gone: there is one TDS module.
+
+### Tests
+
+- `test_tds_stage12.py`: J6, J7, J8 and the demo client. `test_tds_stage12_brief.py`: J3, J4, J13, compared with the text of the brief itself (skipped where the brief is not there). `test_tds_stage12_work.py`: J2, J9 to J12, J14, J15 and what was found on the way.
+- J1, J2, J5, J7 to J9, J11, J12, J14, J15 and J17 were also done in Chrome, on a throwaway database.
+- `tests/browser/tds_journey.cjs` was rewritten for the workspace: from the login over typing, Excel, checks, draft and return file (no errors in the official utility) to approval, receipt, lock, defaults, correction, certificates and the audit report.
+- J16: all tests of income tax, GST and TDS in one run, three groups side by side: **1,839 tests, all passed** (31-12-2026). One of them (`test_public_site.py`) needed the package `whitenoise`, which was not installed on this PC; it is now.
+- Tests that were changed because the page or the data they looked at changed: `test_tds_stage2.py::test_deductor` (fields of the deductor), `test_tds_stage3.py::test_5_9...` and `test_tds_stage8.py::test_10_3_the_lines_of_form_130...` (they expected that the salary tax of 2026-27 cannot be worked out), the fixture `next_year` of `test_stage4.py` (same reason). No expected figure was changed.
+
+### Decided (say if one should be different)
+
+- A New File is a real TAN record with an empty number, on a client that is marked `unsaved` until the first save. Such clients are in no list.
+- **A.Y. 2027-28 is loaded for the salary of TDS only**, because J6 and J7 need it. Every other part of the program still refuses that year. All its rows are "CA to confirm".
+- The mark in the menu bar uses the quick checks; the full list of findings runs before the return file is made. Findings that do not stop the return stand under "Warnings".
+- PAN and TAN are shown in full inside the workspace, where they are typed, and masked everywhere else.
+- "Import 25-26 files" takes the deductor and the deductees, not the figures.
+- "Revised > From this file" says that TRACES wants its own consolidated file for a correction.
+- A Central or State Government office without a challan number: an empty Type of Payment means book entry.
+- PAO and DDO codes are kept in the file of 2026-27 too, but the official format of that year has no place for them. Post office and District have no place in the format of the years before.
+- The department's name of a payee can be noted by hand after a look at the portal. It is never made up.
+- "House Property income" takes the rent received; the 30% are taken off here. One superannuation fund for each employee.
+- Buttons that Winman does not have: "More", "Correct", "Accept warnings".
+- The demo client has no working link to a government site.
+
+### Grey in the menus
+
+- Tools > PDF Digital Signer > Sign: the token with the signature is on the user's own computer; a page in a browser cannot reach it.
+- Entries that do not belong to the form that is open (for example Form 130 while 140 is open).
+- Not grey, but not possible yet: the return file of Form 138 Quarter 4 of 2026-27. The official layout of its salary annexure is not published.
+
+### ASK: no recording showed these. They are built from the brief
+
+- the open lists of 2026-27: Section, Reason, Nature of remittance, Nature of Goods
+- the screens Deductee and Challan of 140, 144 and 143, and Salary of 138 Quarter 4, for 2026-27
+- the rows under "Details for Form 123 [12BA]" and under "Ministry Name"
+- the sub menus of: Revised return data-entry, View previous returns data, PDF Digital Signer, PDF Merge Utility, Others (Tools and Online), Open Saved Forms, Other Forms - online, Transaction Based Report, the three of Form 141 / 132, Acknowledgement Receipt, Online Correction in TRACES, Add Challan, e-Return acceptance Status, Download Challans; and the whole Help menu
+- the bulb, the last two icons, "Due dates", the entries of Search In other than All
+- the lists of Winman for 24Q, 27Q and 27EQ
+
+### CA to confirm
+
+- Slabs, rebate, standard deduction and limits of the salary of Tax Year 2026-27 (new regime and opting out), and J7: Anand Shetty with the old regime 2,11,500.
+- No PAN (J10): commission 20%, purchase of goods 5%, scrap 5%; for TCS twice the rate, at least 5%, at most 20%.
+- The two ways of counting months of interest: 120 by actual months, 180 as the department counts.
+- The section numbers and words of the 2025 Act in the lists, and every rate that is still marked under "Rates and dates".
 
 ## Decisions (tell me if one should be different)
 
