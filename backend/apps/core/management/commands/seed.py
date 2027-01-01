@@ -6,8 +6,9 @@ manage.py seed: everything a fresh database needs, safe to run again.
   3. the return forms and the questions of the ITR Info screen (seed_itr)
   4. the GST tables (seed_gst)
   5. the TDS and TCS tables (seed_tds)
-  6. validation rules
-  7. with --demo: a demo firm, a preparer and a reviewer (password from DEMO_PASSWORD, default shown below), two demo
+  6. the pages, lists and reports of the accounting part (seed_accounting)
+  7. validation rules
+  8. with --demo: a demo firm, a preparer and a reviewer (password from DEMO_PASSWORD, default shown below), two demo
      clients. Demo data only: never run --demo against a production database.
 """
 import datetime as dt
@@ -31,6 +32,7 @@ class Command(BaseCommand):
         call_command("seed_itr")
         call_command("seed_gst")
         call_command("seed_tds")
+        call_command("seed_accounting")
         from apps.documents.validation import ensure_rules
         ensure_rules()
         self.stdout.write("Validation rules ready.")
@@ -50,5 +52,6 @@ class Command(BaseCommand):
             "name": "Suresh Sharma", "date_of_birth": dt.date(1966, 4, 1), "residential_status": "resident",
             "address": "Pune, Maharashtra"})
         call_command("seed_tds_workspace", firm=firm.pk)
+        call_command("seed_accounting", demo=firm.pk)
         self.stdout.write(self.style.SUCCESS(
             f"Demo firm ready: users 'preparer' and 'reviewer' (password: {'from DEMO_PASSWORD' if 'DEMO_PASSWORD' in os.environ else password})."))

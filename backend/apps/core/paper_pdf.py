@@ -158,11 +158,11 @@ def _table(sheet: _Sheet, t: Table, size: float):
     sheet.y -= 9
 
 
-def pdf(paper: Paper, *more: Paper, foot: str = "") -> bytes:
-    """One file for one paper or for several, each beginning on a page of its own."""
+def pdf(paper: Paper, *more: Paper, foot: str = "", upright: bool = False) -> bytes:
+    """One file for one paper or for several, each beginning on a page of its own. upright: wide tables too stay on an upright page."""
     sheets = []
     for p in (paper, *more):
-        wide = any(len(t.columns) > WIDE_TABLE for t in p.tables)
+        wide = not upright and any(len(t.columns) > WIDE_TABLE for t in p.tables)
         sheet = _Sheet(LANDSCAPE if wide else PORTRAIT, p.mark)
         sheet.new()
         sheet.lines(p.title, 13, True, after=4)
@@ -171,9 +171,11 @@ def pdf(paper: Paper, *more: Paper, foot: str = "") -> bytes:
         sheet.y -= 8
         for t in p.tables:
             if t.columns:
-                _table(sheet, t, 7 if wide else 8.5)
+                _table(sheet, t, 7 if wide or len(t.columns) > WIDE_TABLE else 8.5)
             elif t.title:
                 sheet.lines(t.title, 9.5, True)
+            if t.note and not t.columns:
+                sheet.lines(t.note, 8.5, after=6)
         for line in (*p.notes, *([p.flag] if p.flag else [])):
             sheet.lines(line, 8.5)
         sheets.append(sheet)

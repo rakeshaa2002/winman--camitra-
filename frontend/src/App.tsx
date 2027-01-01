@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, auth } from "./api";
 import Login from "./pages/Login";
@@ -43,6 +43,10 @@ import TdsTasks from "./pages/TdsTasks";
 import { firm as tdsFirm } from "./tdsFirmApi";
 import type { User } from "./types";
 
+// the books of a client are a part of their own: loaded only when they are opened
+const Firm = lazy(() => import("./accounting/Firm")), Books = lazy(() => import("./accounting/Books")), Shared = lazy(() => import("./accounting/Shared")), Invite = lazy(() => import("./accounting/Invite"));
+const Portal = lazy(() => import("./accounting/Portal"));
+
 export function useMe() {
   return useQuery<User>({ queryKey: ["me"], queryFn: api.me, enabled: !!auth.token, staleTime: 300_000 });
 }
@@ -79,20 +83,26 @@ function Shell({ children }: { children: React.ReactNode }) {
     qc.clear();
     nav("/login");
   };
+  // a client, an auditor or timesheet staff: only the books they were added to
+  const outside = me.data?.role === "outside";
+  if (outside && !pathname.startsWith("/accounting")) return <Navigate to="/accounting" replace />;
   return (
     <div className="shell">
       <header className="topbar">
         <div className="brand"><span className="brand-mark">₹</span>CA Mitra</div>
         <nav ref={menu}>
+          {outside ? <NavLink to="/accounting">Accounting</NavLink> : <>
           <NavLink to="/computations">Computations</NavLink>
           <NavLink to="/clients">Clients</NavLink>
           <NavLink to="/gst">GST</NavLink>
           <NavLink to="/tds">TDS<TdsDue /></NavLink>
+          <NavLink to="/accounting">Accounting</NavLink>
           <NavLink to="/pipeline">Pipeline</NavLink>
           <NavLink to="/imports">Imports<Waited /></NavLink>
           <NavLink to="/post-filing">After filing<Alerts /></NavLink>
           <NavLink to="/reference">Where to enter</NavLink>
           <NavLink to="/settings">Settings</NavLink>
+          </>}
         </nav>
         <div className="user">
           {me.data && <span title={`${me.data.firm?.name ?? ""} · ${me.data.first_name || me.data.username} (${me.data.role})`}><span className="firm">{me.data.firm?.name} · </span>{me.data.first_name || me.data.username} ({me.data.role})</span>}
@@ -118,7 +128,7 @@ function Private({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   return (
-    <Routes>
+    <Suspense fallback={null}><Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/" element={<Navigate to="/computations" replace />} />
       <Route path="/computations" element={<Private><Computations /></Private>} />
@@ -131,6 +141,11 @@ export default function App() {
       <Route path="/post-filing" element={<Private><PostFiling /></Private>} />
       <Route path="/clients" element={<Private><Clients /></Private>} />
       <Route path="/clients/:id" element={<Private><ClientPage /></Private>} />
+      <Route path="/accounting" element={<Private><Firm /></Private>} />
+      <Route path="/accounting/:client/*" element={auth.token ? <Books /> : <Navigate to="/login" replace />} />
+      <Route path="/shared/:token" element={<Shared />} />
+      <Route path="/portal/:token" element={<Portal />} />
+      <Route path="/accounting/invite/:token" element={<Invite />} />
       <Route path="/gst" element={<Private><Gst /></Private>} />
       <Route path="/tds" element={<Private><TdsHome /></Private>} />
       <Route path="/tds/firm" element={<Private><Tds /></Private>} />
@@ -165,6 +180,6 @@ export default function App() {
       <Route path="/imports" element={<Private><Imports /></Private>} />
       <Route path="/imports/:id" element={<Private><ImportReview /></Private>} />
       <Route path="*" element={<Navigate to="/computations" replace />} />
-    </Routes>
+    </Routes></Suspense>
   );
 }

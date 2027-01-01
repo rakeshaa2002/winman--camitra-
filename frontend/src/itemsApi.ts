@@ -23,6 +23,7 @@ export type ItemPayload = {
   client: { id: number; name: string; pan: string; born: string; residence: string; address: string };
   head: { regime: string; filed: string; due: string; employer?: string; opt?: string; turn?: string; country?: string; pe?: string };
   carried: { on: string; rows: number; left: { label: string; amount: string | number; why: string }[]; ti?: number; tax?: number; changed: boolean } | null;
+  /** the lines of Part A that came from the books of the client (Accounting, Final Accounts) */ accounts: { on: string; by: string; rows: [string, string, string][]; note: string } | null;
   added?: number | null;
   /** the Form 16s read into this return */ form16: { employer: string; report: [string, string, string][] }[]; payroll: string;
   /** deductors of Form 26AS that are not in the sheet, or with another amount */ tds26as: { name: string; tan: string; amount: string; sheet: string | null }[]; tds_without_tan: boolean;

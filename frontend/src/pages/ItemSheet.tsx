@@ -154,6 +154,9 @@ export default function ItemSheet() {
         {p.tds26as.length > 0 && <div className="alert warn carried"><span>Form 26AS differs from the taxes paid here: {p.tds26as.map((x) => `${x.name || x.tan} ${inr(x.amount)}${x.sheet === null ? ", not in the sheet" : `, sheet ${inr(x.sheet)}`}`).join("; ")}.
           {p.tds_without_tan && " Some tax in the sheet has no TAN. It may be the same tax: enter its TAN first, or it is counted twice."}</span>{!locked && <button onClick={() => send([{ op: "tds" }])}>Fill from 26AS</button>}</div>}
         {p.carried && <Carried c={p.carried} ti={p.figures.ti} tax={p.figures.tax} onAgain={locked ? undefined : retake} />}
+        {p.accounts && <details className="alert info books"><summary>Final accounts came from Accounting on {p.accounts.on}, sent by {p.accounts.by}: {p.accounts.rows.length} lines for Part A-BS and Part A-P&amp;L. A draft, to be checked.</summary>
+          {p.accounts.note && <p>{p.accounts.note}.</p>}
+          <table><tbody>{p.accounts.rows.map(([side, t, v], i, all) => <tr key={t + side}><td>{i && all[i - 1][0] === side ? "" : <b>{side}</b>}</td><td>{t}</td><td style={{ textAlign: "right" }}>{inr(v)}</td></tr>)}</tbody></table></details>}
       </div>
       <div className="cols">
         <div className="wrap" ref={wrap} onKeyDown={onKeyDown}>

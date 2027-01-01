@@ -1,0 +1,1521 @@
+{
+ "series": {
+  "invoice": [
+   "INV/{year}/",
+   3
+  ],
+  "creditnote": [
+   "CN/{year}/",
+   3
+  ],
+  "receipt": [
+   "RC/{year}/",
+   3
+  ],
+  "payment": [
+   "PY/{year}/",
+   3
+  ],
+  "vendorcredit": [
+   "DN/{year}/",
+   3
+  ],
+  "journal": [
+   "JV/{year}/",
+   3
+  ],
+  "quote": [
+   "QT/{year}/",
+   3
+  ],
+  "salesorder": [
+   "SO/{year}/",
+   3
+  ],
+  "challan": [
+   "DC/{year}/",
+   3
+  ],
+  "purchaseorder": [
+   "PO/{year}/",
+   3
+  ],
+  "retainer": [
+   "RET-",
+   5
+  ],
+  "expense": [
+   "EXP-",
+   3
+  ],
+  "adjust": [
+   "SA-",
+   2
+  ],
+  "refund": [
+   "RF-",
+   3
+  ],
+  "selfinvoice": [
+   "SI/{year}/",
+   3
+  ],
+  "asset": [
+   "FA-",
+   3
+  ],
+  "transferorder": [
+   "TO-",
+   5
+  ],
+  "transfer": [
+   "CT/{year}/",
+   3
+  ]
+ },
+ "due_days": {
+  "tds": 7,
+  "tds_march": 30,
+  "gstr1": 11,
+  "gst3b": 20,
+  "bounce_notice": 30
+ },
+ "bankLayouts": {
+  "State Bank of India": [
+   "Txn Date",
+   "Value Date",
+   "Description",
+   "Ref No./Cheque No.",
+   "Debit",
+   "Credit",
+   "Balance"
+  ],
+  "HDFC Bank": [
+   "Date",
+   "Narration",
+   "Chq./Ref.No.",
+   "Value Dt",
+   "Withdrawal Amt.",
+   "Deposit Amt.",
+   "Closing Balance"
+  ],
+  "ICICI Bank": [
+   "Value Date",
+   "Transaction Date",
+   "Cheque Number",
+   "Transaction Remarks",
+   "Withdrawal Amount (INR )",
+   "Deposit Amount (INR )",
+   "Balance (INR )"
+  ],
+  "Axis Bank": [
+   "Tran Date",
+   "CHQNO",
+   "PARTICULARS",
+   "DR",
+   "CR",
+   "BAL"
+  ],
+  "Kotak Mahindra Bank": [
+   "Transaction Date",
+   "Description",
+   "Chq / Ref No.",
+   "Debit",
+   "Credit",
+   "Balance"
+  ],
+  "Canara Bank": [
+   "Txn Date",
+   "Value Date",
+   "Cheque No.",
+   "Description",
+   "Branch Code",
+   "Debit",
+   "Credit",
+   "Balance"
+  ],
+  "Bank of Baroda": [
+   "TRAN DATE",
+   "VALUE DATE",
+   "NARRATION",
+   "CHQ.NO.",
+   "WITHDRAWAL(DR)",
+   "DEPOSIT(CR)",
+   "BALANCE(INR)"
+  ],
+  "Punjab National Bank": [
+   "Transaction Date",
+   "Cheque Number",
+   "Withdrawal",
+   "Deposit",
+   "Balance",
+   "Narration"
+  ],
+  "Union Bank of India": [
+   "Date",
+   "Tran Id",
+   "Remarks",
+   "Amount(Rs.)",
+   "Balance(Rs.)"
+  ],
+  "IDFC First Bank": [
+   "Transaction Date",
+   "Value Date",
+   "Particulars",
+   "Cheque No.",
+   "Debit",
+   "Credit",
+   "Balance"
+  ]
+ },
+ "demoStatement": {
+  "name": "Demo statement of January.csv",
+  "text": "Date,Narration,Ref No,Withdrawal,Deposit,Balance\n02-01-2027,NEFT CR COASTAL OFFICES LLP,N27000211,,69040.00,\n04-01-2027,UPI DR CITY CABS,U88213,640.00,,\n05-01-2027,NEFT DR KARTHIK RAO,N27000388,49500.00,,\n05-01-2027,LOAN EMI TL00091,L0091,18875.00,,\n31-12-2026,FD INTEREST CREDIT,I00031,,1480.00,\n06-01-2027,CHQ PAID 000231,000231,152220.00,,\n"
+ },
+ "limits": {
+  "cash_day": 10000,
+  "b2c_large": 100000,
+  "msme_days": 15,
+  "abc": [
+   70,
+   90
+  ],
+  "face_value": 10,
+  "partner_interest": 12,
+  "partner_pay": {
+   "first": 600000,
+   "rate": 90,
+   "low": 300000,
+   "above": 60
+  }
+ },
+ "reportNotes": {
+  "msme": "15 days without a written agreement, else the agreed days, at most 45 (section 15, MSMED Act). Unpaid after that: the cost is allowed only in the year of payment, section 37(2)(g) of the Income-tax Act, 2025 (old section 43B(h)). Medium enterprises and traders: CA confirms.",
+  "cash10": "Cash, or a cheque that is not account payee, above Rs 10,000 to one person in one day: not allowed as an expense, section 36(4) of the Income-tax Act, 2025 (old section 40A(3)). Rs 35,000 for goods carriages. The list goes to the tax audit report.",
+  "tdsr": "Compare with the tax credit statement of the client before the ITR is filed.",
+  "selfi": "Needed for reverse charge from an unregistered supplier, section 31(3)(f) CGST, within 30 days.",
+  "log": "Every change with date, time, person, old and new figure. For a company the law wants this log since 1 April 2023, and nobody can switch it off.",
+  "g2b": "The state comes from the GSTR-2B match of CA Mitra's GST module. ITC that is not in 2B waits.",
+  "fxu": "Booked at the end of the month with a currency adjustment, and turned back on the next day.",
+  "ageing3": "Counted from the due date. A party or an invoice is marked doubtful or disputed on its own page.",
+  "exc": "Changes of posted, approved, filed or locked entries."
+ },
+ "folders": [
+  "Purchase bills",
+  "Agreements",
+  "Bank",
+  "Tax challans"
+ ],
+ "demoPapers": {
+  "folders": [
+   {
+    "name": "Purchase bills"
+   },
+   {
+    "name": "Agreements",
+    "users": [
+     "partner",
+     "reviewer"
+    ]
+   },
+   {
+    "name": "Bank"
+   },
+   {
+    "name": "Tax challans"
+   }
+  ],
+  "files": {
+   "kaveri": [
+    {
+     "name": "Rent agreement.pdf",
+     "date": "2026-04-01",
+     "by": "Priya (Partner)",
+     "folder": "Agreements",
+     "about": "vendors:Karthik Rao",
+     "text": "Up to 31-Mar-2028"
+    },
+    {
+     "name": "Loan sanction letter.pdf",
+     "date": "2026-04-10",
+     "by": "Arjun (Manager)",
+     "folder": "Bank",
+     "about": "coa:Term Loan from Bank",
+     "text": "Term loan, 10%"
+    },
+    {
+     "name": "Insurance policy.pdf",
+     "date": "2026-04-15",
+     "by": "Rahul (Article)",
+     "folder": "Purchase bills",
+     "about": "",
+     "text": "Policy year 2026-27"
+    }
+   ]
+  }
+ },
+ "prefFields": {
+  "General": [
+   {
+    "k": "basis",
+    "l": "Report Basis",
+    "t": "seg",
+    "d": "Accrual",
+    "o": [
+     "Accrual",
+     "Cash"
+    ],
+    "h": "Cash holds for the Profit and Loss only. Every report can be changed on its own page."
+   },
+   {
+    "k": "discount",
+    "l": "Do you give discounts?",
+    "t": "list",
+    "d": "At both levels",
+    "o": [
+     "At both levels",
+     "I don't give discounts",
+     "At line item level",
+     "At invoice level"
+    ]
+   },
+   {
+    "k": "adjustment",
+    "l": "Adjustment",
+    "t": "tick",
+    "d": true,
+    "h": "A row in the totals of every form"
+   },
+   {
+    "k": "shipping",
+    "l": "Shipping Charges",
+    "t": "tick",
+    "d": true,
+    "h": "A row in the totals of sales forms"
+   },
+   {
+    "k": "round",
+    "l": "Round off",
+    "t": "seg",
+    "d": true,
+    "o": [
+     "No rounding",
+     "Nearest whole number"
+    ],
+    "on": "Nearest whole number"
+   },
+   {
+    "k": "salesperson",
+    "l": "Salesperson field",
+    "t": "seg",
+    "d": true,
+    "o": [
+     "on",
+     "off"
+    ],
+    "on": "on"
+   },
+   {
+    "k": "billable",
+    "l": "Billable expenses",
+    "t": "tick",
+    "d": true,
+    "h": "A bill or expense can be charged to a customer"
+   },
+   {
+    "k": "module:Time Tracking",
+    "l": "Time Tracking",
+    "t": "tick"
+   },
+   {
+    "k": "",
+    "l": "Default account for customer advances",
+    "t": "show",
+    "s": "ar",
+    "h": "An advance stands with its party until it is used. The balance sheet shows it as Advances from customers."
+   },
+   {
+    "k": "",
+    "l": "Default account for vendor advances",
+    "t": "show",
+    "s": "ap",
+    "h": "The balance sheet shows it as Advances to suppliers."
+   },
+   {
+    "k": "copies",
+    "l": "Document copy label",
+    "t": "ticks",
+    "d": [
+     "Original for Recipient",
+     "Duplicate for Transporter",
+     "Triplicate for Supplier"
+    ],
+    "o": [
+     "Original for Recipient",
+     "Duplicate for Transporter",
+     "Triplicate for Supplier"
+    ],
+    "h": "Offered when an invoice is printed"
+   }
+  ],
+  "Items": [
+   {
+    "k": "module:Inventory",
+    "l": "Enable Inventory Tracking",
+    "t": "tick"
+   },
+   {
+    "k": "",
+    "l": "Inventory Start Date",
+    "t": "show",
+    "s": "start",
+    "must": 1
+   },
+   {
+    "k": "low_mail",
+    "l": "Notify when an item quantity drops below the reorder point",
+    "t": "tick",
+    "d": false,
+    "h": "A mail is made ready. It is never sent by itself."
+   },
+   {
+    "k": "low_mail_to",
+    "l": "Email Address",
+    "t": "text",
+    "d": ""
+   },
+   {
+    "k": "costing",
+    "l": "Inventory Valuation Method of new items",
+    "t": "seg",
+    "d": "FIFO",
+    "o": [
+     "FIFO",
+     "WAC"
+    ],
+    "h": "Items without a method of their own are worked out again when this is changed."
+   },
+   {
+    "k": "stock_stop",
+    "l": "Stop sales that make the stock negative",
+    "t": "seg",
+    "d": false,
+    "o": [
+     "Warn",
+     "Stop"
+    ],
+    "on": "Stop"
+   },
+   {
+    "k": "module:Price Lists",
+    "l": "Price Lists",
+    "t": "tick"
+   },
+   {
+    "k": "item_twice",
+    "l": "Item name may be used twice",
+    "t": "tick",
+    "d": false
+   }
+  ],
+  "Invoices": [
+   {
+    "k": "edit_sent",
+    "l": "Allow editing of Sent Invoice?",
+    "t": "tick",
+    "d": true,
+    "h": "The reason is asked and kept. Off: a sent invoice is corrected with a credit note."
+   },
+   {
+    "k": "receipts_on_invoice",
+    "l": "Associate and display expense receipts in Invoice PDF",
+    "t": "tick",
+    "d": false
+   },
+   {
+    "k": "order_no",
+    "l": "Invoice Order Number",
+    "t": "seg",
+    "d": "Use Sales Order Number",
+    "o": [
+     "Use Sales Order Number",
+     "Use Sales Order Reference Number"
+    ]
+   },
+   {
+    "k": "",
+    "l": "Notify me when a customer pays online",
+    "t": "grey",
+    "h": "Not available yet: there is no online payment in CA Mitra. The UPI code on the invoice is paid outside of it."
+   },
+   {
+    "k": "thanks",
+    "l": "\"Thank you\" mail with the receipt",
+    "t": "tick",
+    "d": false,
+    "h": "It is made ready when a payment is saved. A person sends it."
+   },
+   {
+    "k": "upi",
+    "l": "Invoice QR Code: UPI ID",
+    "t": "text",
+    "d": ""
+   },
+   {
+    "k": "terms_text",
+    "l": "Terms & Conditions",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "customer_notes",
+    "l": "Customer Notes",
+    "t": "area",
+    "d": "Thanks for your business."
+   },
+   {
+    "k": "tell:invoices",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Quotes": [
+   {
+    "k": "edit_accepted",
+    "l": "Allow editing of Accepted Quotes?",
+    "t": "tick",
+    "d": false
+   },
+   {
+    "k": "accepted",
+    "l": "Accepted quotes",
+    "t": "list",
+    "d": "No",
+    "o": [
+     "No",
+     "Create draft invoices automatically",
+     "Create invoices automatically and send them"
+    ],
+    "h": "\"Send\" means: the mail is made ready. A person sends it."
+   },
+   {
+    "k": "carry",
+    "l": "Fields taken to sales orders and invoices",
+    "t": "ticks",
+    "d": [
+     "Customer Notes",
+     "Terms & Conditions",
+     "Address"
+    ],
+    "o": [
+     "Customer Notes",
+     "Terms & Conditions",
+     "Address"
+    ]
+   },
+   {
+    "k": "notes:quotes",
+    "l": "Customer Notes",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "terms:quotes",
+    "l": "Terms & Conditions",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:quotes",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Sales Orders": [
+   {
+    "k": "so_close",
+    "l": "Close when",
+    "t": "seg",
+    "d": "invoice is created",
+    "o": [
+     "invoice is created",
+     "shipment is done",
+     "both"
+    ]
+   },
+   {
+    "k": "so_locked",
+    "l": "Restrict closed sales orders from being edited",
+    "t": "tick",
+    "d": true
+   },
+   {
+    "k": "so_names",
+    "l": "Own names of the states",
+    "t": "grid",
+    "d": [],
+    "c": [
+     [
+      "State",
+      "show"
+     ],
+     [
+      "Own name",
+      "text"
+     ]
+    ],
+    "r": [
+     "Draft",
+     "Open",
+     "Closed",
+     "Void"
+    ]
+   },
+   {
+    "k": "notes:salesorders",
+    "l": "Customer Notes",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "terms:salesorders",
+    "l": "Terms & Conditions",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:salesorders",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Bills": [
+   {
+    "k": "",
+    "l": "Default TDS level",
+    "t": "show",
+    "v": "At Transaction Level",
+    "h": "At Line Item Level: not available yet. A bill with two kinds of payment is entered as two bills."
+   },
+   {
+    "k": "bill_twice",
+    "l": "Same vendor, same number, same year",
+    "t": "seg",
+    "d": "Stop",
+    "o": [
+     "Stop",
+     "Warn"
+    ]
+   },
+   {
+    "k": "bill_nogst",
+    "l": "Bill without Input GST for a registered vendor: Warn",
+    "t": "tick",
+    "d": true
+   },
+   {
+    "k": "notes:bills",
+    "l": "Notes",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:bills",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Purchase Orders": [
+   {
+    "k": "po_close",
+    "l": "When is a purchase order closed?",
+    "t": "list",
+    "d": "When a Bill is created",
+    "a": "poClosed"
+   },
+   {
+    "k": "notes:purchaseorders",
+    "l": "Notes",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:purchaseorders",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Expenses": [
+   {
+    "k": "mileage_account",
+    "l": "Default Mileage Account",
+    "t": "account",
+    "d": "auto"
+   },
+   {
+    "k": "mileage_unit",
+    "l": "Distance in",
+    "t": "seg",
+    "d": "Kilometre",
+    "o": [
+     "Kilometre",
+     "Mile"
+    ]
+   },
+   {
+    "k": "mileage_rates",
+    "l": "Rate",
+    "t": "grid",
+    "d": [],
+    "c": [
+     [
+      "Start Date",
+      "date"
+     ],
+     [
+      "Rate",
+      "money"
+     ]
+    ],
+    "add": 1
+   },
+   {
+    "k": "cash_warn",
+    "l": "Cash payment above the limit to one person in one day: Warn",
+    "t": "tick",
+    "d": true
+   },
+   {
+    "k": "cash_limit",
+    "l": "The limit, Rs",
+    "t": "money",
+    "d": "10000"
+   },
+   {
+    "k": "tell:expenses",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Accountant": [
+   {
+    "k": "journal_twice",
+    "l": "Journals: Allow duplicate journal number",
+    "t": "tick",
+    "d": false
+   },
+   {
+    "k": "fx_monthend",
+    "l": "Currency: unrealised gain or loss at the end of month",
+    "t": "tick",
+    "d": true,
+    "h": "You are told when a month is over and open bills in a foreign currency were not valued."
+   },
+   {
+    "k": "locked",
+    "l": "Entry in a locked or filed period",
+    "t": "seg",
+    "d": "Stop",
+    "o": [
+     "Stop",
+     "Ask for the reason"
+    ],
+    "h": "With a reason only for who has the right \"Edit entries of a locked period\". It stands in the Exception Report."
+   }
+  ],
+  "Customers and Vendors": [
+   {
+    "k": "party_twice",
+    "l": "Allow duplicates for the display name",
+    "t": "tick",
+    "d": false
+   },
+   {
+    "k": "party_type",
+    "l": "Default type",
+    "t": "seg",
+    "d": "Business",
+    "o": [
+     "Business",
+     "Individual"
+    ]
+   },
+   {
+    "k": "credit_limit",
+    "l": "Credit limit",
+    "t": "seg",
+    "d": "Warn",
+    "o": [
+     "Off",
+     "Warn",
+     "Stop"
+    ]
+   },
+   {
+    "k": "",
+    "l": "GSTIN used twice",
+    "t": "show",
+    "v": "Warn",
+    "h": "The same GSTIN can belong to a second branch of the same vendor, so this only warns."
+   }
+  ],
+  "Delivery Challans": [
+   {
+    "k": "notes:challans",
+    "l": "Customer Notes",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "terms:challans",
+    "l": "Terms & Conditions",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:challans",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Recurring Invoices": [
+   {
+    "k": "notes:recinvoices",
+    "l": "Customer Notes",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "terms:recinvoices",
+    "l": "Terms & Conditions",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:recinvoices",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Payments Received": [
+   {
+    "k": "notes:receipts",
+    "l": "Notes (Internal use)",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:receipts",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Credit Notes": [
+   {
+    "k": "notes:creditnotes",
+    "l": "Customer Notes",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "terms:creditnotes",
+    "l": "Terms & Conditions",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:creditnotes",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Payments Made": [
+   {
+    "k": "notes:payments",
+    "l": "Notes (Internal use)",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:payments",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ],
+  "Vendor Credits": [
+   {
+    "k": "notes:vendorcredits",
+    "l": "Notes",
+    "t": "area",
+    "d": ""
+   },
+   {
+    "k": "tell:vendorcredits",
+    "l": "Who gets a mail when it is made, changed or approved",
+    "t": "text",
+    "d": "",
+    "h": "Mail addresses with a comma between them. The mails are made ready under Mails."
+   }
+  ]
+ },
+ "prefPages": {
+  "Delivery Challans": "challan",
+  "Recurring Invoices": "recinvoice",
+  "Payments Received": "receipt",
+  "Credit Notes": "creditnote",
+  "Payments Made": "payment",
+  "Vendor Credits": "vendorcredit",
+  "Invoices": "invoice",
+  "Quotes": "quote",
+  "Sales Orders": "salesorder",
+  "Purchase Orders": "purchaseorder"
+ },
+ "workflowFields": {
+  "Invoice": [
+   "Invoice#",
+   "Invoice Date",
+   "Due Date",
+   "Payment Terms",
+   "Order Number",
+   "Status",
+   "Total",
+   "Customer Name",
+   "Salesperson"
+  ],
+  "Quote": [
+   "Quote Number",
+   "Quote Date",
+   "Expiry Date",
+   "Status",
+   "Total",
+   "Customer Name"
+  ],
+  "Sales Order": [
+   "Sales Order#",
+   "Status",
+   "Total",
+   "Customer Name"
+  ],
+  "Credit Note": [
+   "Credit Note#",
+   "Status",
+   "Total",
+   "Customer Name"
+  ],
+  "Payment Received": [
+   "Payment#",
+   "Payment Date",
+   "Payment Mode",
+   "Status",
+   "Total",
+   "Customer Name"
+  ],
+  "Customer": [
+   "Display Name",
+   "GSTIN",
+   "Payment Terms",
+   "Email Address",
+   "Credit Limit"
+  ],
+  "Vendor": [
+   "Display Name",
+   "GSTIN",
+   "Payment Terms",
+   "Email Address"
+  ],
+  "Bill": [
+   "Bill#",
+   "Bill Date",
+   "Due Date",
+   "Status",
+   "Total",
+   "Vendor Name",
+   "Account"
+  ],
+  "Expense": [
+   "Date",
+   "Status",
+   "Total",
+   "Vendor Name",
+   "Account"
+  ],
+  "Purchase Order": [
+   "Purchase Order#",
+   "Status",
+   "Total",
+   "Vendor Name"
+  ],
+  "Payment Made": [
+   "Payment#",
+   "Payment Mode",
+   "Status",
+   "Total",
+   "Vendor Name"
+  ],
+  "Journal": [
+   "Journal#",
+   "Date",
+   "Status",
+   "Total",
+   "Account"
+  ]
+ },
+ "workflowConds": [
+  "is",
+  "is not",
+  "contains",
+  "starts with",
+  "is empty",
+  "is more than",
+  "is less than"
+ ],
+ "workflowActions": [
+  "Email alert",
+  "WhatsApp message",
+  "Field update",
+  "Make a task",
+  "Ask for approval"
+ ],
+ "exemptTypes": {
+  "Nil rated": [
+   "Rate is nil in the tariff",
+   "Item"
+  ],
+  "Exempt": [
+   "Exempt by notification",
+   "Item"
+  ],
+  "NGO": [
+   "Supply to an NGO",
+   "Customer"
+  ],
+  "Bill of Supply": [
+   "Composition or exempt client",
+   "Customer"
+  ],
+  "Overseas": [
+   "Outside India",
+   "Customer"
+  ]
+ },
+ "tdsAccounts": {
+  "rent": "1009",
+  "prof": "1027",
+  "audit": "1027",
+  "jobwork": "1024"
+ },
+ "finalPage": {
+  "itr": [
+   [
+    "lcap",
+    "L",
+    "Partners' or members' fund, or proprietor's capital"
+   ],
+   [
+    "lres",
+    "L",
+    "Reserves and surplus"
+   ],
+   [
+    "lsecb",
+    "L",
+    "Secured loans from banks"
+   ],
+   [
+    "lseco",
+    "L",
+    "Secured loans from others"
+   ],
+   [
+    "lunb",
+    "L",
+    "Unsecured loans from banks"
+   ],
+   [
+    "luno",
+    "L",
+    "Unsecured loans from others"
+   ],
+   [
+    "ldt",
+    "L",
+    "Deferred tax liability"
+   ],
+   [
+    "ladv",
+    "L",
+    "Advances from others"
+   ],
+   [
+    "lcre",
+    "L",
+    "Sundry creditors"
+   ],
+   [
+    "lint",
+    "L",
+    "Interest accrued on loans"
+   ],
+   [
+    "linc",
+    "L",
+    "Income received in advance"
+   ],
+   [
+    "lpay",
+    "L",
+    "Other payables"
+   ],
+   [
+    "ltax",
+    "L",
+    "Provision for income tax"
+   ],
+   [
+    "lprv",
+    "L",
+    "Other provisions"
+   ],
+   [
+    "agro",
+    "A",
+    "Fixed assets, gross block"
+   ],
+   [
+    "adep",
+    "A",
+    "Fixed assets, depreciation (minus)"
+   ],
+   [
+    "acwi",
+    "A",
+    "Capital work-in-progress"
+   ],
+   [
+    "alin",
+    "A",
+    "Long-term investments"
+   ],
+   [
+    "asin",
+    "A",
+    "Short-term investments"
+   ],
+   [
+    "astk",
+    "A",
+    "Inventories"
+   ],
+   [
+    "adeb",
+    "A",
+    "Sundry debtors"
+   ],
+   [
+    "abnk",
+    "A",
+    "Balance with banks"
+   ],
+   [
+    "acsh",
+    "A",
+    "Cash in hand"
+   ],
+   [
+    "aoth",
+    "A",
+    "Other current assets"
+   ],
+   [
+    "aadv",
+    "A",
+    "Advances recoverable in cash or in kind"
+   ],
+   [
+    "aloa",
+    "A",
+    "Deposits, loans and advances to others"
+   ],
+   [
+    "arev",
+    "A",
+    "Balance with revenue authorities"
+   ],
+   [
+    "adt",
+    "A",
+    "Deferred tax asset"
+   ],
+   [
+    "igoo",
+    "I",
+    "Sale of goods"
+   ],
+   [
+    "iser",
+    "I",
+    "Sale of services"
+   ],
+   [
+    "iope",
+    "I",
+    "Other operating revenues"
+   ],
+   [
+    "iint",
+    "I",
+    "Interest income"
+   ],
+   [
+    "idiv",
+    "I",
+    "Dividend income"
+   ],
+   [
+    "iren",
+    "I",
+    "Rent"
+   ],
+   [
+    "igai",
+    "I",
+    "Profit on sale of fixed assets"
+   ],
+   [
+    "ioth",
+    "I",
+    "Any other income"
+   ],
+   [
+    "epur",
+    "E",
+    "Purchases"
+   ],
+   [
+    "estk",
+    "E",
+    "Opening stock less closing stock"
+   ],
+   [
+    "ecar",
+    "E",
+    "Carriage inward"
+   ],
+   [
+    "edir",
+    "E",
+    "Other direct expenses"
+   ],
+   [
+    "efre",
+    "E",
+    "Freight outward"
+   ],
+   [
+    "epow",
+    "E",
+    "Power and fuel"
+   ],
+   [
+    "eren",
+    "E",
+    "Rents"
+   ],
+   [
+    "erep",
+    "E",
+    "Repairs"
+   ],
+   [
+    "esal",
+    "E",
+    "Salaries and wages"
+   ],
+   [
+    "epf",
+    "E",
+    "Contribution to provident and other funds"
+   ],
+   [
+    "ewel",
+    "E",
+    "Staff welfare"
+   ],
+   [
+    "eins",
+    "E",
+    "Insurance"
+   ],
+   [
+    "eadv",
+    "E",
+    "Advertisement and sales promotion"
+   ],
+   [
+    "ecom",
+    "E",
+    "Commission"
+   ],
+   [
+    "epro",
+    "E",
+    "Professional, consultancy and technical fees"
+   ],
+   [
+    "ehot",
+    "E",
+    "Hotel, boarding and lodging"
+   ],
+   [
+    "etra",
+    "E",
+    "Travelling and conveyance"
+   ],
+   [
+    "epho",
+    "E",
+    "Telephone"
+   ],
+   [
+    "edon",
+    "E",
+    "Donation"
+   ],
+   [
+    "erat",
+    "E",
+    "Rates and taxes"
+   ],
+   [
+    "eaud",
+    "E",
+    "Audit fee"
+   ],
+   [
+    "eoth",
+    "E",
+    "Other expenses"
+   ],
+   [
+    "ebad",
+    "E",
+    "Bad debts"
+   ],
+   [
+    "eintp",
+    "E",
+    "Interest to partners"
+   ],
+   [
+    "einto",
+    "E",
+    "Interest to others"
+   ],
+   [
+    "erem",
+    "E",
+    "Salary or remuneration to partners"
+   ],
+   [
+    "edep",
+    "E",
+    "Depreciation"
+   ],
+   [
+    "etax",
+    "E",
+    "Provision for current tax"
+   ],
+   [
+    "edt",
+    "E",
+    "Provision for deferred tax"
+   ]
+  ],
+  "itrLine": {
+   "sc": "lcap",
+   "cur": "lcap",
+   "rs": "lres",
+   "ltb": "lsecb",
+   "dtl": "ldt",
+   "oltl": "lpay",
+   "ltp": "lprv",
+   "stb": "lsecb",
+   "tp": "lcre",
+   "ocl": "lpay",
+   "stp": "ltax",
+   "ppe": "agro",
+   "ita": "agro",
+   "cwip": "acwi",
+   "nci": "alin",
+   "dta": "adt",
+   "ltla": "aloa",
+   "onca": "aloa",
+   "ci": "asin",
+   "stk": "astk",
+   "tr": "adeb",
+   "cash": "abnk",
+   "stla": "aadv",
+   "oca": "aoth",
+   "rev": "igoo",
+   "oi": "ioth",
+   "pur": "epur",
+   "chg": "estk",
+   "emp": "esal",
+   "fin": "einto",
+   "dep": "edep",
+   "oth": "eoth",
+   "rem": "erem",
+   "tax": "etax"
+  },
+  "itrAccount": {
+   "cash": "acsh",
+   "undep": "acsh",
+   "dirloan": "luno",
+   "custadv": "ladv",
+   "unearned": "linc",
+   "taxprov": "ltax",
+   "advtax": "arev",
+   "tdsrec": "arev",
+   "tcsrec": "arev",
+   "icgst": "arev",
+   "isgst": "arev",
+   "iigst": "arev",
+   "icess": "arev",
+   "gstadv": "arev",
+   "dfurn": "adep",
+   "dcomp": "adep",
+   "dveh": "adep",
+   "dplant": "adep",
+   "dbuild": "adep",
+   "dbuilding": "adep",
+   "dsoft": "adep",
+   "serv": "iser",
+   "disc": "iope",
+   "ship": "iope",
+   "othchg": "iope",
+   "geninc": "iope",
+   "intinc": "iint",
+   "freight": "ecar",
+   "customs": "edir",
+   "pack": "edir",
+   "jobwork": "edir",
+   "elec": "epow",
+   "rent": "eren",
+   "repair": "erep",
+   "pfexp": "epf",
+   "welfare": "ewel",
+   "insur": "eins",
+   "advert": "eadv",
+   "prof": "epro",
+   "lodging": "ehot",
+   "travel": "etra",
+   "auto": "etra",
+   "phone": "epho",
+   "donation": "edon",
+   "rates": "erat",
+   "audit": "eaud",
+   "baddebt": "ebad",
+   "partint": "eintp",
+   "assetgain": "eoth"
+  },
+  "notes": [
+   [
+    "policies",
+    "Significant accounting policies",
+    "first",
+    "1. The accounts are prepared on the accrual basis and the historical cost convention, as a going concern.\n2. Revenue from the sale of goods is recognised when the risks and rewards pass to the buyer, and from services when they are rendered, without GST.\n3. Inventories are valued at cost or net realisable value, whichever is lower.\n4. Property, plant and equipment stand at cost less accumulated depreciation.\n5. Amounts in a foreign currency are taken at the rate of the day of the transaction. What is open on the last day is taken at the closing rate."
+   ],
+   [
+    "conting",
+    "Contingent liabilities and commitments",
+    "last",
+    ""
+   ],
+   [
+    "related",
+    "Related parties and transactions with them",
+    "last",
+    ""
+   ],
+   [
+    "micro",
+    "Dues of micro and small enterprises, interest due and paid",
+    "last",
+    ""
+   ],
+   [
+    "others",
+    "Other notes",
+    "last",
+    ""
+   ]
+  ],
+  "tables": [
+   [
+    "shares",
+    "Authorised, issued, subscribed and paid-up shares",
+    "sc",
+    [
+     "Particulars",
+     "Number of shares",
+     "Face value, Rs",
+     "Amount, Rs"
+    ]
+   ],
+   [
+    "moved",
+    "Shares at the beginning and at the end of the year",
+    "sc",
+    [
+     "Particulars",
+     "Number of shares",
+     "Amount, Rs"
+    ]
+   ],
+   [
+    "holders",
+    "Shareholders with more than 5 percent",
+    "sc",
+    [
+     "Name",
+     "Number of shares",
+     "Percent of holding"
+    ]
+   ],
+   [
+    "promoters",
+    "Shares held by promoters at the end of the year",
+    "sc",
+    [
+     "Name of the promoter",
+     "Number of shares",
+     "Percent of total shares",
+     "Change during the year, percent"
+    ]
+   ]
+  ]
+ }
+}

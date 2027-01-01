@@ -17,7 +17,7 @@ export interface StatusInfo {
 export interface Firm { id: number; name: string }
 export interface User {
   id: number; username: string; first_name: string; last_name: string;
-  role: "preparer" | "reviewer" | "partner"; can_approve: boolean; firm: Firm | null;
+  role: "preparer" | "reviewer" | "partner" | "outside"; can_approve: boolean; firm: Firm | null;
 }
 
 export interface Client {

@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "apps.gst",
     "apps.tds",
     "apps.sheet",
+    "apps.accounting",
 ]
 
 MIDDLEWARE = [
@@ -155,7 +156,7 @@ REST_FRAMEWORK = {
         "apps.core.auth.AuditedTokenAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
-    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_PERMISSION_CLASSES": ["apps.core.permissions.OfTheFirm"],
     "COERCE_DECIMAL_TO_STRING": True,
     "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
 }

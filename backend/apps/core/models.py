@@ -164,7 +164,8 @@ class Firm(BaseModel):
 
 
 class User(AbstractUser):
-    ROLE_CHOICES = [("preparer", "Preparer"), ("reviewer", "Reviewer"), ("partner", "Partner")]
+    ROLE_CHOICES = [("preparer", "Preparer"), ("reviewer", "Reviewer"), ("partner", "Partner"),
+                    ("outside", "From outside the firm")]  # a client or an auditor: only the books he was added to, see permissions.py
     firm = models.ForeignKey(Firm, null=True, blank=True, on_delete=models.PROTECT, related_name="users")
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="preparer")
 

@@ -34,6 +34,7 @@ urlpatterns = [
     path("api/", include("apps.gst.urls")),
     path("api/", include("apps.sheet.urls")),
     path("api/", include("apps.tds.urls")),
+    path("api/", include("apps.accounting.urls")),
 ]
 if settings.CAMITRA_PUBLIC:
     urlpatterns.append(re_path(r"^(?!(?:api|admin|static|assets|healthz)(?:/|$))", page))

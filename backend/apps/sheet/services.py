@@ -99,6 +99,7 @@ def payload(comp: Computation) -> dict:
     shown = rules.call(comp.ay, "show", m)
     from . import form16
     from .carry import stamp
+    from apps.accounting.finalpage import for_return
     files = {a.code: a.document for a in DocumentAnswer.objects.filter(computation=comp, document__isnull=False).select_related("document")}
     for d in shown["documents"]:
         doc = files.get(d["id"])
@@ -115,6 +116,7 @@ def payload(comp: Computation) -> dict:
         "form16": [{"employer": f["employer"], "report": f["report"]} for f in sheet.form16.values()], "payroll": comp.employer_regime or "",
         "tds26as": [{"name": x["name"], "tan": x["tan"], "amount": str(x["amount"]), "sheet": None if x["sheet"] is None else str(x["sheet"])} for x in form16.tds_26as(comp)],
         "tds_without_tan": form16.without_tan(comp),
+        "accounts": for_return(c, comp.ay),
         "carried": {**{k: v for k, v in sheet.carried.items() if k != "stamp"}, "changed": sheet.carried["stamp"] != stamp(comp)} if sheet.carried else None,
     }
 
