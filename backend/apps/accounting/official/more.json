@@ -1517,5 +1517,3519 @@
     ]
    ]
   ]
- }
+ },
+ "setUp": {
+  "note": "K: the composition rates and the accounts for each kind of business; CA confirms the rates",
+  "composition": [
+   [
+    "1",
+    "traders and manufacturers"
+   ],
+   [
+    "5",
+    "restaurants"
+   ],
+   [
+    "6",
+    "other services"
+   ]
+  ],
+  "accountsOf": {
+   "partcap": [
+    "Partnership Firm",
+    "LLP"
+   ],
+   "partcur": [
+    "Partnership Firm",
+    "LLP"
+   ],
+   "partrem": [
+    "Partnership Firm",
+    "LLP"
+   ],
+   "partint": [
+    "Partnership Firm",
+    "LLP"
+   ],
+   "capital": [
+    "Private Limited Company",
+    "Public Limited Company",
+    "One Person Company"
+   ],
+   "dirloan": [
+    "Private Limited Company",
+    "Public Limited Company",
+    "One Person Company"
+   ],
+   "owner": [
+    "Proprietor",
+    "HUF",
+    "Trust",
+    "Society",
+    "AOP / BOI"
+   ],
+   "drawings": [
+    "Proprietor",
+    "HUF",
+    "AOP / BOI"
+   ]
+  },
+  "assetTypes": [
+   {
+    "name": "Furniture",
+    "method": "Straight Line",
+    "life": 120,
+    "res": 5,
+    "acc": "furn",
+    "dacc": "dfurn"
+   },
+   {
+    "name": "Computers",
+    "method": "Straight Line",
+    "life": 36,
+    "res": 5,
+    "acc": "comp",
+    "dacc": "dcomp"
+   },
+   {
+    "name": "Vehicles",
+    "method": "Straight Line",
+    "life": 96,
+    "res": 5,
+    "acc": "veh",
+    "dacc": "dveh"
+   }
+  ],
+  "first": [
+   [
+    "opening",
+    "Opening balances",
+    "The balances of the day before the books start",
+    "settings/Opening Balances"
+   ],
+   [
+    "accounts",
+    "Chart of accounts",
+    "The ready list; add the bank accounts here",
+    "coa"
+   ],
+   [
+    "import",
+    "Import",
+    "From Tally or from Excel: ledgers, parties, items, entries",
+    "settings/Import from Excel"
+   ],
+   [
+    "bank",
+    "First bank statement",
+    "Needs a bank account in the chart of accounts",
+    "banking/{bank}/import"
+   ],
+   [
+    "people",
+    "Who may work in these books",
+    "Persons and their roles",
+    "settings/Users"
+   ]
+  ]
+ },
+ "imports": {
+  "Chart of Accounts": {
+   "page": "coa",
+   "key": "Account Name",
+   "f": [
+    [
+     "Account Name",
+     1,
+     "t",
+     "account name|name|ledger",
+     "Site expenses"
+    ],
+    [
+     "Account Type",
+     1,
+     "l:accType",
+     "type",
+     "Expense"
+    ],
+    [
+     "Account Code",
+     0,
+     "t",
+     "code",
+     ""
+    ],
+    [
+     "Parent Account",
+     0,
+     "t",
+     "parent",
+     ""
+    ],
+    [
+     "Statement line",
+     0,
+     "t",
+     "statement|schedule",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc",
+     ""
+    ],
+    [
+     "Account Number",
+     0,
+     "t",
+     "account (no|number)",
+     ""
+    ],
+    [
+     "IFSC",
+     0,
+     "t",
+     "ifsc",
+     ""
+    ]
+   ]
+  },
+  "Opening Balances": {
+   "page": "opening",
+   "key": "Ledger",
+   "f": [
+    [
+     "Ledger",
+     1,
+     "t",
+     "ledger|account|particular|name",
+     "Capital - Partner or Proprietor"
+    ],
+    [
+     "Group",
+     0,
+     "t",
+     "group|under",
+     ""
+    ],
+    [
+     "Debit",
+     0,
+     "m",
+     "debit|^dr",
+     ""
+    ],
+    [
+     "Credit",
+     0,
+     "m",
+     "credit|^cr",
+     "50000"
+    ],
+    [
+     "Party",
+     0,
+     "t",
+     "customer|vendor|party",
+     ""
+    ],
+    [
+     "Bill Number",
+     0,
+     "t",
+     "bill (no|number)|ref",
+     ""
+    ],
+    [
+     "Bill Date",
+     0,
+     "d",
+     "bill date|^date",
+     ""
+    ],
+    [
+     "Due Date",
+     0,
+     "d",
+     "due",
+     ""
+    ]
+   ],
+   "note": "Customers and vendors: write Accounts Receivable or Accounts Payable as the ledger and the name in Party, one line for each open bill. The stock comes from the items."
+  },
+  "Trial Balance": {
+   "page": "tb",
+   "key": "Ledger",
+   "f": [
+    [
+     "Ledger",
+     1,
+     "t",
+     "ledger|account|particular|name",
+     "Sales"
+    ],
+    [
+     "Group",
+     0,
+     "t",
+     "group|under",
+     "Sales Accounts"
+    ],
+    [
+     "Debit",
+     0,
+     "m",
+     "(closing )?(debit|dr)( balance| amount)?$",
+     ""
+    ],
+    [
+     "Credit",
+     0,
+     "m",
+     "(closing )?(credit|cr)( balance| amount)?$",
+     "250000"
+    ],
+    [
+     "Debit last year",
+     0,
+     "m",
+     "(debit|dr).*(last|previous)",
+     ""
+    ],
+    [
+     "Credit last year",
+     0,
+     "m",
+     "(credit|cr).*(last|previous)",
+     "210000"
+    ]
+   ],
+   "note": "For a client without full books: one journal with all balances. Each ledger gets its account in the next step.",
+   "more": [
+    {
+     "Ledger": "Cash",
+     "Group": "Cash-in-Hand",
+     "Debit": "250000",
+     "Debit last year": "210000"
+    }
+   ]
+  },
+  "Customers": {
+   "page": "customers",
+   "key": "Display Name",
+   "f": [
+    [
+     "Display Name",
+     1,
+     "t",
+     "display|customer name|name|ledger|party",
+     "Hills Hotel"
+    ],
+    [
+     "Company Name",
+     0,
+     "t",
+     "company",
+     ""
+    ],
+    [
+     "Email Address",
+     0,
+     "t",
+     "mail",
+     ""
+    ],
+    [
+     "Phone",
+     0,
+     "t",
+     "phone|mobile",
+     ""
+    ],
+    [
+     "GST Treatment",
+     0,
+     "l:gstTreatment",
+     "treatment",
+     ""
+    ],
+    [
+     "GSTIN",
+     0,
+     "t",
+     "gstin|gst (no|number)",
+     ""
+    ],
+    [
+     "PAN",
+     0,
+     "t",
+     "^pan",
+     ""
+    ],
+    [
+     "Place of Supply",
+     0,
+     "s",
+     "place|state",
+     "Karnataka"
+    ],
+    [
+     "Payment Terms",
+     0,
+     "l:terms",
+     "term",
+     "Net 30"
+    ],
+    [
+     "Credit Limit",
+     0,
+     "m",
+     "limit",
+     ""
+    ],
+    [
+     "Billing Address",
+     0,
+     "t",
+     "address",
+     ""
+    ],
+    [
+     "Shipping Address",
+     0,
+     "t",
+     "shipping",
+     ""
+    ],
+    [
+     "Opening Balance",
+     0,
+     "m",
+     "opening",
+     ""
+    ],
+    [
+     "Currency",
+     0,
+     "l:currency",
+     "currency",
+     ""
+    ],
+    [
+     "Remarks",
+     0,
+     "t",
+     "remark|note",
+     ""
+    ]
+   ]
+  },
+  "Vendors": {
+   "page": "vendors",
+   "key": "Display Name",
+   "f": [
+    [
+     "Display Name",
+     1,
+     "t",
+     "display|vendor name|name|ledger|party",
+     "Timber Mart"
+    ],
+    [
+     "Company Name",
+     0,
+     "t",
+     "company",
+     ""
+    ],
+    [
+     "Email Address",
+     0,
+     "t",
+     "mail",
+     ""
+    ],
+    [
+     "Phone",
+     0,
+     "t",
+     "phone|mobile",
+     ""
+    ],
+    [
+     "GST Treatment",
+     0,
+     "l:gstTreatment",
+     "treatment",
+     ""
+    ],
+    [
+     "GSTIN",
+     0,
+     "t",
+     "gstin|gst (no|number)",
+     ""
+    ],
+    [
+     "PAN",
+     0,
+     "t",
+     "^pan",
+     ""
+    ],
+    [
+     "Source of Supply",
+     0,
+     "s",
+     "source|place|state",
+     "Karnataka"
+    ],
+    [
+     "Payment Terms",
+     0,
+     "l:terms",
+     "term",
+     "Net 30"
+    ],
+    [
+     "TDS Section",
+     0,
+     "t",
+     "tds|section",
+     ""
+    ],
+    [
+     "MSME type",
+     0,
+     "l:msme",
+     "msme",
+     ""
+    ],
+    [
+     "Udyam number",
+     0,
+     "t",
+     "udyam",
+     ""
+    ],
+    [
+     "Billing Address",
+     0,
+     "t",
+     "address",
+     ""
+    ],
+    [
+     "Opening Balance",
+     0,
+     "m",
+     "opening",
+     ""
+    ],
+    [
+     "Currency",
+     0,
+     "l:currency",
+     "currency",
+     ""
+    ],
+    [
+     "Remarks",
+     0,
+     "t",
+     "remark|note",
+     ""
+    ]
+   ]
+  },
+  "Contact Persons": {
+   "page": "customers",
+   "key": "",
+   "f": [
+    [
+     "Customer or Vendor",
+     1,
+     "t",
+     "customer|vendor|party|company",
+     "Hills Hotel"
+    ],
+    [
+     "Salutation",
+     0,
+     "t",
+     "salut",
+     ""
+    ],
+    [
+     "First Name",
+     1,
+     "t",
+     "first",
+     "Anil"
+    ],
+    [
+     "Last Name",
+     0,
+     "t",
+     "last",
+     ""
+    ],
+    [
+     "Email Address",
+     0,
+     "t",
+     "mail",
+     ""
+    ],
+    [
+     "Work Phone",
+     0,
+     "t",
+     "work|phone",
+     ""
+    ],
+    [
+     "Mobile",
+     0,
+     "t",
+     "mobile",
+     ""
+    ]
+   ]
+  },
+  "Items": {
+   "page": "items",
+   "key": "Name",
+   "f": [
+    [
+     "Name",
+     1,
+     "t",
+     "item name|name|stock item",
+     "Work Chair"
+    ],
+    [
+     "Type",
+     0,
+     "l:kind",
+     "^type|goods",
+     "Goods"
+    ],
+    [
+     "Unit",
+     0,
+     "u",
+     "unit|uom",
+     "NOS"
+    ],
+    [
+     "SKU",
+     0,
+     "t",
+     "sku|code",
+     ""
+    ],
+    [
+     "HSN Code / SAC",
+     0,
+     "t",
+     "hsn|sac",
+     "9403"
+    ],
+    [
+     "Tax Preference",
+     0,
+     "l:itemTax",
+     "preference|taxab",
+     "Taxable"
+    ],
+    [
+     "Exemption Reason",
+     0,
+     "l:exemptReason",
+     "exempt",
+     ""
+    ],
+    [
+     "Selling Price",
+     0,
+     "m",
+     "sell|sales (rate|price)|^rate",
+     "6200"
+    ],
+    [
+     "Cost Price",
+     0,
+     "m",
+     "cost|purchase (rate|price)",
+     "3000"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst",
+     "18"
+    ],
+    [
+     "Sales Account",
+     0,
+     "a",
+     "(sales|income) account",
+     ""
+    ],
+    [
+     "Purchase Account",
+     0,
+     "a",
+     "(purchase|expense|cost) account",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc",
+     ""
+    ],
+    [
+     "Track Inventory",
+     0,
+     "y",
+     "track|inventory",
+     "Yes"
+    ],
+    [
+     "Opening Stock",
+     0,
+     "n",
+     "opening (stock|qty|quantity)$",
+     "10"
+    ],
+    [
+     "Opening Stock Rate",
+     0,
+     "m",
+     "opening.*rate",
+     "3000"
+    ],
+    [
+     "Reorder Point",
+     0,
+     "n",
+     "reorder",
+     ""
+    ],
+    [
+     "Preferred Vendor",
+     0,
+     "v",
+     "vendor",
+     ""
+    ]
+   ]
+  },
+  "Price Lists": {
+   "page": "pricelists",
+   "key": "Name",
+   "f": [
+    [
+     "Name",
+     1,
+     "t",
+     "^(price list|name)",
+     "Dealer price"
+    ],
+    [
+     "Type",
+     0,
+     "l:plType",
+     "^type|sales.*purch",
+     "Sales"
+    ],
+    [
+     "Percentage",
+     0,
+     "n",
+     "percent|markup",
+     ""
+    ],
+    [
+     "Markup or Markdown",
+     0,
+     "t",
+     "mark",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc",
+     ""
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "item",
+     "Work Chair"
+    ],
+    [
+     "Custom Rate",
+     0,
+     "m",
+     "rate",
+     "5900"
+    ]
+   ],
+   "note": "With a percentage it holds for all items. With items, each line has its own rate."
+  },
+  "Adjustments": {
+   "page": "adjust",
+   "key": "Reference Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "date",
+     "30-04-2026"
+    ],
+    [
+     "Reference Number",
+     0,
+     "t",
+     "ref|no",
+     "SA-11"
+    ],
+    [
+     "Reason",
+     1,
+     "l:adjustReason",
+     "reason",
+     "Damaged goods"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc",
+     ""
+    ],
+    [
+     "Item",
+     1,
+     "i",
+     "item",
+     "Work Chair"
+    ],
+    [
+     "Quantity Adjusted",
+     0,
+     "n",
+     "qty|quantity",
+     "-1"
+    ],
+    [
+     "Cost Price",
+     0,
+     "m",
+     "cost|rate",
+     ""
+    ],
+    [
+     "Value Adjusted",
+     0,
+     "m",
+     "value",
+     ""
+    ]
+   ]
+  },
+  "Item Groups": {
+   "page": "itemgroups",
+   "key": "Item Group Name",
+   "f": [
+    [
+     "Item Group Name",
+     1,
+     "t",
+     "group",
+     "Work Chair, colours"
+    ],
+    [
+     "Type",
+     0,
+     "l:kind",
+     "^type",
+     "Goods"
+    ],
+    [
+     "Unit",
+     0,
+     "u",
+     "unit",
+     "NOS"
+    ],
+    [
+     "Attribute",
+     1,
+     "t",
+     "attrib",
+     "Colour"
+    ],
+    [
+     "Options",
+     1,
+     "t",
+     "option",
+     "black, grey"
+    ],
+    [
+     "Item Name",
+     1,
+     "t",
+     "item name|^name",
+     "Work Chair, black"
+    ],
+    [
+     "SKU",
+     0,
+     "t",
+     "sku",
+     ""
+    ],
+    [
+     "Opening Stock",
+     0,
+     "n",
+     "opening stock$",
+     ""
+    ],
+    [
+     "Opening Stock Value",
+     0,
+     "m",
+     "value",
+     ""
+    ],
+    [
+     "Cost Price",
+     0,
+     "m",
+     "cost",
+     ""
+    ],
+    [
+     "Selling Price",
+     0,
+     "m",
+     "sell",
+     ""
+    ]
+   ]
+  },
+  "Composite Items": {
+   "page": "composite",
+   "key": "Name",
+   "f": [
+    [
+     "Name",
+     1,
+     "t",
+     "^(composite )?(item )?name|set",
+     "Workplace set"
+    ],
+    [
+     "SKU",
+     0,
+     "t",
+     "sku",
+     ""
+    ],
+    [
+     "Unit",
+     0,
+     "u",
+     "unit",
+     "NOS"
+    ],
+    [
+     "HSN Code",
+     0,
+     "t",
+     "hsn",
+     "9403"
+    ],
+    [
+     "Selling Price",
+     1,
+     "m",
+     "sell",
+     "19900"
+    ],
+    [
+     "Cost Price",
+     1,
+     "m",
+     "cost",
+     "9840"
+    ],
+    [
+     "Associated Item",
+     1,
+     "i",
+     "associated|part|component",
+     "Work Chair"
+    ],
+    [
+     "Quantity",
+     1,
+     "n",
+     "qty|quantity",
+     "1"
+    ]
+   ]
+  },
+  "Transfer Orders": {
+   "page": "transfers",
+   "key": "Transfer Order#",
+   "f": [
+    [
+     "Transfer Order#",
+     0,
+     "t",
+     "order|no",
+     ""
+    ],
+    [
+     "Date",
+     1,
+     "d",
+     "date",
+     "21-05-2026"
+    ],
+    [
+     "Reason",
+     0,
+     "t",
+     "reason",
+     ""
+    ],
+    [
+     "From Godown",
+     1,
+     "t",
+     "from|source",
+     "Main store"
+    ],
+    [
+     "To Godown",
+     1,
+     "t",
+     "to|dest",
+     "Showroom"
+    ],
+    [
+     "Item",
+     1,
+     "i",
+     "item",
+     "Work Chair"
+    ],
+    [
+     "Transfer Quantity",
+     1,
+     "n",
+     "qty|quantity",
+     "2"
+    ]
+   ]
+  },
+  "Quotes": {
+   "page": "quotes",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "^(invoice|bill|credit note|voucher|order|quote|challan)? ?date",
+     "15-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(no|number|#)$",
+     "INV-101"
+    ],
+    [
+     "Customer Name",
+     1,
+     "c",
+     "customer|party|buyer|client|ledger",
+     "Hills Hotel"
+    ],
+    [
+     "Place of Supply",
+     0,
+     "s",
+     "place|state",
+     "Karnataka"
+    ],
+    [
+     "Expiry Date",
+     0,
+     "d",
+     "expir",
+     ""
+    ],
+    [
+     "Reference#",
+     0,
+     "t",
+     "ref",
+     ""
+    ],
+    [
+     "Salesperson",
+     0,
+     "t",
+     "sales ?person",
+     ""
+    ],
+    [
+     "Customer Notes",
+     0,
+     "t",
+     "note",
+     ""
+    ],
+    [
+     "Status",
+     0,
+     "t",
+     "status",
+     ""
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ]
+   ]
+  },
+  "Sales Orders": {
+   "page": "salesorders",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "^(invoice|bill|credit note|voucher|order|quote|challan)? ?date",
+     "15-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(no|number|#)$",
+     "INV-101"
+    ],
+    [
+     "Customer Name",
+     1,
+     "c",
+     "customer|party|buyer|client|ledger",
+     "Hills Hotel"
+    ],
+    [
+     "Place of Supply",
+     0,
+     "s",
+     "place|state",
+     "Karnataka"
+    ],
+    [
+     "Expected Shipment Date",
+     0,
+     "d",
+     "ship",
+     ""
+    ],
+    [
+     "Reference#",
+     0,
+     "t",
+     "ref",
+     ""
+    ],
+    [
+     "Salesperson",
+     0,
+     "t",
+     "sales ?person",
+     ""
+    ],
+    [
+     "Customer Notes",
+     0,
+     "t",
+     "note",
+     ""
+    ],
+    [
+     "Status",
+     0,
+     "t",
+     "status",
+     ""
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ]
+   ]
+  },
+  "Delivery Challans": {
+   "page": "challans",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "^(invoice|bill|credit note|voucher|order|quote|challan)? ?date",
+     "15-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(no|number|#)$",
+     "INV-101"
+    ],
+    [
+     "Customer Name",
+     1,
+     "c",
+     "customer|party|buyer|client|ledger",
+     "Hills Hotel"
+    ],
+    [
+     "Place of Supply",
+     0,
+     "s",
+     "place|state",
+     "Karnataka"
+    ],
+    [
+     "Challan Type",
+     0,
+     "l:challanType",
+     "type",
+     ""
+    ],
+    [
+     "Reference#",
+     0,
+     "t",
+     "ref",
+     ""
+    ],
+    [
+     "Salesperson",
+     0,
+     "t",
+     "sales ?person",
+     ""
+    ],
+    [
+     "Customer Notes",
+     0,
+     "t",
+     "note",
+     ""
+    ],
+    [
+     "Status",
+     0,
+     "t",
+     "status",
+     ""
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ]
+   ]
+  },
+  "Invoices": {
+   "page": "invoices",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "^(invoice|bill|credit note|voucher|order|quote|challan)? ?date",
+     "15-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(no|number|#)$",
+     "INV-101"
+    ],
+    [
+     "Customer Name",
+     1,
+     "c",
+     "customer|party|buyer|client|ledger",
+     "Hills Hotel"
+    ],
+    [
+     "Due Date",
+     0,
+     "d",
+     "due",
+     "15-05-2026"
+    ],
+    [
+     "Payment Terms",
+     0,
+     "l:terms",
+     "term",
+     ""
+    ],
+    [
+     "Place of Supply",
+     0,
+     "s",
+     "place|state",
+     "Karnataka"
+    ],
+    [
+     "Order Number",
+     0,
+     "t",
+     "order|p\\.?o",
+     ""
+    ],
+    [
+     "Invoice Type",
+     0,
+     "l:invType",
+     "invoice type",
+     ""
+    ],
+    [
+     "Reverse Charge",
+     0,
+     "y",
+     "reverse|rcm",
+     ""
+    ],
+    [
+     "Cost Centre",
+     0,
+     "t",
+     "cost cent",
+     ""
+    ],
+    [
+     "Exchange Rate",
+     0,
+     "n",
+     "exchange",
+     ""
+    ],
+    [
+     "Salesperson",
+     0,
+     "t",
+     "sales ?person",
+     ""
+    ],
+    [
+     "Customer Notes",
+     0,
+     "t",
+     "note",
+     ""
+    ],
+    [
+     "Status",
+     0,
+     "t",
+     "status",
+     ""
+    ],
+    [
+     "Total",
+     0,
+     "m",
+     "^(invoice |bill |grand |net )?total",
+     "14632"
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ]
+   ]
+  },
+  "Retainer Invoices": {
+   "page": "retainers",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "^(invoice|bill|credit note|voucher|order|quote|challan)? ?date",
+     "15-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(no|number|#)$",
+     "INV-101"
+    ],
+    [
+     "Customer Name",
+     1,
+     "c",
+     "customer|party|buyer|client|ledger",
+     "Hills Hotel"
+    ],
+    [
+     "Place of Supply",
+     0,
+     "s",
+     "place|state",
+     "Karnataka"
+    ],
+    [
+     "Reference#",
+     0,
+     "t",
+     "ref",
+     ""
+    ],
+    [
+     "Status",
+     0,
+     "t",
+     "status",
+     ""
+    ],
+    [
+     "Description",
+     1,
+     "t",
+     "desc",
+     "Advance for the staff room"
+    ],
+    [
+     "Amount",
+     1,
+     "m",
+     "amount",
+     "60000"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst)",
+     ""
+    ]
+   ]
+  },
+  "Payments Received": {
+   "page": "receipts",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "date",
+     "20-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(payment|receipt|voucher) ?(no|number|#)",
+     ""
+    ],
+    [
+     "Customer Name",
+     1,
+     "c",
+     "customer|party|buyer|client|ledger",
+     "Hills Hotel"
+    ],
+    [
+     "Amount Received",
+     1,
+     "m",
+     "amount|received",
+     "14632"
+    ],
+    [
+     "Deposit To",
+     1,
+     "a",
+     "deposit|bank|account",
+     "Petty Cash"
+    ],
+    [
+     "Bank Charges",
+     0,
+     "m",
+     "charge",
+     ""
+    ],
+    [
+     "Payment Mode",
+     0,
+     "l:mode",
+     "mode",
+     ""
+    ],
+    [
+     "Reference#",
+     0,
+     "t",
+     "ref|utr|cheque",
+     ""
+    ],
+    [
+     "Invoice Number",
+     0,
+     "t",
+     "invoice|bill",
+     ""
+    ],
+    [
+     "Amount Applied",
+     0,
+     "m",
+     "applied|settled",
+     ""
+    ],
+    [
+     "TDS",
+     0,
+     "m",
+     "tds",
+     ""
+    ],
+    [
+     "Notes",
+     0,
+     "t",
+     "note|narr",
+     ""
+    ]
+   ],
+   "note": "One payment for several invoices: one line for each invoice, with the same number."
+  },
+  "Recurring Invoices": {
+   "page": "recinvoices",
+   "key": "Profile Name",
+   "f": [
+    [
+     "Profile Name",
+     1,
+     "t",
+     "profile|name",
+     "Maintenance"
+    ],
+    [
+     "Customer Name",
+     1,
+     "c",
+     "customer|party",
+     "Hills Hotel"
+    ],
+    [
+     "Place of Supply",
+     0,
+     "s",
+     "place|state",
+     "Karnataka"
+    ],
+    [
+     "Repeat Every",
+     0,
+     "l:repeat",
+     "repeat|freq",
+     "Month"
+    ],
+    [
+     "Start On",
+     1,
+     "d",
+     "start|next",
+     "01-04-2026"
+    ],
+    [
+     "Ends On",
+     0,
+     "d",
+     "end",
+     ""
+    ],
+    [
+     "Payment Terms",
+     0,
+     "l:terms",
+     "term",
+     ""
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ]
+   ]
+  },
+  "Credit Notes": {
+   "page": "creditnotes",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "^(invoice|bill|credit note|voucher|order|quote|challan)? ?date",
+     "15-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(no|number|#)$",
+     "INV-101"
+    ],
+    [
+     "Customer Name",
+     1,
+     "c",
+     "customer|party|buyer|client|ledger",
+     "Hills Hotel"
+    ],
+    [
+     "Place of Supply",
+     0,
+     "s",
+     "place|state",
+     "Karnataka"
+    ],
+    [
+     "Reason",
+     0,
+     "l:creditReason",
+     "reason",
+     "Sales Return"
+    ],
+    [
+     "Invoice Number",
+     0,
+     "t",
+     "invoice",
+     ""
+    ],
+    [
+     "Goods come back",
+     0,
+     "y",
+     "stock|goods|back",
+     ""
+    ],
+    [
+     "Reference#",
+     0,
+     "t",
+     "ref",
+     ""
+    ],
+    [
+     "Status",
+     0,
+     "t",
+     "status",
+     ""
+    ],
+    [
+     "Total",
+     0,
+     "m",
+     "^(invoice |bill |grand |net )?total",
+     "14632"
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ]
+   ]
+  },
+  "Expenses": {
+   "page": "expenses",
+   "key": "",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "date",
+     "10-04-2026"
+    ],
+    [
+     "Expense Account",
+     1,
+     "a",
+     "expense|account|ledger",
+     "Travel Expense"
+    ],
+    [
+     "Amount",
+     1,
+     "m",
+     "amount|total",
+     "1500"
+    ],
+    [
+     "Paid Through",
+     1,
+     "a",
+     "paid|bank|through",
+     "Petty Cash"
+    ],
+    [
+     "Vendor",
+     0,
+     "v",
+     "vendor|supplier",
+     ""
+    ],
+    [
+     "GST Treatment",
+     0,
+     "l:gstTreatment",
+     "treatment",
+     ""
+    ],
+    [
+     "Source of Supply",
+     0,
+     "s",
+     "source|state",
+     ""
+    ],
+    [
+     "HSN / SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     ""
+    ],
+    [
+     "Amount includes tax",
+     0,
+     "y",
+     "includ",
+     ""
+    ],
+    [
+     "Eligibility for ITC",
+     0,
+     "l:itc",
+     "itc|eligib",
+     ""
+    ],
+    [
+     "Reverse Charge",
+     0,
+     "y",
+     "reverse",
+     ""
+    ],
+    [
+     "Invoice#",
+     0,
+     "t",
+     "invoice|bill|ref",
+     ""
+    ],
+    [
+     "Customer Name",
+     0,
+     "c",
+     "customer",
+     ""
+    ],
+    [
+     "Billable",
+     0,
+     "y",
+     "billable",
+     ""
+    ],
+    [
+     "Cost Centre",
+     0,
+     "t",
+     "cost cent",
+     ""
+    ],
+    [
+     "Notes",
+     0,
+     "t",
+     "note|desc|narr",
+     ""
+    ]
+   ]
+  },
+  "Recurring Expenses": {
+   "page": "recexpenses",
+   "key": "Profile Name",
+   "f": [
+    [
+     "Profile Name",
+     1,
+     "t",
+     "profile|name",
+     "Internet line"
+    ],
+    [
+     "Repeat Every",
+     0,
+     "l:repeat",
+     "repeat|freq",
+     "Month"
+    ],
+    [
+     "Start On",
+     1,
+     "d",
+     "start|next",
+     "01-04-2026"
+    ],
+    [
+     "Ends On",
+     0,
+     "d",
+     "end",
+     ""
+    ],
+    [
+     "Expense Account",
+     1,
+     "a",
+     "expense|account",
+     "IT and Internet Expenses"
+    ],
+    [
+     "Amount",
+     1,
+     "m",
+     "amount",
+     "1500"
+    ],
+    [
+     "Paid Through",
+     1,
+     "a",
+     "paid|bank",
+     "Petty Cash"
+    ],
+    [
+     "Vendor",
+     0,
+     "v",
+     "vendor",
+     ""
+    ],
+    [
+     "GST Treatment",
+     0,
+     "l:gstTreatment",
+     "treatment",
+     ""
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst)",
+     "18"
+    ],
+    [
+     "Notes",
+     0,
+     "t",
+     "note",
+     ""
+    ]
+   ]
+  },
+  "Purchase Orders": {
+   "page": "purchaseorders",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "^(invoice|bill|credit note|voucher|order|quote|challan)? ?date",
+     "15-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(no|number|#)$",
+     "INV-101"
+    ],
+    [
+     "Vendor Name",
+     1,
+     "v",
+     "vendor|supplier|party|seller|ledger",
+     "Timber Mart"
+    ],
+    [
+     "Source of Supply",
+     0,
+     "s",
+     "source|place|state",
+     "Karnataka"
+    ],
+    [
+     "Delivery Date",
+     0,
+     "d",
+     "deliver",
+     ""
+    ],
+    [
+     "Reference#",
+     0,
+     "t",
+     "ref",
+     ""
+    ],
+    [
+     "Status",
+     0,
+     "t",
+     "status",
+     ""
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ]
+   ]
+  },
+  "Bills": {
+   "page": "bills",
+   "key": "Bill Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "^(invoice|bill|credit note|voucher|order|quote|challan)? ?date",
+     "15-04-2026"
+    ],
+    [
+     "Bill Number",
+     1,
+     "t",
+     "(no|number|#)$",
+     "INV-101"
+    ],
+    [
+     "Vendor Name",
+     1,
+     "v",
+     "vendor|supplier|party|seller|ledger",
+     "Timber Mart"
+    ],
+    [
+     "Due Date",
+     0,
+     "d",
+     "due",
+     "15-05-2026"
+    ],
+    [
+     "Payment Terms",
+     0,
+     "l:terms",
+     "term",
+     ""
+    ],
+    [
+     "Source of Supply",
+     0,
+     "s",
+     "source|place|state",
+     "Karnataka"
+    ],
+    [
+     "Order Number",
+     0,
+     "t",
+     "order",
+     ""
+    ],
+    [
+     "Reverse Charge",
+     0,
+     "y",
+     "reverse|rcm",
+     ""
+    ],
+    [
+     "TDS Section",
+     0,
+     "t",
+     "tds|section",
+     ""
+    ],
+    [
+     "Cost Centre",
+     0,
+     "t",
+     "cost cent",
+     ""
+    ],
+    [
+     "Exchange Rate",
+     0,
+     "n",
+     "exchange",
+     ""
+    ],
+    [
+     "Status",
+     0,
+     "t",
+     "status",
+     ""
+    ],
+    [
+     "Total",
+     0,
+     "m",
+     "^(invoice |bill |grand |net )?total",
+     "14632"
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ],
+    [
+     "Eligibility for ITC",
+     0,
+     "l:itc",
+     "itc|eligib",
+     ""
+    ]
+   ]
+  },
+  "Bills of Entry": {
+   "page": "boe",
+   "key": "Bill of Entry#",
+   "f": [
+    [
+     "Vendor Name",
+     0,
+     "v",
+     "vendor|supplier",
+     ""
+    ],
+    [
+     "Bill Number",
+     1,
+     "t",
+     "^bill (no|number|#)",
+     "TM-55"
+    ],
+    [
+     "Bill of Entry#",
+     1,
+     "t",
+     "entry|boe",
+     "7745120"
+    ],
+    [
+     "Port Code",
+     1,
+     "t",
+     "port",
+     "INMAA4"
+    ],
+    [
+     "Date",
+     1,
+     "d",
+     "date",
+     "26-05-2026"
+    ],
+    [
+     "Paid Through",
+     1,
+     "a",
+     "paid|bank",
+     "Petty Cash"
+    ],
+    [
+     "Assessable Value",
+     1,
+     "m",
+     "assess",
+     "84000"
+    ],
+    [
+     "Customs Duty",
+     0,
+     "m",
+     "customs|duty",
+     "8400"
+    ],
+    [
+     "IGST Rate %",
+     0,
+     "x",
+     "rate",
+     "18"
+    ],
+    [
+     "IGST",
+     1,
+     "m",
+     "^igst( amount)?$",
+     "16632"
+    ]
+   ]
+  },
+  "Payments Made": {
+   "page": "payments",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "date",
+     "25-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(payment|voucher) ?(no|number|#)",
+     ""
+    ],
+    [
+     "Vendor Name",
+     1,
+     "v",
+     "vendor|supplier|party|seller|ledger",
+     "Timber Mart"
+    ],
+    [
+     "Payment Made",
+     1,
+     "m",
+     "amount|paid$|made",
+     "9000"
+    ],
+    [
+     "Paid Through",
+     1,
+     "a",
+     "through|bank|account",
+     "Petty Cash"
+    ],
+    [
+     "Payment Mode",
+     0,
+     "l:mode",
+     "mode",
+     ""
+    ],
+    [
+     "Reference#",
+     0,
+     "t",
+     "ref|utr|cheque",
+     ""
+    ],
+    [
+     "Bill Number",
+     0,
+     "t",
+     "invoice|bill",
+     ""
+    ],
+    [
+     "Amount Applied",
+     0,
+     "m",
+     "applied|settled",
+     ""
+    ],
+    [
+     "TDS",
+     0,
+     "m",
+     "tds",
+     ""
+    ],
+    [
+     "TDS Section",
+     0,
+     "t",
+     "section",
+     ""
+    ],
+    [
+     "Notes",
+     0,
+     "t",
+     "note|narr",
+     ""
+    ]
+   ],
+   "note": "One payment for several bills: one line for each bill, with the same number."
+  },
+  "Recurring Bills": {
+   "page": "recbills",
+   "key": "Profile Name",
+   "f": [
+    [
+     "Profile Name",
+     1,
+     "t",
+     "profile|name",
+     "Office rent"
+    ],
+    [
+     "Vendor Name",
+     1,
+     "v",
+     "vendor|party",
+     "Timber Mart"
+    ],
+    [
+     "Repeat Every",
+     0,
+     "l:repeat",
+     "repeat|freq",
+     "Month"
+    ],
+    [
+     "Start On",
+     1,
+     "d",
+     "start|next",
+     "01-04-2026"
+    ],
+    [
+     "Ends On",
+     0,
+     "d",
+     "end",
+     ""
+    ],
+    [
+     "Payment Terms",
+     0,
+     "l:terms",
+     "term",
+     ""
+    ],
+    [
+     "Reverse Charge",
+     0,
+     "y",
+     "reverse",
+     ""
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ]
+   ]
+  },
+  "Vendor Credits": {
+   "page": "vendorcredits",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "^(invoice|bill|credit note|voucher|order|quote|challan)? ?date",
+     "15-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(no|number|#)$",
+     "INV-101"
+    ],
+    [
+     "Vendor Name",
+     1,
+     "v",
+     "vendor|supplier|party|seller|ledger",
+     "Timber Mart"
+    ],
+    [
+     "Source of Supply",
+     0,
+     "s",
+     "source|place|state",
+     "Karnataka"
+    ],
+    [
+     "Reason",
+     0,
+     "l:creditReason",
+     "reason",
+     ""
+    ],
+    [
+     "Bill Number",
+     0,
+     "t",
+     "bill",
+     ""
+    ],
+    [
+     "Goods go back",
+     0,
+     "y",
+     "stock|goods|back",
+     ""
+    ],
+    [
+     "Order Number",
+     0,
+     "t",
+     "order",
+     ""
+    ],
+    [
+     "Status",
+     0,
+     "t",
+     "status",
+     ""
+    ],
+    [
+     "Total",
+     0,
+     "m",
+     "^(invoice |bill |grand |net )?total",
+     "14632"
+    ],
+    [
+     "Item",
+     0,
+     "i",
+     "^item|stock item|product",
+     "Work Chair"
+    ],
+    [
+     "Account",
+     0,
+     "a",
+     "account|ledger",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc|narr",
+     ""
+    ],
+    [
+     "HSN/SAC",
+     0,
+     "t",
+     "hsn|sac",
+     ""
+    ],
+    [
+     "Quantity",
+     0,
+     "n",
+     "qty|quantity",
+     "2"
+    ],
+    [
+     "Rate",
+     1,
+     "m",
+     "^(item )?(rate|price)|unit price",
+     "6200"
+    ],
+    [
+     "Discount %",
+     0,
+     "n",
+     "disc",
+     "0"
+    ],
+    [
+     "Tax Rate %",
+     0,
+     "x",
+     "(tax|gst).*(rate|%)|^gst|^tax",
+     "18"
+    ],
+    [
+     "Eligibility for ITC",
+     0,
+     "l:itc",
+     "itc|eligib",
+     ""
+    ]
+   ]
+  },
+  "Projects": {
+   "page": "projects",
+   "key": "Project Name",
+   "f": [
+    [
+     "Project Name",
+     1,
+     "t",
+     "project|name",
+     "Hotel lobby"
+    ],
+    [
+     "Project Code",
+     0,
+     "t",
+     "code",
+     ""
+    ],
+    [
+     "Customer Name",
+     1,
+     "c",
+     "customer",
+     "Hills Hotel"
+    ],
+    [
+     "Billing Method",
+     1,
+     "l:billing",
+     "billing|method",
+     "Based on Task Hours"
+    ],
+    [
+     "Total Project Cost",
+     0,
+     "m",
+     "cost",
+     ""
+    ],
+    [
+     "Rate Per Hour",
+     0,
+     "m",
+     "rate",
+     ""
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc",
+     ""
+    ],
+    [
+     "Budget Type",
+     0,
+     "l:budget",
+     "budget type",
+     ""
+    ],
+    [
+     "Total Budget Hours or Cost",
+     0,
+     "n",
+     "budget",
+     ""
+    ]
+   ]
+  },
+  "Project Tasks": {
+   "page": "projects",
+   "key": "",
+   "f": [
+    [
+     "Project Name",
+     1,
+     "t",
+     "project",
+     "Hotel lobby"
+    ],
+    [
+     "Task Name",
+     1,
+     "t",
+     "task",
+     "Design"
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc",
+     ""
+    ],
+    [
+     "Rate Per Hour",
+     0,
+     "m",
+     "rate",
+     "1500"
+    ],
+    [
+     "Budget Hours",
+     0,
+     "n",
+     "budget",
+     ""
+    ],
+    [
+     "Billable",
+     0,
+     "y",
+     "billable",
+     "Yes"
+    ]
+   ]
+  },
+  "Timesheet": {
+   "page": "timesheet",
+   "key": "",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "date",
+     "28-04-2026"
+    ],
+    [
+     "Project Name",
+     1,
+     "t",
+     "project",
+     "Hotel lobby"
+    ],
+    [
+     "Task Name",
+     1,
+     "t",
+     "task",
+     "Design"
+    ],
+    [
+     "User",
+     1,
+     "t",
+     "user|staff|name",
+     "Asha"
+    ],
+    [
+     "Time Spent",
+     1,
+     "t",
+     "time|hours",
+     "3:00"
+    ],
+    [
+     "Billable",
+     0,
+     "y",
+     "billable",
+     "Yes"
+    ],
+    [
+     "Notes",
+     0,
+     "t",
+     "note",
+     ""
+    ]
+   ]
+  },
+  "Manual Journals": {
+   "page": "journals",
+   "key": "Number",
+   "f": [
+    [
+     "Date",
+     1,
+     "d",
+     "date",
+     "30-04-2026"
+    ],
+    [
+     "Number",
+     0,
+     "t",
+     "(journal|voucher)? ?(no|number|#)$",
+     "JV-9"
+    ],
+    [
+     "Reference#",
+     0,
+     "t",
+     "ref",
+     ""
+    ],
+    [
+     "Notes",
+     0,
+     "t",
+     "note|narr",
+     "Rent for April"
+    ],
+    [
+     "Account",
+     1,
+     "a",
+     "account|ledger|particular",
+     "Rent Expense"
+    ],
+    [
+     "Description",
+     0,
+     "t",
+     "desc",
+     ""
+    ],
+    [
+     "Contact",
+     0,
+     "t",
+     "contact|party|customer|vendor",
+     ""
+    ],
+    [
+     "Cost Centre",
+     0,
+     "t",
+     "cost cent",
+     ""
+    ],
+    [
+     "Debit",
+     0,
+     "m",
+     "debit|^dr",
+     "55000"
+    ],
+    [
+     "Credit",
+     0,
+     "m",
+     "credit|^cr",
+     ""
+    ]
+   ],
+   "note": "One line for each account. The lines of one journal have the same number.",
+   "more": [
+    {
+     "Account": "Petty Cash",
+     "Credit": "55000"
+    }
+   ]
+  },
+  "Fixed Assets": {
+   "page": "assets",
+   "key": "Name",
+   "f": [
+    [
+     "Name",
+     1,
+     "t",
+     "asset name|name",
+     "Reception desk"
+    ],
+    [
+     "Fixed Asset #",
+     0,
+     "t",
+     "no|number",
+     ""
+    ],
+    [
+     "Fixed Asset Type",
+     1,
+     "t",
+     "type|class",
+     "Furniture"
+    ],
+    [
+     "Purchase Date",
+     1,
+     "d",
+     "purchase date|date",
+     "10-04-2026"
+    ],
+    [
+     "Purchase Price",
+     1,
+     "m",
+     "price|cost",
+     "45000"
+    ],
+    [
+     "Depreciation Start Date",
+     0,
+     "d",
+     "depreciation start",
+     ""
+    ],
+    [
+     "Disposal Value",
+     0,
+     "m",
+     "disposal|residual",
+     "2250"
+    ],
+    [
+     "Asset Life (in months)",
+     0,
+     "n",
+     "life",
+     ""
+    ],
+    [
+     "Income tax block",
+     0,
+     "l:itBlock",
+     "block",
+     "Furniture and fittings 10%"
+    ],
+    [
+     "Put to use on",
+     0,
+     "d",
+     "use",
+     ""
+    ],
+    [
+     "Serial Number",
+     0,
+     "t",
+     "serial",
+     ""
+    ],
+    [
+     "Warranty Expires On",
+     0,
+     "d",
+     "warrant",
+     ""
+    ],
+    [
+     "Notes",
+     0,
+     "t",
+     "note",
+     ""
+    ]
+   ]
+  },
+  "Budgets": {
+   "page": "budgets",
+   "key": "Name",
+   "f": [
+    [
+     "Name",
+     1,
+     "t",
+     "^(budget|name)",
+     "Budget 2026-27"
+    ],
+    [
+     "Fiscal Year",
+     0,
+     "t",
+     "year",
+     ""
+    ],
+    [
+     "Account",
+     1,
+     "a",
+     "account|ledger",
+     "Sales"
+    ],
+    [
+     "Apr",
+     0,
+     "m",
+     "^apr",
+     "10000"
+    ],
+    [
+     "May",
+     0,
+     "m",
+     "^may",
+     "10000"
+    ],
+    [
+     "Jun",
+     0,
+     "m",
+     "^jun",
+     "10000"
+    ],
+    [
+     "Jul",
+     0,
+     "m",
+     "^jul",
+     "10000"
+    ],
+    [
+     "Aug",
+     0,
+     "m",
+     "^aug",
+     "10000"
+    ],
+    [
+     "Sep",
+     0,
+     "m",
+     "^sep",
+     "10000"
+    ],
+    [
+     "Oct",
+     0,
+     "m",
+     "^oct",
+     "10000"
+    ],
+    [
+     "Nov",
+     0,
+     "m",
+     "^nov",
+     "10000"
+    ],
+    [
+     "Dec",
+     0,
+     "m",
+     "^dec",
+     "10000"
+    ],
+    [
+     "Jan",
+     0,
+     "m",
+     "^jan",
+     "10000"
+    ],
+    [
+     "Feb",
+     0,
+     "m",
+     "^feb",
+     "10000"
+    ],
+    [
+     "Mar",
+     0,
+     "m",
+     "^mar",
+     "10000"
+    ]
+   ]
+  }
+ },
+ "ledgerNames": [
+  [
+   "^(cash|petty cash|cash in hand)$",
+   "cash"
+  ],
+  [
+   "^sales?( account| a/c|s)?$",
+   "sales"
+  ],
+  [
+   "^purchases?( account| a/c)?$",
+   "purch"
+  ],
+  [
+   "^(rent|office rent|shop rent)( paid)?$",
+   "rent"
+  ],
+  [
+   "^salar(y|ies)( and wages| & wages)?( paid)?$",
+   "salary"
+  ],
+  [
+   "^bank charges$",
+   "bankchg"
+  ],
+  [
+   "^(round(ed)? ?(off)?|rounding)",
+   "roundoff"
+  ],
+  [
+   "^(depreciation)",
+   "dep"
+  ],
+  [
+   "^(electricity|power)",
+   "elec"
+  ],
+  [
+   "^(telephone|mobile)",
+   "phone"
+  ],
+  [
+   "^(printing|stationery|printing (and|&) stationery)",
+   "print"
+  ],
+  [
+   "^(travel|conveyance)",
+   "travel"
+  ],
+  [
+   "^(opening stock|closing stock|stock[- ]in[- ]hand|stock)$",
+   "stock"
+  ],
+  [
+   "^(sundry )?debtors$|^trade receivables$",
+   "ar"
+  ],
+  [
+   "^(sundry )?creditors$|^trade payables$",
+   "ap"
+  ],
+  [
+   "^(input|itc).*cgst|cgst.*(input|receivable)",
+   "icgst"
+  ],
+  [
+   "^(input|itc).*(sgst|utgst)|(sgst|utgst).*(input|receivable)",
+   "isgst"
+  ],
+  [
+   "^(input|itc).*igst|igst.*(input|receivable)",
+   "iigst"
+  ],
+  [
+   "output.*cgst|cgst.*(output|payable)",
+   "ocgst"
+  ],
+  [
+   "output.*(sgst|utgst)|(sgst|utgst).*(output|payable)",
+   "osgst"
+  ],
+  [
+   "output.*igst|igst.*(output|payable)",
+   "oigst"
+  ],
+  [
+   "^tds receivable|^tds.*(asset|deducted by)",
+   "tdsrec"
+  ],
+  [
+   "^tds( payable)?",
+   "tdspay"
+  ],
+  [
+   "^(proprietor'?s? )?capital( account| a/c)?$",
+   "owner"
+  ],
+  [
+   "^drawings?",
+   "drawings"
+  ],
+  [
+   "^share capital$",
+   "capital"
+  ],
+  [
+   "^(reserves?|general reserve|reserves? (and|&) surplus)$",
+   "reserve"
+  ],
+  [
+   "^interest (received|income)",
+   "intinc"
+  ],
+  [
+   "^(interest paid|interest on loan)",
+   "interest"
+  ],
+  [
+   "^audit fees?$",
+   "audit"
+  ],
+  [
+   "^professional (fees|charges)",
+   "prof"
+  ],
+  [
+   "^insurance",
+   "insur"
+  ],
+  [
+   "^(advertis)",
+   "advert"
+  ],
+  [
+   "^(repairs?)",
+   "repair"
+  ],
+  [
+   "^freight|^carriage inward|^transport",
+   "freight"
+  ],
+  [
+   "^discount",
+   "disc"
+  ],
+  [
+   "^suspense",
+   "suspense"
+  ],
+  [
+   "^advance tax$",
+   "advtax"
+  ],
+  [
+   "^(security )?deposits?$",
+   "deposit"
+  ],
+  [
+   "^(computers?)( (and|&) .*)?$",
+   "comp"
+  ],
+  [
+   "^(furniture)( (and|&) .*)?$",
+   "furn"
+  ],
+  [
+   "^(vehicles?|motor (car|vehicle)s?)$",
+   "veh"
+  ]
+ ]
 }

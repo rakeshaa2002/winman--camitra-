@@ -242,7 +242,7 @@ def start(b: Books, a: Access, page: str, q: dict) -> dict:
         for f in fields_of(page, tab) + custom_fields(b, page):
             if f["k"] == "seg":
                 v.setdefault(f["l"], (options(f["a"]) if f["a"] in spec("lists") else f["a"].split(", "))[0])
-            elif f["k"] == "list" and f["must"] and f["a"] in spec("lists"):
+            elif f["k"] == "list" and f["must"] and f["a"] in spec("lists") and f["a"] != "state":
                 v.setdefault(f["l"], options(f["a"])[0])
     dl, nl = date_label(page), number_label(page)
     if dl:
@@ -274,6 +274,7 @@ def start(b: Books, a: Access, page: str, q: dict) -> dict:
         v["Account"] = "cogs"
     elif page in ("customers", "vendors"):
         v.pop("Place of Supply", None)
+        v["Source of Supply"] = org.get("state") or ""
         v.update({**({"Customer Type": pref(b, "party_type")} if page == "customers" else {}), "Payment Terms": "Net 30", "GST Treatment": "", "Accounts Receivable": "ar", "Accounts Payable": "ap"})
     elif page == "expenses":
         v["GST Treatment"] = "Unregistered Business"

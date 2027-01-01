@@ -64,9 +64,19 @@ export function Overlays() {
     <Layer>
       {x.wins.map((w, i) => <Fragment key={w.id}><div className="shade" style={{ zIndex: 70 + i * 3 }} /><Window w={w} z={71 + i * 3} /></Fragment>)}
       {x.pop && <Popup p={x.pop} />}
+      <Progress />
       {x.toast && <div className={`toast${x.toast.bad ? " bad" : ""}`} role="status">{x.toast.text}</div>}
     </Layer>
   );
+}
+
+/** How far a long import is. */
+function Progress() {
+  const [j, setJ] = useState<{ doing?: string; done?: number; total?: number } | null>(null);
+  useEffect(() => { const f = (e: Event) => setJ((e as CustomEvent).detail); window.addEventListener("ac-progress", f); return () => window.removeEventListener("ac-progress", f); }, []);
+  if (!j) return null;
+  const part = j.total ? Math.min(100, Math.round((100 * (j.done ?? 0)) / j.total)) : 0;
+  return <div className="progress" role="progressbar" aria-valuenow={part} aria-valuemin={0} aria-valuemax={100} aria-label={j.doing}><b>{j.doing}</b><span>{j.total ? `${(j.done ?? 0).toLocaleString("en-IN")} of ${j.total.toLocaleString("en-IN")}` : ""}</span><i><u style={{ width: `${part}%` }} /></i></div>;
 }
 
 function Window({ w, z }: { w: WinState; z: number }) {

@@ -60,13 +60,33 @@ const q = (o?: Record<string, string | number | undefined>) => {
 };
 const e = encodeURIComponent;
 
+const pause = (ms: number) => new Promise((f) => setTimeout(f, ms));
+interface Job { state: "run" | "done" | "failed"; doing?: string; done?: number; total?: number; answer?: unknown; error?: string }
+const tell = (x: Job | null) => window.dispatchEvent(new CustomEvent("ac-progress", { detail: x }));
+/** Long work goes on in the background: the server answers with its number, and this asks until it is finished. */
+async function finished<T>(at: string, x: T): Promise<T> {
+  const id = (x as { job?: number } | null)?.job;
+  if (typeof id !== "number") return x;
+  let lost = 0;
+  try {
+    for (let n = 0; ; n++) {
+      await pause(n < 4 ? 400 : 1000);
+      let j: Job;
+      try { j = await http.get<Job>(`${at}/job/${id}`); lost = 0; } catch (e) { if (++lost > 5) throw e; continue; }
+      if (j.state === "done") return j.answer as T;
+      if (j.state === "failed") throw new Error(j.error);
+      tell(j);
+    }
+  } finally { tell(null); }
+}
+
 export const books = (client: number | string) => {
   const at = `/accounting/${client}`;
   return {
     at,
     frame: () => http.get<Frame>(`${at}/frame`),
     get: <T>(path: string, o?: Record<string, string | number | undefined>) => http.get<T>(`${at}/${path}${q(o)}`),
-    post: <T>(path: string, body?: unknown) => http.post<T>(`${at}/${path}`, body),
+    post: <T>(path: string, body?: unknown) => http.post<T>(`${at}/${path}`, body).then((x) => finished(at, x)),
     list: (page: string, o: Record<string, string | number | undefined>) => http.get<ListData>(`${at}/list/${page}${q(o)}`),
     strip: (page: string, key: string, o: Record<string, string | undefined>) => http.get<Strip>(`${at}/strip/${page}/${e(key)}${q(o)}`),
     record: (page: string, key: string, tab: string) => http.get<RecordData>(`${at}/record/${page}/${e(key)}${q({ tab })}`),

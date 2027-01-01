@@ -1,9 +1,11 @@
+from datetime import timedelta
+
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
 from apps.accounting import health, recon, reports, rules, setdata, store
-from apps.accounting.models import Book
+from apps.accounting.models import Book, Request
 
 
 class Command(BaseCommand):
@@ -29,4 +31,5 @@ class Command(BaseCommand):
             with transaction.atomic():
                 bad += bool(health.nightly(store.open_books(pk)))
         setdata.tidy()
+        Request.objects.filter(at__lt=timezone.now() - timedelta(days=7)).delete()  # answers kept for a second press of the same button
         self.stdout.write(f"Accounting: {made} messages made ready, {bad} clients with a check that failed, {broken} not finished.")

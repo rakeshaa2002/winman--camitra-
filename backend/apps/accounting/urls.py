@@ -5,6 +5,7 @@ from . import accviews, bankviews, boxviews, conviews, portviews, repviews, setv
 C = "accounting/<int:client>/"
 urlpatterns = [
     path("accounting", views.firm),
+    path("accounting/new", views.new),
     path("accounting/shared/<str:token>", views.shared),
     path("accounting/portal/<str:token>", portviews.customer),
     path("accounting/invite/<str:token>", setviews.invite),
@@ -27,6 +28,9 @@ urlpatterns = [
     path(C + "pick/<str:kind>", views.pick),
     path(C + "upload", views.upload),
     path(C + "tool", views.tool),
+    path(C + "import", views.imports),
+    path(C + "tally", views.tally),
+    path(C + "job/<int:pk>", views.job),
     path(C + "export", views.export),
     path(C + "file/<str:key>", views.paper_file),
     path(C + "json/<str:what>", views.portal_json),

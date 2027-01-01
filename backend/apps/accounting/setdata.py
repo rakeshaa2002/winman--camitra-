@@ -16,7 +16,7 @@ from .access import Access
 from .actions import field, win
 from .books import Books
 from .forms import stop
-from .models import BookEvent, EntryLine, Paper, Simple
+from .models import BookEvent, EntryLine, ImportBatch, Paper, Simple
 from .spec import page as page_spec, spec
 from .text import date
 
@@ -29,8 +29,13 @@ def _tally(b: Books, a: Access, name: str, q) -> list[dict]:
     return [{"b": "tally", "take": t["take"], "files": t["files"], "groups": t["groups"], "note": f"Order: {', '.join(t['order'])}. At the end the trial balance of Tally and of CA Mitra must be the same, ledger by ledger."}]
 
 
+def last(b: Books) -> list[dict]:
+    from .imports import line
+    return [line(t) for t in ImportBatch.objects.filter(book=b.book, state__in=("done", "undone")).exclude(what="Bank statement").order_by("-id")[:30]]
+
+
 def _excel(b: Books, a: Access, name: str, q) -> list[dict]:
-    return [{"b": "imports", "rows": EXCEL, "open": q.get("what") if q.get("what") in EXCEL else ""}, {"b": "note", "t": "Each import is checked first, shows every line with its reason, and can be undone as one batch as long as nothing was built on it."}]
+    return [{"b": "imports", "rows": EXCEL, "open": q.get("what") if q.get("what") in EXCEL else "", "last": last(b), "clear": [[x.key, x.name] for x in b.accounts.values() if x.type == "Payment Clearing" and x.active]}, {"b": "note", "t": "Each import is checked first, shows every line with its reason, and can be undone as one batch as long as nothing was built on it."}]
 
 
 def _export(b: Books, a: Access, name: str, q) -> list[dict]:

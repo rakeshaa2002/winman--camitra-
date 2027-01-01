@@ -399,17 +399,16 @@ function Import({ here, at }: { here: Here; at: string }) {
   );
 }
 
-function payout(here: Here, at: string) {
-  choose(false, async (f) => {
-    const form = new FormData();
-    form.append("file", f[0]);
-    try {
-      const first = await http.upload<Answer>(`${here.api.at}/bank/${e(at)}/payout`, form);
-      let batch = first.win?.do.split(":")[1], given = true;
-      await perform(here, async (v, ok, token) => { if (given && !v) { given = false; return first; } const a = await here.api.post<Answer>(`bank/${e(at)}/payout`, { v: { ...v, batch }, ok, token }); batch = a.win?.do.split(":")[1] ?? batch; return a; });
-    } catch (x) { toast(why(x), true); }
-  }, ".csv,.tsv,.xls,.xlsx");
+export async function payoutFile(here: Here, at: string, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  try {
+    const first = await http.upload<Answer>(`${here.api.at}/bank/${e(at)}/payout`, form);
+    let batch = first.win?.do.split(":")[1], given = true;
+    await perform(here, async (v, ok, token) => { if (given && !v) { given = false; return first; } const a = await here.api.post<Answer>(`bank/${e(at)}/payout`, { v: { ...v, batch }, ok, token }); batch = a.win?.do.split(":")[1] ?? batch; return a; });
+  } catch (x) { toast(why(x), true); }
 }
+function payout(here: Here, at: string) { choose(false, (f) => void payoutFile(here, at, f[0]), ".csv,.tsv,.xls,.xlsx"); }
 
 // ------------------------------------------------ reconcile
 interface RecRow { id: string; bank: boolean; v: string[]; small: string; n: string }

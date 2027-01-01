@@ -129,7 +129,8 @@ def asked_by_rule(b: Books, a: Access, page: str, d: dict) -> bool:
     return rules.asks_approval(b, a, page, d, not d.get("id"))
 
 
-def _store(b: Books, a: Access, s: dict, d: dict, old: Document | None, draft: bool, why: str, button: str, ok=()) -> dict:
+def _store(b: Books, a: Access, s: dict, d: dict, old: Document | None, draft: bool, why: str, button: str, ok=(), hold: list | None = None) -> dict:
+    """hold: an import collects its new documents there and saves them together."""
     page, v, one = s["page"], s["v"], page_spec(s["page"])["one"]
     kind = TY[page]
     label = number_label(page)
@@ -168,6 +169,9 @@ def _store(b: Books, a: Access, s: dict, d: dict, old: Document | None, draft: b
         x = b.parties.get(d.get("party"))
         if x is None or not x.gstin:  # reverse charge from a person without GSTIN: we make the invoice ourselves (rule 47A)
             d["self"] = store.next_number(b, "selfinvoice", day(d["date"]))
+    if hold is not None:
+        hold.append(d)
+        return {}
     scan = forms._paper(b, a, s)
     if scan and scan.document_id not in (None, old and old.pk):
         stop(f"{scan.name} was added to another entry in the meantime")
@@ -292,7 +296,7 @@ def _unique(b: Books, page: str, d: dict, old, draft: bool, ok=()):
             stop("An invoice number may have letters, digits, - and / only (rule 46 of the GST rules)", "Invoice#")
     if not no or kind in ("expense", "eway"):
         return
-    q = Document.objects.filter(book=b.book, kind=kind, number__iexact=no)
+    q = Document.objects.filter(book=b.book, kind=kind, number__iexact=no).exclude(data__has_key="undone")  # an import that was undone may come again
     if old is not None:
         q = q.exclude(pk=old.pk)
     if kind == "bill":
@@ -334,7 +338,7 @@ def _document(b: Books, a: Access, s: dict, draft: bool, ok, old) -> dict:
     t = calc(d)
     if t.total < 0:
         stop("The total is less than nothing. Look at the discount and the adjustment.")
-    if not draft:
+    if not draft and not getattr(b, "quiet", False):  # an import brings what was done long ago: no advice
         if page in ("bills", "expenses") and not d.get("tds") and prefs.on(b, "TDS is missing"):
             usual = x.data.get("tds") if x and page == "bills" else ""
             if usual:
@@ -428,7 +432,7 @@ def _money(b: Books, a: Access, s: dict, draft: bool, ok, old) -> dict:
         d["tds"] = {"code": v["TDS"], "rate": rate, "amt": r0(amount * rate / 100)}
     if not receipt and v.get("Vendor Advance, Reverse Charge") or v.get(forms.RCM):
         d["rcm"] = 1
-    if not draft and not receipt and mode.startswith("Cash"):
+    if not draft and not receipt and mode.startswith("Cash") and not getattr(b, "quiet", False):
         cash_day(b, x, day(d["date"]), amount, old, ok)
     return d
 
@@ -602,6 +606,8 @@ def _master(b: Books, a: Access, s: dict, button: str, ok=()) -> dict:
     Paper.objects.filter(book=b.book, key__in=[f["key"] for f in s.get("files") or []]).update(about=f"{page}:{x.key}")
     say = f"{page_spec(page)['one']} {x.name} was {'changed' if old is not None else 'saved'}"
     store.log(b, "edit" if old is not None else "create", say, page, x.key, x.name, new={k: str(v)[:200] for k, v in s["v"].items() if v not in (None, "", False) and not k.startswith("Account Holder")})
+    if isinstance(x, (Party, Item, Account)):
+        b.know(x)
     b.load()
     if page in ("customers", "vendors"):
         rules.event(b, page, x, "Created" if old is None else "Edited", before)
@@ -654,7 +660,7 @@ def _party(b: Books, a: Access, s: dict, old, button) -> Party:
     x.data = {**(x.data or {}), "email": v.get("Email Address") or "", "phone": v.get("Phone") or "", "tan": v.get("TAN") or "", "tds": v.get("TDS") or v.get("Customer deducts TDS") or "", "limit": v.get("Credit Limit") or "", "msme": msme or {}, "acc": v.get("Usual expense account") or "",
               "portal": 1 if v.get("Enable Portal?") else 0, "pricelist": v.get("Price List") or "", "tables": tables, "v": _kept(s, {"Display Name", "Company Name", "GST Treatment", "GSTIN", "PAN"})}
     x.save()
-    b.load()
+    b.know(x)
     _old_bills(b, x, s["g"].get("Opening Balance") or [], old)
     return x
 
@@ -737,7 +743,7 @@ def _item(b: Books, a: Access, s: dict, old, button) -> Item:
         store.must_be_open(b, "journal", b.book.start - dt.timedelta(1))
     x.save()
     if was != now and (x.track or was):
-        b.load()
+        b.know(x)
         if now[:2] != (ZERO, ZERO) or was:
             store.after_item(b, b.items[x.key])
     return x
@@ -820,6 +826,11 @@ def _simple(b: Books, a: Access, s: dict, old, button) -> Simple:
         own["Customer Name"] = b.parties[v["Customer Name"]].name if v.get("Customer Name") in b.parties else ""
         own.update({"cust": v.get("Customer Name") or "", "Rate Per Hour": v.get("Rate Per Hour") or "", "Billing Method": v.get("Billing Method") or ""})
     elif page == "pricelists":
+        rate = D(v.get("Percentage"))
+        if "percentage" in (v.get("Item Rate") or ""):
+            if not rate:
+                stop("Enter the percentage", "Percentage")
+            own["Item Rate"] = f"{num(abs(rate))}% {'Markdown' if rate < 0 else 'Markup'}"
         own["rates"] = tables.get("Rates") and [[r[0], "", r[2] if len(r) > 2 else ""] for r in tables["Rates"] if r[0]] or []
     elif page == "budgets":
         own["lines"] = [r for r in tables.get("Amounts", []) if r[0] and any(D(y) for y in r[1:])]
@@ -828,10 +839,10 @@ def _simple(b: Books, a: Access, s: dict, old, button) -> Simple:
     elif page == "transfers":
         status = "Draft" if "Draft" in button or a.waits else "Transferred"
         on, rows = day(v.get("Date")) or b.today, [r for r in tables.get("Items", []) if len(r) > 2 and r[0] and D(r[2])]
-        places = [v.get(k) for k in v if re.search("Source|Destination", k)]
+        places = [v.get("From Godown"), v.get("To Godown")]
         if not rows:
             stop("Choose an item and the quantity to transfer")
-        if len(places) > 1 and places[0] == places[1]:
+        if places[0] and places[0] == places[1]:
             stop("Source and destination are the same place")
         own.update({"items": [[r[0], r[2]] for r in rows], "Date": str(on)})
     elif page in ("composite", "itemgroups"):

@@ -2555,7 +2555,7 @@
       "Name* | text | V",
       "Type* | seg plType | V",
       "Item Rate* | seg plRate | V",
-      "Percentage | num | V | Markup or Markdown, and the number",
+      "Percentage | num | V | Markup or Markdown, and the number. A minus is a Markdown",
       "Round Off To | list plRound | V",
       "Currency | list currency | V | only for individual rates",
       "Description | area | V"

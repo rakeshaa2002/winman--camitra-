@@ -2,7 +2,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useHere, type Col, type ListData } from "./api";
-import { exportWindow, importWindow } from "./files";
+import { exportWindow } from "./files";
+import { importWindow } from "./Import";
 import { perform } from "./run";
 import { CellView, closeWin, Empty, Busy, Ic, openWin, Pick, pop, sure, toast, why, type Entry } from "./ui";
 

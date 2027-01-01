@@ -6,6 +6,7 @@ A document is a dict here, `d`, with short names:
   t kind · id key · no number · date · due · party · pos place of supply · inter IGST · lut · nogst · rcm reverse charge · incl rates
   with tax · dd discount of the document in % · dd_rs the same in rupees · ship · adj · round False: no rounding · cur currency when
   it is not the rupee · fx its rate · tds {code, rate, amt} · tcs {rate} · lines
+  taxes {c, s, i, x}: the tax as an imported paper has it, when that differs by paise from the sum of our lines
   a line: item · acc · qty · rate · disc % · disc_rs · gst rate, None when there is none · cess % · itc · cc · landed
 
 Money is rounded half up to two places, CGST and SGST each from half the rate (brief, H2).
@@ -119,6 +120,8 @@ def calc(d: dict) -> Sums:
             k = by.setdefault(("IGST" if inter else "GST", g), {"name": f"{'IGST' if inter else 'GST'}{g.normalize():f}", "rate": g, "net": ZERO, "c": ZERO, "s": ZERO, "i": ZERO})
             k["net"] += net; k["c"] += c; k["s"] += s; k["i"] += i
         lines.append(Line(net, c, s, i, x, allowed(l.get("itc")), landed=bool(l.get("landed"))))
+    if d.get("taxes"):
+        cg, sg, ig, xs = _taxes(d["taxes"], lines, by, [cg, sg, ig, xs])
     _land(rows, lines)
     ship, adj = D(d.get("ship")), D(d.get("adj"))
     out = Sums(lines, gross, sub, ship, adj, cg, sg, ig, xs, list(by.values()))
@@ -132,6 +135,21 @@ def calc(d: dict) -> Sums:
         t = d["tds"]
         out.tds = D(t["amt"]) if t.get("amt") not in (None, "") else r0(sub * D(t.get("rate")) / HUNDRED)
     return out
+
+
+def _taxes(said: dict, lines: list[Line], by: dict, have: list[Decimal]) -> list[Decimal]:
+    """Other software rounds the tax of the whole paper, here it is rounded line by line: the paise go to the largest line."""
+    big = max((l for l in lines if l.tax), key=lambda l: abs(l.net), default=None)
+    row = max(by.values(), key=lambda k: abs(k["net"]), default=None)
+    for n, k in enumerate("csix"):
+        gap = D(said.get(k)) - have[n]
+        if big is None or not gap or abs(gap) > ONE:
+            continue
+        setattr(big, k, getattr(big, k) + gap)
+        have[n] += gap
+        if row is not None and k != "x":
+            row[k] += gap
+    return have
 
 
 def _land(rows: list, lines: list[Line]):

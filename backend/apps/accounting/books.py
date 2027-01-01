@@ -32,6 +32,8 @@ class Books:
         self.load()
 
     def load(self):
+        if getattr(self, "quiet", False):
+            return  # during an import the masters are kept up to date with know()
         self.accounts = {a.key: a for a in Account.objects.filter(book=self.book)}
         self.parties = {p.key: p for p in Party.objects.filter(book=self.book)}
         self.items = {i.key: i for i in Item.objects.filter(book=self.book).select_related("income", "expense")}
@@ -39,6 +41,14 @@ class Books:
         self.party_of = {p.pk: p for p in self.parties.values()}
         self.item_of = {i.pk: i for i in self.items.values()}
         self._docs: dict = {}
+
+    def tell(self, doing: str, done: int = 0, total: int = 0):
+        """How far a long work is. Only work in the background has somebody who asks (jobs.py)."""
+
+    def know(self, x):
+        """A new master joins the ones in memory, without reading all of them again."""
+        mine, by = {Account: (self.accounts, self.account_of), Party: (self.parties, self.party_of), Item: (self.items, self.item_of)}[type(x)]
+        mine[x.key] = by[x.pk] = x
 
     @property
     def today(self) -> dt.date:

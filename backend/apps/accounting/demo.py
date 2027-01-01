@@ -101,7 +101,7 @@ def _documents(b: Books, src: dict):
     DocumentLine.objects.bulk_create([DocumentLine(document=doc, **r) for doc, (_, rows) in zip(docs, ds) for r in rows], batch_size=1000)
     Allocation.objects.bulk_create([a for doc, (d, _) in zip(docs, ds) for a in store._allocations(b, doc, d)], batch_size=1000)
     store.settle(b)
-    costs, _ = stock.run(b, list(b.items.values()), replace=False)
+    costs, _ = stock.run(b, list(b.items.values()))
     w = Writer(b)
     for doc, (d, _) in zip(docs, ds):
         if doc.status not in HOLD:

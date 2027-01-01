@@ -20,7 +20,7 @@ from apps.core.exceptions import BusinessRuleError
 from apps.core.views import require_firm
 from apps.gst.views import reply
 
-from . import actions, einvoice, forms, home as pages, inbox, lists, menus, out, picks, portal, records, reports, store
+from . import actions, einvoice, forms, home as pages, inbox, jobs, lists, menus, out, picks, portal, records, reports, store
 from .access import enter, is_outside
 from .books import day as books_day
 from .forms import Ask
@@ -86,6 +86,18 @@ def _q(request) -> dict:
 def firm(request):
     require_firm(request)
     return reply({**pages.firm(request.user, request.query_params.get("filter") or "All clients"), "outside": is_outside(request.user)})
+
+
+@api_view(["GET", "POST"])
+@asks
+def new(request):
+    """Sets up the books of a client (setup.py)."""
+    from . import setup
+    require_firm(request)
+    if request.method == "GET":
+        return reply(setup.show(request.user, request.query_params))
+    d = request.data
+    return reply(once(request, lambda: setup.make(request.user, d.get("client"), d.get("v") or {}, d.get("modules") or [], d.get("ok") or [])))
 
 
 @api_view(["GET"])
@@ -464,3 +476,63 @@ def shared(request, token):
         return reply(reports.shared(token[2:]))
     b, x = actions.shared(token)
     return reply({"title": records.title_of(x), "client": b.book.org.get("name") or b.book.client.name, "blocks": [records.paper(b, None, x)]})
+
+
+# ------------------------------------------------ import from a file (imports.py)
+
+@api_view(["GET", "POST"])
+@parser_classes([MultiPartParser, JSONParser])
+@asks
+def imports(request, client):
+    """do: read (with the file), preview, take, undo."""
+    from . import imports as im
+    b, a = enter(request, client, lock=request.method == "POST")
+    d = request.query_params if request.method == "GET" else request.data
+    what, do = str(d.get("what") or ""), d.get("do")
+    if request.method == "GET":
+        if d.get("sample"):
+            kind = "CSV" if d["sample"] == "CSV" else "XLSX"
+            if what == "Payout report":
+                a.need("banking", "c")
+                return out.answer(im.PAYOUTS, "CSV", "Sample payout report")
+            im.may(a, im.kind(what))
+            return out.answer(im.sample(what, kind), kind, f"Sample {what}")
+        if d.get("errors"):
+            return out.answer(im.errors(b, a, what, d["errors"]), "XLSX", f"{what}, lines with errors")
+        return reply(im.start(b, a, what))
+    if do == "read":
+        return reply(im.read(b, a, what, request.FILES.get("file"), d))
+    if do == "preview":
+        return reply(jobs.run(request, b, a, lambda: im.size(b, what, d), lambda b, a: im.preview(b, a, what, d)))
+    if do == "undo":
+        return reply(jobs.run(request, b, a, lambda: im.size_of_undo(b, d.get("id")), lambda b, a: im.undo(b, a, d.get("id"), d.get("ok") or []), once))
+    return reply(jobs.run(request, b, a, lambda: im.size(b, what, d), lambda b, a: im.take(b, a, what, d, d.get("ok") or []), once))
+
+
+@api_view(["GET", "POST"])
+@parser_classes([MultiPartParser, JSONParser])
+@asks
+def tally(request, client):
+    """Import from Tally. do: add (files), drop, ledgers, check, take. Undo is that of every import."""
+    from . import tally as ty
+    b, a = enter(request, client, lock=request.method == "POST")
+    d = request.query_params if request.method == "GET" else request.data
+    do = d.get("do")
+    if request.method == "GET":
+        return reply(ty.compared(b, a, d["batch"]) if d.get("batch") else ty.show(b, a))
+    if do == "add":
+        return reply(ty.add(b, a, request.FILES.getlist("file"), str(d.get("password") or "")))
+    if do == "drop":
+        return reply(ty.drop(b, a, int(d.get("n") or 0)))
+    if do == "ledgers":
+        return reply(ty.ledgers(b, a))
+    if do == "check":
+        return reply(jobs.run(request, b, a, lambda: ty.size(b, a), lambda b, a: ty.check(b, a, d.get("maps") or {})))
+    return reply(jobs.run(request, b, a, lambda: ty.size(b, a), lambda b, a: ty.take(b, a, d.get("ok") or []), once))
+
+
+@api_view(["GET"])
+def job(request, client, pk):
+    """How far the work in the background is, and its answer. Only for the person who started it."""
+    enter(request, client)
+    return reply(jobs.state(request.user, client, pk))

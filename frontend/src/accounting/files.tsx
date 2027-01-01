@@ -3,7 +3,7 @@ import { openForm } from "../api";
 import type { Here, ListData } from "./api";
 import { WinForm } from "./run";
 import type { ViewState } from "./List";
-import { closeWin, openWin, say, toast, why } from "./ui";
+import { closeWin, openWin, toast, why } from "./ui";
 
 export function exportWindow(here: Here, page: string, what: string, d: ListData, at: ViewState) {
   const view = what === "Export Current View";
@@ -18,6 +18,3 @@ export function exportWindow(here: Here, page: string, what: string, d: ListData
     try { await openForm(`/accounting/${here.client}/export`, f); closeWin(id); toast("The file is made"); } catch (e) { toast(why(e), true); }
   }} />, { w: 540 });
 }
-export function importWindow(_here: Here, _page: string, what: string) { say(what, "Not available yet. It comes with the last stage of this module."); }
-
-export function tallyWindow(_here: Here) { say("Import from Tally", "Not available yet. It comes with the last stage of this module."); }

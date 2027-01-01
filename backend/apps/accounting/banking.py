@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from decimal import Decimal
 
@@ -100,16 +101,26 @@ def ticked(b: Books, x: Account) -> set[str]:
 def best(lines: list[BankLine], free: list[dict]) -> dict[int, dict]:
     """The best match of each open line: same amount, at most seven days apart, or the same cheque however late it is presented.
     One entry is the best match of one line only."""
-    at = defaultdict(list)
-    for r in free:
+    at, days, late = defaultdict(list), {}, defaultdict(list)
+    for r in sorted(free, key=lambda r: r["date"]):
+        n = len(at[r["amt"]])
         at[r["amt"]].append(r)
-    out, used = {}, set()
+        if r["chq"]:
+            for no in {(r["ref"] or "").strip().lower(), r["chq"].lower()}:
+                late[r["amt"], no].append(n)
+    for amt, rs_ in at.items():
+        days[amt] = [r["date"] for r in rs_]
+    out, used, near = {}, set(), dt.timedelta(NEAR)
     for l in lines:
-        ref = l.ref.strip().lower()
-        same = lambda r: bool(ref) and ref in ((r["ref"] or "").strip().lower(), r["chq"].lower())  # noqa: E731
-        c = [r for r in at.get(l.amount, []) if r["id"] not in used and (abs((r["date"] - l.date).days) <= NEAR or r["chq"] and same(r) and r["date"] <= l.date)]
+        mine, ref = at.get(l.amount), l.ref.strip().lower()
+        if not mine:
+            continue
+        ns = set(range(bisect_left(days[l.amount], l.date - near), bisect_right(days[l.amount], l.date + near)))
+        if ref:
+            ns |= {n for n in late.get((l.amount, ref), ()) if mine[n]["date"] <= l.date}
+        c = [r for r in map(mine.__getitem__, sorted(ns)) if r["id"] not in used]
         if c:
-            r = min(c, key=lambda r: (not same(r), abs((r["date"] - l.date).days), r["date"]))
+            r = min(c, key=lambda r: (not (ref and ref in ((r["ref"] or "").strip().lower(), r["chq"].lower())), abs((r["date"] - l.date).days), r["date"]))
             used.add(r["id"])
             out[l.pk] = r
     return out

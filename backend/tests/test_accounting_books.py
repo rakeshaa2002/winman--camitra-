@@ -156,3 +156,26 @@ def test_a_demo_client_goes_with_one_button_and_a_real_one_does_not(kaveri):
     real = Book(demo="")
     with pytest.raises(BusinessRuleError):
         demo.remove(real)
+
+
+@pytest.mark.parametrize("method", ["FIFO", "WAC"])
+def test_what_is_sold_before_it_comes_gets_the_cost_of_what_comes(kaveri, method):
+    """H4: below zero the last known rate is taken, and the cost is corrected when the purchase comes. Nothing is left in a stock of zero."""
+    b, item = kaveri, kaveri.items["CH"]
+    item.method = method
+    item.save()
+    store.after_item(b, item)
+    have, worth = stock.on_hand(b)[item.pk]
+    sold = sale(b, have + 5)  # five more than there are
+    first = StockMove.objects.get(document=sold)
+    assert first.short == 5
+    later = END + dt.timedelta(5)
+    buy = lambda no, qty, rate: store.put(b, {"t": "bill", "no": no, "date": later, "due": later, "party": "v2", "pos": "29", "status": "Open", "lines": [{"item": "CH", "qty": qty, "rate": rate, "gst": 18}]})  # noqa: E731
+    buy("S/1", 2, 3000)
+    buy("S/2", 10, 4000)
+    now = StockMove.objects.get(document=sold)
+    assert now.short == 0 and -now.value == worth + 2 * 3000 + 3 * 4000
+    assert EntryLine.objects.get(entry__document=sold, entry__live=True, account__key="cogs").debit == -now.value
+    assert stock.on_hand(b)[item.pk] == (7, 28000)
+    assert [(x.left, x.rate) for x in item.lots.filter(left__gt=0)] == [(7, 4000)]
+    checks(b)

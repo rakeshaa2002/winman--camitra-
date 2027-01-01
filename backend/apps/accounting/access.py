@@ -7,12 +7,16 @@ role also for a line of a part ("Sales/Invoices").
 """
 from __future__ import annotations
 
+import time
+
+from django.db.models import Exists
+
 from apps.core.exceptions import BusinessRuleError
 from apps.core.models import Client, User
 from apps.core.views import require_firm
 
 from .books import Books
-from .models import AcMember, AcRole, AcSeat, Book
+from .models import AcMember, AcRole, AcSeat, Book, Request
 from .spec import spec
 from .store import open_books
 
@@ -170,23 +174,33 @@ class Access:
         self.seat.save()
 
 
+SILENT = 180  # seconds after which work in the background counts as cut off
 WHAT = {"v": "view", "c": "create", "e": "edit", "d": "delete", "a": "approve"}
 
 
 def enter(request, client: int, lock: bool = False) -> tuple[Books, Access]:
     firm = require_firm(request)
-    book = books_of(request.user).filter(client_id=client).first()
+    found = books_of(request.user).filter(client_id=client)
+    if lock:  # while a large import runs, the books are its own: say so at once instead of letting the person wait for minutes
+        found = found.annotate(busy=Exists(Request.objects.filter(token__startswith="job:", answer__state="run", answer__client=client, answer__beat__gt=time.time() - SILENT)))
+    book = found.first()
     if book is None:
         c = Client.objects.filter(firm=firm, pk=client).first()
         if c and not Book.objects.filter(client=c).exists() and not is_outside(request.user):
             raise BusinessRuleError(f"{c.name} has no books yet. Set them up first.", code="no_books", status_code=404, details={"client": c.pk, "name": c.name})
         raise BusinessRuleError("These books are not there, or you have no right to open them.", code="not_found", status_code=404)
+    if lock and book.busy:
+        raise BusinessRuleError("An import is being worked through in these books. Nothing can be saved until it is finished. You can look at everything meanwhile.", code="busy", status_code=409)
     b = open_books(book.pk) if lock else Books(book)
     a = Access(request.user, b.book)
+    sit(b, a, lock, request.data if hasattr(request.data, "get") else {})
+    return b, a
+
+
+def sit(b: Books, a: Access, lock: bool, data):
+    """What the books have to know about the person who works in them."""
     b.only_owner = a.user.pk if a.only_mine else None
     b.may_approved = a.may("Edit and delete approved entries") or a.approval("journals") == "No Approval"
     if lock and b.setting("locked") == "Ask for the reason" and a.may("Edit entries of a locked period"):
-        data = request.data if hasattr(request.data, "get") else {}
         v = data.get("v")
         b.past_lock = {"ok": "locked" in (data.get("ok") or []), "why": str(data.get("why") or (v.get("why") if isinstance(v, dict) else "") or "").strip()}
-    return b, a

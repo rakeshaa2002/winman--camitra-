@@ -2,6 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { ApiError } from "../api";
 import { books, firmPage, HereContext, type Frame, type Here } from "./api";
 import "./accounting.css";
 import { Bulk, Fx, Locking, Vouchers } from "./Accountant";
@@ -34,7 +35,7 @@ export default function Books() {
   const here = useMemo<Here | null>(() => (f.data ? { client: id, api, frame: f.data, go, toast, fresh } : null), [f.data, id, api, go, fresh]);
   useEffect(() => { closePop(); }, [loc.pathname]);
   useEffect(() => { if (f.data) document.title = `${f.data.short} - Accounting, CA Mitra`; return () => { document.title = "CA Mitra"; }; }, [f.data]);
-  if (f.error) return <div className="ac"><Empty t="These books cannot be opened" p={why(f.error)}><button type="button" className="btn" onClick={() => nav("/accounting")}>All clients</button></Empty></div>;
+  if (f.error) return <div className="ac"><Empty t="These books cannot be opened" p={why(f.error)}>{f.error instanceof ApiError && f.error.code === "no_books" && <button type="button" className="btn main" onClick={() => nav(`/accounting/new?client=${id}`)}>Set up the books</button>} <button type="button" className="btn" onClick={() => nav("/accounting")}>All clients</button></Empty></div>;
   if (!here) return <div className="ac"><Busy on /></div>;
   const path = rest.split("/").filter(Boolean).map(decodeURIComponent);
   if (!path.length) path.push(here.frame.home);

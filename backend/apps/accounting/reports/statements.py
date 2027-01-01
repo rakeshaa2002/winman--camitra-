@@ -6,7 +6,7 @@ import datetime as dt
 from .. import final, ledger, openitems, recon
 from ..assets import add_months
 from ..books import Books, day, year_of
-from ..models import BankMatch, Document, EntryLine, Simple
+from ..models import BankMatch, Document, Entry, EntryLine, Simple
 from ..spec import spec
 from ..sums import D, ZERO, r2
 from ..text import date, fm
@@ -310,10 +310,30 @@ def dc(v) -> str:
     return f"{fm(abs(v))} {'Dr' if v >= 0 else 'Cr'}"
 
 
-def entries(b: Books, start, to, cc="", **more):
+class Light:
+    """A row of the database without its model: a journal of a year has fifty thousand lines."""
+    def __init__(self, **x):
+        self.__dict__ = x
+
+
+OF_LINE = ("date", "entry_id", "account_id", "party_id", "debit", "credit", "note", "ref", "cost_centre")
+OF_ENTRY = ("kind", "type", "voucher", "number", "ref", "text", "part", "document_id")
+
+
+def entries(b: Books, start, to, cc="", **more) -> list:
     """Lines of live entries with what stands at their head, in the order of the days."""
     q = EntryLine.objects.filter(book=b.book, entry__live=True, date__gte=start, date__lte=to, **more)
-    return (q.filter(cost_centre=cc) if cc else q).select_related("entry", "entry__document").order_by("date", "entry_id", "n")
+    q = q.filter(cost_centre=cc) if cc else q
+    heads = {e[0]: Light(pk=e[0], document=None, **dict(zip(OF_ENTRY, e[1:], strict=True))) for e in Entry.objects.filter(book=b.book, live=True, date__gte=start, date__lte=to).values_list("id", *OF_ENTRY)}
+    docs = {d[0]: Light(pk=d[0], kind=d[1], key=d[2], party_id=d[3], data={}) for d in Document.objects.filter(book=b.book).values_list("id", "kind", "key", "party_id")}
+    for pk, data in Document.objects.filter(book=b.book, kind__in=("apply", "refund", "transfer")).values_list("id", "data"):
+        docs[pk].data = data
+    for e in heads.values():
+        e.document = docs.get(e.document_id)
+    got = [Light(**dict(zip(OF_LINE, l, strict=True))) for l in q.order_by("date", "entry_id", "n").values_list(*OF_LINE)]
+    for l in got:
+        l.entry = heads[l.entry_id]
+    return got
 
 
 def _text(b: Books, l: EntryLine) -> str:

@@ -45,7 +45,7 @@ import type { User } from "./types";
 
 // the books of a client are a part of their own: loaded only when they are opened
 const Firm = lazy(() => import("./accounting/Firm")), Books = lazy(() => import("./accounting/Books")), Shared = lazy(() => import("./accounting/Shared")), Invite = lazy(() => import("./accounting/Invite"));
-const Portal = lazy(() => import("./accounting/Portal"));
+const Portal = lazy(() => import("./accounting/Portal")), SetUp = lazy(() => import("./accounting/SetUp"));
 
 export function useMe() {
   return useQuery<User>({ queryKey: ["me"], queryFn: api.me, enabled: !!auth.token, staleTime: 300_000 });
@@ -142,6 +142,7 @@ export default function App() {
       <Route path="/clients" element={<Private><Clients /></Private>} />
       <Route path="/clients/:id" element={<Private><ClientPage /></Private>} />
       <Route path="/accounting" element={<Private><Firm /></Private>} />
+      <Route path="/accounting/new" element={<Private><SetUp /></Private>} />
       <Route path="/accounting/:client/*" element={auth.token ? <Books /> : <Navigate to="/login" replace />} />
       <Route path="/shared/:token" element={<Shared />} />
       <Route path="/portal/:token" element={<Portal />} />

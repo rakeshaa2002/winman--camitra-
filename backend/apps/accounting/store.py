@@ -177,12 +177,13 @@ def settle(b: Books, ids: Iterable[int] | None = None):
             doc.used = v
             new.append(doc)
     Document.objects.bulk_update(new, ["used"], batch_size=500)
+    mine = {have.pk: have for have in b._docs.values() if have}
     for doc in new:
-        for have in b._docs.values():
-            if have and have.pk == doc.pk:
-                have.used = doc.used
-                if doc.kind == "retainer":
-                    have.data = doc.data
+        have = mine.get(doc.pk)
+        if have:
+            have.used = doc.used
+            if doc.kind == "retainer":
+                have.data = doc.data
 
 
 def _touched(b: Books, doc: Document) -> set[int]:
@@ -219,6 +220,75 @@ def put(b: Books, d: dict, doc: Document | None = None) -> Document:
     return doc
 
 
+def put_many(b: Books, ds: list[dict]) -> list[Document]:
+    """Many new documents at once (imports): what put() does, with the balances, the stock and the entries worked out once for all."""
+    if not ds:
+        return []
+    have, n = set(Document.objects.filter(book=b.book).values_list("key", flat=True)), {}
+    docs, lines = [], []
+    for i, d in enumerate(ds):
+        b.tell("Working out the amounts", i, len(ds))
+        if not d.get("id"):
+            t = d["t"]
+            n.setdefault(t, sum(1 for k in have if k.startswith(f"{t}-")))
+            while f"{t}-{n[t] + 1}" in have:
+                n[t] += 1
+            n[t] += 1
+            d["id"] = f"{t}-{n[t]}"
+        have.add(d["id"])
+        cols, rows = b.rows_of(d, calc(d))
+        doc = Document(book=b.book, **cols)
+        docs.append(doc)
+        lines += [DocumentLine(document=doc, **r) for r in rows]
+    Document.add_together(docs)
+    b._docs.update({doc.key: doc for doc in docs})
+    DocumentLine.objects.bulk_create(lines, batch_size=1000)
+    gives = [a for doc, d in zip(docs, ds, strict=True) for a in _allocations(b, doc, d)]
+    Allocation.objects.bulk_create(gives, batch_size=1000)
+    settle(b, {doc.pk for doc in docs} | {a.target_id for a in gives if a.target_id} | {a.source_id for a in gives if a.source_id})
+    costs, changed = stock.run(b, sorted({l.item for l in lines if l.item_id}, key=lambda i: i.pk))
+    w, own = Writer(b), {doc.pk for doc in docs}
+    for i, (doc, d) in enumerate(zip(docs, ds, strict=True)):
+        b.tell("Writing the entries", i, len(docs))
+        for dr in drafts_of(b, doc, d, costs.get(doc.pk, {})):
+            w.add(dr)
+    _others(b, changed - own, w)
+    w.write()
+    bump(b)
+    return docs
+
+
+def void_many(b: Books, docs: list[Document], why: str, **data):
+    """Takes many documents out of the books together (an import that is undone). They stay, void, with their numbers."""
+    touched, items = set(), set()
+    for i, doc in enumerate(docs):
+        b.tell("Taking the entries back", i, len(docs))
+        touched.add(doc.pk)
+        doc.status, doc.void_reason, doc.data = "Void", why, {**doc.data, **data}
+        doc.save()
+        b._docs[doc.key] = doc
+    for a in Allocation.objects.filter(Q(via__in=docs) | Q(source__in=docs) | Q(target__in=docs)):
+        touched |= {x for x in (a.source_id, a.target_id, a.via_id) if x}
+    settle(b, touched)
+    items = {b.item_of[i] for i in DocumentLine.objects.filter(document__in=docs).exclude(item=None).values_list("item_id", flat=True).distinct()}
+    _, changed = stock.run(b, sorted(items, key=lambda i: i.pk))
+    w = Writer(b)
+    for e in Entry.objects.filter(document__in=docs, live=True).select_related("document").prefetch_related("lines"):
+        w.turn(e)
+    _others(b, changed - {doc.pk for doc in docs}, w)
+    w.write()
+    bump(b)
+
+
+def _others(b: Books, ids: set[int], w: Writer):
+    """Documents whose cost changed because another one came before them."""
+    for other in Document.objects.filter(pk__in=ids).order_by("pk"):
+        if lock_on(b, other.kind, other.date):
+            correct_cost(b, other, w)
+        else:
+            post(b, other, w)
+
+
 def change(b: Books, doc: Document, **data) -> Document:
     """Single fields: columns by their name, everything else goes to `data` (None takes it away)."""
     had = _touched(b, doc)
@@ -242,11 +312,7 @@ def _after(b: Books, doc: Document, items: set[Item], touched: set[int]):
     _, changed = stock.run(b, sorted(items, key=lambda i: i.pk))
     w = Writer(b)
     post(b, doc, w)
-    for other in Document.objects.filter(pk__in=changed - {doc.pk}).order_by("pk"):
-        if lock_on(b, other.kind, other.date):
-            correct_cost(b, other, w)
-        else:
-            post(b, other, w)
+    _others(b, changed - {doc.pk}, w)
     w.write()
     bump(b)
 
@@ -275,6 +341,8 @@ def correct_cost(b: Books, doc: Document, w: Writer):
 
 def post_opening(b: Books):
     """The opening entry: typed balances, old bills party by party, opening stock. What is left over stands in Opening Balance Offset."""
+    if getattr(b, "quiet", False):
+        return  # an import does it once, at its end
     lines, opening = [], Document.objects.filter(book=b.book, kind="open").first()
     if opening:
         lines += [L(b.account_of[l.account_id].key, l.debit, l.credit, b.party_of[l.party_id].key if l.party_id else None) for l in opening.lines.all() if l.debit or l.credit]

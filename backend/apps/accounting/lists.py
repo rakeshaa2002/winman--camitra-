@@ -39,10 +39,35 @@ SETTLED = ("invoice", "bill", "creditnote", "vendorcredit", "receipt", "payment"
 PER_PAGE = 50
 
 
+class Later:
+    """A text that is written when it is looked at."""
+    __slots__ = ("do", "of")
+
+    def __init__(self, do, *of):
+        self.do, self.of = do, of
+
+
+class Cells(dict):
+    def __getitem__(self, k):
+        v = dict.__getitem__(self, k)
+        if isinstance(v, Later):
+            v = self[k] = v.do(*v.of)
+        return v
+
+    def get(self, k, other=None):
+        return self[k] if k in self else other
+
+    def values(self):
+        return [self[k] for k in self]
+
+    def items(self):
+        return [(k, self[k]) for k in self]
+
+
 @dataclass
 class Row:
     id: str
-    cells: dict[str, Any] = field(default_factory=dict)
+    cells: dict[str, Any] = field(default_factory=Cells)
     keys: dict[str, Any] = field(default_factory=dict)
     tags: set = field(default_factory=set)
     of: Any = None
@@ -126,12 +151,14 @@ def cheque_state(b: Books, doc: Document) -> str:
 def _put(cols, row: Row, o: dict):
     for c in cols:
         v = o.get(c, "")
+        if callable(v):
+            v = v()
         shown, key = v if isinstance(v, tuple) else (v, v)
         if callable(shown):
             shown = shown()
         if shown is None:
             shown = ""
-        row.cells[c] = shown if isinstance(shown, (str, dict)) else str(shown)
+        row.cells[c] = shown if isinstance(shown, (str, dict, Later)) else str(shown)
         row.keys[c] = key["t"] if isinstance(key, dict) else "" if key is None else key
 
 
@@ -178,22 +205,24 @@ def _doc_row(b, page, kind, d: Document, cols, today, gives, lines, worth) -> Ro
     left = balance(d) if kind in SETTLED else ZERO
     shown = f"Overdue by {(today - d.due).days} days" if s == "Overdue" else s
     party = b.party_of.get(d.party_id)
-    money = lambda v: (cur(v, d.currency), D(v))  # noqa: E731
-    day_ = lambda v: (date(v), str(v or ""))  # noqa: E731
+    money = lambda v: (Later(cur, v, d.currency), D(v))  # noqa: E731
+    day_ = lambda v: (Later(date, v), str(v or ""))  # noqa: E731
     dot = lambda v: ({"t": "Complete" if D(v) == 1 else "Part" if D(v) else "Not yet", "k": "d"}, D(v))  # noqa: E731
     other = lambda k: (b.document(x.get(k)).number if b.document(x.get(k)) else "")  # noqa: E731
     customer = _party_name(b, b.parties[x["cust"]].pk) if kind == "expense" and x.get("cust") in b.parties else party.name if party and kind != "expense" else ""
     ch = cheque_state(b, d) if x.get("cheque") else ""
-    o = {"Date": day_(d.date), "Customer Name": customer, "Vendor Name": party.name if party else "", "Status": S(shown), "Due Date": day_(d.due), "Amount": money(d.total), "Balance Due": money(left),
-         "Balance": money(left), "Unused Amount": money(left), "Order Number": x.get("order"), "Reference#": x.get("ref"), "Reference Number": x.get("ref") or x.get("order"),
-         "Mode": re.sub(r" \(.*", "", x.get("mode") or ""), "Created By": x.get("by") or (d.created_by and (d.created_by.get_full_name() or d.created_by.username)) or "", "Notes": (x.get("notes") or "")[:60],
-         "Expiry Date": day_(x.get("exp")), "Order Status": S(s, own_states(b) if kind == "salesorder" else None), "Invoiced": dot(x.get("inv") if kind == "salesorder" else 0), "Shipped": dot(x.get("ship2")), "Received": dot(x.get("rec")), "Billed": dot(x.get("bil")),
-         "Expected Shipment Date": day_(x.get("exp")), "Delivery Date": day_(x.get("exp")), "Challan Type": x.get("ctype"), "Invoice Status": x.get("invst"), "Profile Name": x.get("profile"), "Frequency": x.get("freq"),
-         "Expense Account": ", ".join(lines), "Paid Through": b.accounts[x["via"]].name if x.get("via") in b.accounts else "", "Reason": x.get("reason"), "Description": x.get("notes"), "Type": x.get("mode"),
-         "Port Code": x.get("port"), "Assessable Value": money(x.get("assess")), "Customs Duty": money(x.get("duty")), "IGST": money(x.get("igst")), "Cheque": S(f"{x['cheque'].get('no', '')} {ch}") if ch else "",
-         "Customer GSTIN": party.gstin if party else "", "e-Way Bill#": x.get("ewb"), "Valid until": day_(x.get("exp")), "Total": money(x.get("val") or d.total), "Value": money(worth.get(d.pk))}
+    # only what this list shows is worked out, and its text only when somebody looks at it: a year has thousands of papers
+    o = {"Date": lambda: day_(d.date), "Customer Name": customer, "Vendor Name": party.name if party else "", "Status": lambda: S(shown), "Due Date": lambda: day_(d.due), "Amount": lambda: money(d.total), "Balance Due": lambda: money(left),
+         "Balance": lambda: money(left), "Unused Amount": lambda: money(left), "Order Number": x.get("order"), "Reference#": x.get("ref"), "Reference Number": x.get("ref") or x.get("order"),
+         "Mode": lambda: re.sub(r" \(.*", "", x.get("mode") or ""), "Created By": lambda: x.get("by") or (d.created_by and (d.created_by.get_full_name() or d.created_by.username)) or "", "Notes": (x.get("notes") or "")[:60],
+         "Expiry Date": lambda: day_(x.get("exp")), "Order Status": lambda: S(s, own_states(b) if kind == "salesorder" else None), "Invoiced": lambda: dot(x.get("inv") if kind == "salesorder" else 0), "Shipped": lambda: dot(x.get("ship2")), "Received": lambda: dot(x.get("rec")), "Billed": lambda: dot(x.get("bil")),
+         "Expected Shipment Date": lambda: day_(x.get("exp")), "Delivery Date": lambda: day_(x.get("exp")), "Challan Type": x.get("ctype"), "Invoice Status": x.get("invst"), "Profile Name": x.get("profile"), "Frequency": x.get("freq"),
+         "Expense Account": ", ".join(lines), "Paid Through": lambda: b.accounts[x["via"]].name if x.get("via") in b.accounts else "", "Reason": x.get("reason"), "Description": x.get("notes"), "Type": x.get("mode"),
+         "Port Code": x.get("port"), "Assessable Value": lambda: money(x.get("assess")), "Customs Duty": lambda: money(x.get("duty")), "IGST": lambda: money(x.get("igst")), "Cheque": lambda: S(f"{x['cheque'].get('no', '')} {ch}") if ch else "",
+         "Customer GSTIN": party.gstin if party else "", "e-Way Bill#": x.get("ewb"), "Valid until": lambda: day_(x.get("exp")), "Total": lambda: money(x.get("val") or d.total), "Value": lambda: money(worth.get(d.pk))}
     for name in ("Invoice", "Expense", "Bill"):
-        o[f"Last {name} Date"], o[f"Next {name} Date"] = day_(x.get("last")), day_(x.get("nextd"))
+        o[f"Last {name} Date"] = lambda: day_(x.get("last"))
+        o[f"Next {name} Date"] = lambda: day_(x.get("nextd"))
     if page in NUMBER:
         o[NUMBER[page]] = (L(x.get("ref") if page == "expenses" else d.number), x.get("ref") or "" if page == "expenses" else d.number)
     if page == "receipts":

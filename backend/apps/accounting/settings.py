@@ -465,7 +465,7 @@ def _gst_save(b: Books, a: Access, name: str, v: dict, ok) -> dict:
             stop("The GSTIN does not contain the PAN of the client", "gstin")
     if g != (o.get("gstin") or "") and "gstin" not in ok and Document.objects.filter(book=b.book, kind="invoice").exclude(status__in=("Draft", "Void")).exists():
         raise Ask(ask="sure", title="Another GSTIN", text="There are invoices already. They keep the GSTIN and the numbers they were made with. New ones get number series of their own.", yes="Change it", code="gstin")
-    if v.get("composition") and D(v.get("comprate")) not in (D(1), D(5), D(6)):
+    if v.get("composition") and D(v.get("comprate")) not in {D(r) for r, _ in spec("setUp")["composition"]}:
         stop("The rate of the composition scheme is 1, 5 or 6 per cent", "comprate")
     org = {"gstin": g, "composition": bool(v.get("composition")), "tcs": bool(v.get("tcs")), **({"state": g[:2]} if g else {})}
     own = {"legal": str(v.get("legal") or "").strip(), "since": v.get("since") or "", "comprate": num(v["comprate"]) if v.get("composition") else "", "rcm": bool(v.get("rcm")), "trade": bool(v.get("trade")), "customs": v.get("customs") or "", "lut": str(v.get("lut") or "").strip(), "lutfrom": v.get("lutfrom") or "", "period": v.get("period") or "Monthly", "einv": bool(v.get("einv"))}

@@ -126,6 +126,11 @@ def preview(b: Books, a: Access, x: Account, v: dict) -> dict:
     return {"batch": t.pk, "ready": n["ok"], "old": n["old"], "bad": n["bad"], "notes": notes, "rows": [{"state": l["state"], "v": [date(l["date"]), l["text"], l["ref"], fm(-l["amount"]) if l["amount"] < 0 else "", fm(l["amount"]) if l["amount"] > 0 else "", {"ok": "Ready", "old": "Already imported, skipped", "bad": f"Not readable: {l['bad']}"}[l["state"]]], "raw": l["raw"] if l["bad"] else ""} for l in sorted(ls, key=lambda l: {"bad": 0, "ok": 1, "old": 2}[l["state"]])[:500]], "op": str(op) if op is not None else ""}
 
 
+def size(b: Books, v: dict) -> int:
+    t = ImportBatch.objects.filter(book=b.book, pk=v.get("batch") if str(v.get("batch")).isdigit() else 0).first()
+    return len(t.data.get("body") or []) if t else 0
+
+
 def take(b: Books, a: Access, x: Account, v: dict) -> dict:
     a.need("banking", "c")
     t = batch(b, a, x, v.get("batch"))
@@ -157,7 +162,8 @@ def take(b: Books, a: Access, x: Account, v: dict) -> dict:
     auto, k = [r for r in rules(b) if r.get("auto")], 0
     if auto and not a.waits:
         desk = Desk(b, x)
-        for l in desk.lines:
+        for i, l in enumerate(desk.lines):
+            b.tell("Booking by your rules", i, len(desk.lines))
             r = None if l.pk in desk.best or l.batch_id != t.pk else rule_for(desk.rules, l)
             if r and r.get("auto") and not store.lock_on(b, "transfer", l.date):
                 book_by_rule(b, a, x, l, r)
@@ -378,6 +384,7 @@ def payout(b: Books, a: Access, x: Account, file, v: dict, ok) -> dict:
         stop("Choose the accounts", "bank")
     have = set(Document.objects.filter(book=b.book, kind="journal", data__has_key="payout").exclude(status="Void").values_list("data__payout", flat=True))
     n = skipped = 0
+    made = []
     for i, (on, gross, f, tax, tds, net, ref, fits) in enumerate(t.data["rows"]):
         mark = f"{x.key}|{on}|{net}|{ref}"
         if not fits or str(i) not in [str(k) for k in v.get("keys") or []]:
@@ -392,11 +399,12 @@ def payout(b: Books, a: Access, x: Account, file, v: dict, ok) -> dict:
         lines = [{"acc": k, "dr": y, "cr": ZERO} for k, y in [(bank.key, D(net)), (fee.key, D(f)), *taxes, ("tcsrec" if str(v.get("tds")).startswith("TCS") else "tdsrec", D(tds))] if y] + [{"acc": x.key, "dr": ZERO, "cr": D(gross)}]
         d = {"t": "journal", "vt": "Receipt", "no": store.next_number(b, "journal", on_), "date": on_, "ref": ref, "notes": f"Payout of {x.name}", "lines": lines, "payout": mark, "by": a.user.get_full_name() or a.user.username}
         d["status"] = status_for(b, a, "journals", d, False)
-        store.put(b, d)
+        doc = store.put(b, d)
+        made.append([doc.key, doc.version])
         n += 1
     if not n:
         stop("All chosen payouts are booked already" if skipped else "Choose the payouts")
-    t.state, t.data = "done", {"n": n}
+    t.state, t.data = "done", {"n": n, "made": {"docs": made}, "result": {"said": f"{n} payouts of {x.name}"}}
     t.save()
     store.log(b, "import", f"{n} payouts of {x.name} booked from {t.file_name}", "banking", x.key)
     return {"toast": f"{n} payouts booked" + (f", {skipped} were there already" if skipped else "")}

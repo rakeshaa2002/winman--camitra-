@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { PageProps } from "./Books";
 import type { Answer, Block, Cell, Here, ListData, WinField } from "./api";
 import { PaperView } from "./Blocks";
-import { exportWindow, importWindow, tallyWindow } from "./files";
+import { exportWindow } from "./files";
+import { History, importWindow } from "./Import";
 import { guard } from "./Form";
+import { Tally } from "./Tally";
 import { Grid, perform, Switch, WinControl, type GridRow } from "./run";
 import { Busy, CellView, closeWin, Empty, Ic, openWin, pop, sure, why } from "./ui";
 
@@ -80,7 +82,7 @@ function One({ b, z }: { b: Block; z: Z }) {
     case "keys": return <p className="note setnote">{b.t}: {b.rows.map((k: string) => <kbd key={k}>{k}</kbd>)}</p>;
     case "template": return <Template b={b} z={z} />;
     case "roles": return <Roles b={b} z={z} />;
-    case "tally": return <Tally b={b} z={z} />;
+    case "tally": return <Tally b={b} here={z.here} can={z.can} />;
     case "imports": return <Imports b={b} here={here} />;
     case "exports": return <div className="pad setbtns">{b.rows.map(([p, t]: string[]) => <button type="button" key={p} className="btn" onClick={() => exportWindow(here, p, `Export ${t}`, { title: t, n: 0 } as unknown as ListData, {})}>{t}</button>)}</div>;
     default: return null;
@@ -158,12 +160,8 @@ function Roles({ b, z }: { b: Block; z: Z }) {
 }
 
 // ------------------------------------------------ data from outside
-function Tally({ b, z }: { b: Block; z: Z }) {
-  return <div className="pad" style={{ maxWidth: 980 }}><div className="steps">{["Files", "Ledgers and groups", "Check", "Import"].map((s, i) => <span key={s} className={i ? "" : "on"}><i>{i + 1}</i>{s}</span>)}</div>
-    <div className="setduo"><div><h2>What comes over</h2><ul>{b.take.map((x: string) => <li key={x}>{x}</li>)}</ul><h2>Files</h2><ul>{b.files.map((x: string) => <li key={x}>{x}</li>)}</ul><button type="button" className="btn main" disabled={!z.can} onClick={() => tallyWindow(z.here)}>Choose Files</button><p className="note">{b.note}</p></div>
-      <div><h2>Groups of Tally</h2><table className="t tight"><thead><tr><th>Tally group</th><th>Account Type here</th></tr></thead><tbody>{b.groups.map((g: string[]) => <tr key={g[0]}><td>{g[0]}</td><td>{g[1]}</td></tr>)}</tbody></table></div></div></div>;
-}
 function Imports({ b, here }: { b: Block; here: Here }) {
-  useEffect(() => { if (b.open) importWindow(here, "", b.open); }, [b.open]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <div className="pad setbtns">{b.rows.map((x: string) => <button type="button" key={x} className="btn" onClick={() => importWindow(here, "", x)}>{x}</button>)}</div>;
+  useEffect(() => { if (b.open) importWindow(here, "", b.open, b.clear); }, [b.open]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="pad"><div className="setbtns">{b.rows.map((x: string) => <button type="button" key={x} className="btn" onClick={() => importWindow(here, "", x, b.clear)}>{x}</button>)}</div>
+    {b.last.length > 0 && <><h3 style={{ marginTop: 20 }}>Last imports</h3><History here={here} rows={b.last} done={here.fresh} /></>}</div>;
 }

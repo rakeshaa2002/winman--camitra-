@@ -7,7 +7,7 @@ from rest_framework.parsers import JSONParser, MultiPartParser
 from apps.core.exceptions import BusinessRuleError
 from apps.gst.views import reply
 
-from . import banking, recon
+from . import banking, jobs, recon
 from .access import enter
 from .views import asks, once
 
@@ -73,7 +73,9 @@ def statement(request, client, key):
     do = d.get("do")
     if do == "read":
         return reply(recon.upload(b, a, x, request.FILES.get("file"), d))
-    return reply(recon.preview(b, a, x, d) if do == "preview" else once(request, lambda: recon.take(b, a, x, d)))
+    if do == "preview":
+        return reply(jobs.run(request, b, a, lambda: recon.size(b, d), lambda b, a: recon.preview(b, a, banking.account(b, key), d)))
+    return reply(jobs.run(request, b, a, lambda: recon.size(b, d), lambda b, a: recon.take(b, a, banking.account(b, key), d), once))
 
 
 @api_view(["GET", "POST"])
