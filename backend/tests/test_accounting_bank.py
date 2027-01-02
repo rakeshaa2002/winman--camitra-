@@ -4,6 +4,7 @@ import io
 from decimal import Decimal as D
 
 import pytest
+from cryptography.fernet import Fernet
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from apps.accounting import demo, out, recon, statement as st
@@ -386,7 +387,8 @@ def test_a_post_dated_cheque_comes_on_its_day(desk):
     checks(books(desk))
 
 
-def test_bank_account_window(desk):
+def test_bank_account_window(desk, settings):
+    settings.CAMITRA_CREDENTIAL_KEY = Fernet.generate_key().decode()  # a server without a key keeps no account number
     w = desk.post("bank", {})["win"]
     assert [f["l"] for f in w["fields"]][:3] == ["Select Account Type", "Account Name", "Account Code"]
     v = {"type": "Credit Card", "name": "Card 5500", "cur": "INR - Indian Rupee", "no": "4111111111115500", "main": False}
