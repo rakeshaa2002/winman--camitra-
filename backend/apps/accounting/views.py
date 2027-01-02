@@ -100,6 +100,17 @@ def new(request):
     return reply(once(request, lambda: setup.make(request.user, d.get("client"), d.get("v") or {}, d.get("modules") or [], d.get("ok") or [])))
 
 
+@api_view(["POST"])
+@asks
+def demo_clients(request):
+    """Loads the demo clients that are missing in this firm. A client that is there stays as it is."""
+    from . import demo, setup
+    setup.may(request.user)
+    firm = require_firm(request)
+    want = demo.missing(firm)
+    return reply({"made": [b.client.name for b in demo.load_all(firm) if b.demo in want]})
+
+
 @api_view(["GET"])
 def frame(request, client):
     b, a = enter(request, client)

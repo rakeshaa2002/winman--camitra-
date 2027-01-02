@@ -6,8 +6,8 @@ from collections import defaultdict
 
 from django.db.models import Count, Max, Q, Sum
 
-from . import ledger, lists, projects as work
-from .access import Access, MODULE, books_of, own_role, part_of
+from . import demo, ledger, lists, projects as work
+from .access import Access, MODULE, books_of, is_outside, own_role, part_of
 from .assets import add_months, month_end
 from .books import Books, balance, day, live, state
 from .ledger import is_pl
@@ -56,7 +56,8 @@ def firm(user, which: str) -> dict:
         tds = any(m in s.get("tds_filed", []) for m in (f"{before:%Y-%m}",))
         rows.append({"id": b.client_id, "v": [b.client.name, b.org.get("btype") or "", b.org.get("use") or s.get("use") or "Full books", *(n or "-" for n in open_), month(min(closed[b.pk])) if closed[b.pk] else "-",
                                               ("GSTR-3B of %s open" % f"{before:%b}" if b.org.get("gstin") else "-"), "-" if not b.org.get("tan") else "Filed" if tds else f"{before:%b} open", ", ".join(n for _, n in staff[b.pk]) or "-", date(last[b.pk].date()) if b.pk in last else "-"], "demo": bool(b.demo)})
-    return {"cols": spec("firmCols"), "rows": rows, "filters": ["All clients", "My clients", "With open work"], "filter": which, "canSetUp": own_role(user, None) in ("Partner", "Manager", "Senior")}
+    return {"cols": spec("firmCols"), "rows": rows, "filters": ["All clients", "My clients", "With open work"], "filter": which, "canSetUp": (can := own_role(user, None) in ("Partner", "Manager", "Senior")),
+            "demos": len(demo.missing(user.firm)) if can and not is_outside(user) else 0}
 
 
 # ------------------------------------------------ the frame

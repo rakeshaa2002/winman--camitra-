@@ -50,7 +50,7 @@ export interface Frame {
   client: number; name: string; short: string; gstin: string; btype: string; year: string; today: string; demo: boolean; start: string; nav: NavItem[]; plus: Record<string, { text: string; go: string }[]>; role: string; own: string; user: string; roles: string[];
   notes: [string, string][]; recent: [string, string][]; find: { text: string; page: string }[]; state: string; home: string; vouchers: boolean; outside: boolean;
 }
-export interface FirmPage { cols: string[]; rows: { id: number; v: string[]; demo: boolean }[]; filters: string[]; filter: string; canSetUp: boolean; outside: boolean }
+export interface FirmPage { cols: string[]; rows: { id: number; v: string[]; demo: boolean }[]; filters: string[]; filter: string; canSetUp: boolean; demos: number; outside: boolean }
 
 const q = (o?: Record<string, string | number | undefined>) => {
   const p = new URLSearchParams();
@@ -96,6 +96,7 @@ export const books = (client: number | string) => {
     upload: (form: FormData) => http.upload<{ files: { key: string; name: string }[] }>(`${at}/upload`, form),
   };
 };
+export const demoClients = () => http.post<{ made: string[] }>("/accounting/demo", {});
 export const firmPage = (filter: string) => http.get<FirmPage>(`/accounting${q({ filter })}`);
 export const token = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 

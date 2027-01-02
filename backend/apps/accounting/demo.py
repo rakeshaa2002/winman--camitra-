@@ -33,7 +33,15 @@ def source() -> dict:
     return json.loads((Path(__file__).parent / "official" / "spec.json").read_text(encoding="utf-8"))["demo"]
 
 
+def missing(firm: Firm) -> list[str]:
+    """The demo clients this firm does not have, or took away."""
+    have = set(Book.objects.filter(firm=firm).exclude(demo="").values_list("demo", flat=True))
+    return [key for key in source()["books"] if key not in have]
+
+
+@transaction.atomic
 def load_all(firm: Firm) -> list[Book]:
+    Firm.objects.select_for_update().get(pk=firm.pk)  # two people who press together load them once
     return [load(firm, key) for key in source()["books"]]
 
 

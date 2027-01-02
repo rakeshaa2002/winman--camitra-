@@ -6,6 +6,7 @@ C = "accounting/<int:client>/"
 urlpatterns = [
     path("accounting", views.firm),
     path("accounting/new", views.new),
+    path("accounting/demo", views.demo_clients),
     path("accounting/shared/<str:token>", views.shared),
     path("accounting/portal/<str:token>", portviews.customer),
     path("accounting/invite/<str:token>", setviews.invite),

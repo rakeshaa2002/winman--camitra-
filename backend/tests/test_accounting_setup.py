@@ -101,3 +101,21 @@ def test_every_page_of_empty_books_opens(office):
         if r.status_code != 200:
             bad["settings " + str(name)] = (r.status_code, r.content[:160])
     assert not bad, "\n".join(f"{k}: {v}" for k, v in bad.items())
+
+
+def test_the_demo_clients_are_added_with_one_button(office):
+    """Once each, by a person who may set up books, and a demo client that was taken away can come back."""
+    from apps.accounting import demo
+    a = api(office["partner"])
+    assert a.get("/api/accounting").data["demos"] == 2
+    r = api(office["preparer"])
+    assert r.get("/api/accounting").data["demos"] == 0 and r.post("/api/accounting/demo").status_code == 403 and not Book.objects.exists()
+    made = a.post("/api/accounting/demo", {}, format="json")
+    assert made.status_code == 200 and len(made.data["made"]) == 2, made.content
+    page = a.get("/api/accounting").data
+    assert page["demos"] == 0 and len(page["rows"]) == 2 and all(x["demo"] for x in page["rows"])
+    assert a.post("/api/accounting/demo", {}, format="json").data["made"] == [] and Book.objects.count() == 2
+    demo.remove(Book.objects.get(demo="nandi"))
+    assert a.get("/api/accounting").data["demos"] == 1
+    assert len(a.post("/api/accounting/demo", {}, format="json").data["made"]) == 1
+    assert not Book.objects.exclude(firm=office["firm"]).exists() and Client.objects.filter(pk=office["client"].pk).exists()
