@@ -45,16 +45,21 @@ export default function Form({ page, query, onDone, onClose, inWindow }: { page:
     wait.current.push({ what, fn });
     void flush();
   }, [flush]);
-  const tool = async (name: string, v?: unknown) => {
+  const tools = useRef<Promise<void>>(Promise.resolve());
+  const tool = (name: string, v?: unknown): Promise<void> => (tools.current = tools.current.then(() => runTool(name, v)));
+  const runTool = async (name: string, v?: unknown) => {
     await flush();
+    while (run.current) await run.current;
+    let free = () => {};
+    run.current = new Promise<void>((r) => { free = () => { run.current = null; r(); }; }); // what is typed or saved meanwhile waits for the answer
     setBusy(true);
     try {
       const x = await api.post<FormData0 & { win?: never; ask?: Ask; toast?: string }>(`form/${page}/tool`, { s: now.current!.s, do: name, v });
       const w = x.win as unknown as Parameters<typeof WinForm>[0]["spec"] | undefined;
-      if (w) { const id = openWin(w.title, <WinForm spec={w} send={(val) => { closeWin(id); void tool(name, val); }} cancel={() => closeWin(id)} />, { w: w.wide ?? 620 }); } else if (x.s) { dirty.current = true; show(x); }
+      if (w) { const id = openWin(w.title, <WinForm spec={w} send={(val) => { closeWin(id); void tool(name, val); }} cancel={() => closeWin(id)} />, { w: w.wide ?? 620 }); } else if (x.s) { dirty.current = true; wait.current.forEach((b) => b.fn?.(x.s)); show(x); }
       if (x.toast) toast(x.toast);
     } catch (e) { toast(why(e), true); }
-    setBusy(false);
+    setBusy(false); free();
   };
 
   // a draft is kept every 30 seconds, and when the page is left
@@ -76,6 +81,7 @@ export default function Form({ page, query, onDone, onClose, inWindow }: { page:
   const save = async (what: string, ok: string[] = [], reason = "", tk = token()) => {
     (document.activeElement as HTMLElement | null)?.blur();
     await new Promise((r) => setTimeout(r));
+    await tools.current;
     await flush();
     if (saving) return;
     setSaving(true);
@@ -238,7 +244,7 @@ function Grid({ z, g, cols, rows, fixed, paste, add = 1 }: { z: FormApi; g: stri
   };
   return (
     <>
-      <div className="scroll"><table className="lines" style={{ minWidth: Math.min(1100, cols.length * 110) }}><thead><tr>{cols.map((c) => <th key={c.c} className={c.k === "num" ? "r" : ""}>{c.c}</th>)}{!fixed && <th style={{ width: 34 }} />}</tr></thead>
+      <div className="scroll"><table className="lines" style={{ minWidth: cols.length > 6 ? cols.length * 100 + 120 : cols.length * 110 }}><thead><tr>{cols.map((c, i) => <th key={c.c} className={c.k === "num" ? "r" : ""} style={cols.length > 6 && !i ? { width: 220 } : undefined}>{c.c}</th>)}{!fixed && <th style={{ width: 34 }} />}</tr></thead>
         <tbody>{show.map((r, n) => <tr key={n}>{cols.map((c, i) => { const [k, ...a] = c.k.split(" "), v = r[i] == null ? "" : String(r[i]), label = `${c.c}, line ${n + 1}`; return <td key={i} className={k === "num" ? "r" : ""} onPaste={paste ? (e) => pasted(e, n, i) : undefined}>{k === "show" ? <div className="amt" style={{ textAlign: "left" }}>{v}</div> : k === "date" ? <DateIn label={label} v={v} today={z.here.frame.today} take={(x) => put(n, i, x)} /> : k === "text" ? <TextIn label={label} v={v} take={(x) => put(n, i, x)} /> : k === "num" ? <TextIn num label={label} v={v} take={(x) => put(n, i, x)} /> : k === "tick" ? <label className="tick" style={{ paddingLeft: 8 }}><input type="checkbox" aria-label={label} checked={!!r[i]} onChange={(e) => put(n, i, e.target.checked)} /></label> : <Pick label={label} text={c.text?.[n] || v} v={v} ph="Select" load={source(z.here, k, a.join(" "), extras(z, k, a.join(" ")))} make={z.make} take={(x) => put(n, i, x)} />}</td>; })}
           {!fixed && <td><button type="button" className="x" tabIndex={-1} aria-label={`Remove line ${n + 1}`} onClick={() => z.edit(`g:${g}`, (s) => { s.g[g] = (s.g[g] ?? []).filter((_, i) => i !== n); })}><Ic n="x" /></button></td>}</tr>)}</tbody></table></div>
       {!fixed && <button type="button" className="btn link" onClick={() => more(add)}>+ Add {add > 1 ? `${add} more lines` : "another line"}</button>}

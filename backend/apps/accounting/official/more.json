@@ -2383,6 +2383,13 @@
      "NOS"
     ],
     [
+     "HSN Code",
+     1,
+     "t",
+     "hsn",
+     "9401"
+    ],
+    [
      "Attribute",
      1,
      "t",
@@ -5031,5 +5038,18 @@
    "^(vehicles?|motor (car|vehicle)s?)$",
    "veh"
   ]
- ]
+ ],
+ "formMore": {
+  "itemgroups": {
+   "Tax Preference*": [
+    "HSN Code* | hsn | I | every item of the group gets it",
+    "Intra State Tax Rate* | list tax | I"
+   ]
+  },
+  "composite": {
+   "HSN Code*": [
+    "Intra State Tax Rate | list tax | I | empty: the highest rate of its parts"
+   ]
+  }
+ }
 }

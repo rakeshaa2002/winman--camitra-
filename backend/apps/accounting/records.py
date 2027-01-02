@@ -10,7 +10,7 @@ import re
 
 from django.db.models import Q
 
-from . import assets, lists, secret, stock
+from . import assets, godowns, groups, lists, projects, secret, stock
 from .access import Access, part_of
 from .books import Books, balance, live, state, year_of
 from .forms import NO_TABLE_TABS, record
@@ -60,8 +60,17 @@ def view(b: Books, a: Access, page: str, key: str, tab: str = "") -> dict:
         main = None
     attached = Paper.objects.filter(book=b.book, document=x).count() if doc else Paper.objects.filter(book=b.book, about=f"{page}:{key}").count()
     a.remember(hist=[[f"{z['one']} {title_of(x)}", f"{page}/{key}"]] + [h for h in a.seat.data.get("hist") or [] if h[1] != f"{page}/{key}"][:11])
-    return {"page": page, "key": key, "title": title_of(x), "state": shown, "approved": x.data.get("approved") if doc else "", "buttons": [n for n in z["buttons"] if n != "Edit" or ed], "main": main, "more": more(b, a, page, x, s), "files": attached,
+    return {"page": page, "key": key, "title": title_of(x), "state": shown, "approved": x.data.get("approved") if doc else "", "buttons": _buttons(page, x, [n for n in z["buttons"] if n != "Edit" or ed]), "main": main, "more": more(b, a, page, x, s), "files": attached,
             "next": _next(b, a, page, x, s), "flags": _flags(b, page, x, s), "tabs": tabs, "tab": tab, "blocks": body(b, a, page, x, tab), "title_page": z["title"], "can": {"c": a.can(page, "c"), "e": ed}}
+
+
+def _buttons(page: str, x, names: list[str]) -> list[str]:
+    """What stands beside Edit follows the state of a transfer and of an entry of the time sheet."""
+    if page == "transfers":
+        return [n for n in names if not (n == "Mark as Received" and x.status != "In Transit") and not (n == "Edit" and x.status == "Transferred")]
+    if page == "timesheet" and x.status not in ("Invoiced", "Billed"):
+        return [*names, "Stop Timer" if x.data.get("timer") else "Start Timer"] if "Edit" in names else names
+    return names
 
 
 def more(b: Books, a: Access, page: str, x, s: str) -> list[str]:
@@ -438,6 +447,10 @@ def children(b: Books, page: str, x: Document, tab: str) -> dict:
     return table(["Date", "Number", "Contact", "Status", ("Amount", "r")], rows, note=made or "") if rows else note(made or "No document was made from this one yet.")
 
 
+# fields that stand under another name in the columns of the list already
+TWICE = {"itemgroups": {"Item Group Name", "Attribute", "Options"}, "composite": {"Selling Price"}, "timesheet": {"Project Name", "Task Name", "Time Spent", "Billable"}, "projects": {"Customer Name"}}
+
+
 def _plain(b: Books, a: Access, page: str, x) -> list[dict]:
     """Overview of a page without a paper: the columns of its list, then its lines."""
     r = next((y for y in lists.rows_of(b, page, a, only={x.key}) if y.id == x.key), None)
@@ -445,9 +458,11 @@ def _plain(b: Books, a: Access, page: str, x) -> list[dict]:
     cells = {k: text(c) for k, c in (r.cells.items() if r and isinstance(r.cells, dict) else [])}
     out, v = [], (x.data.get("v") or {})
     rows = list(cells.items())
-    have = {k for k, _ in rows}
+    have = {k for k, _ in rows} | TWICE.get(page, set())
+    from .forms import custom_fields, fields_of, hidden
+    fields = {f["l"] for f in fields_of(page) + custom_fields(b, page) if not hidden(b, a, {"v": v, "page": page, "x": {}, "g": {}}, f)}
     for k, y in v.items():
-        if k not in have and not isinstance(y, (list, dict)) and y not in ("", None, False):
+        if k in fields and k not in have and not isinstance(y, (list, dict)) and y not in ("", None, False):
             rows.append((k, "Yes" if y is True else said(b, k, y)))
     out.append(facts(rows))
     if page in TY:
@@ -463,6 +478,9 @@ def _plain(b: Books, a: Access, page: str, x) -> list[dict]:
                                  + ([{"sum": 1, "v": ["Total with tax", "", "", "", cur(t.total, x.currency)]}] if x.kind != "boe" else [])))
         return out
     data = x.data
+    own = {"itemgroups": lambda: groups.blocks(b, a, x), "composite": lambda: groups.blocks(b, a, x), "transfers": lambda: godowns.blocks(b, x), "projects": lambda: [] if data.get("table") else projects.blocks(b, x)}.get(page)
+    if own and (made := own()):
+        return out + made
     for t in ("table",):
         rows = data.get(t)
         if rows and isinstance(rows[0], list) and all(isinstance(c, str) for c in rows[0]):
@@ -491,7 +509,9 @@ def said(b: Books, name: str, v) -> str:
         return b.parties[v].name
     if v in b.items and re.search("[Ii]tem", name):
         return b.items[v].name
-    if re.search("Supply|State", name):
+    if "Tax Rate" in name:
+        return f"GST{v}"
+    if re.search("Supply|State$", name):
         return state_name(v)
     if re.fullmatch(r"\d{4}-\d\d-\d\d", v):
         return date(v)
@@ -585,7 +605,7 @@ def _item(b: Books, a: Access, i, tab: str) -> list[dict]:
         right = [facts([["Opening Stock", f"{num(i.open_qty)}" + (f" at {fm(i.open_rate)}" if cost else "")], ["Stock on Hand", num(q)], ["Value", rs(v) if cost else ""], ["Committed Stock", num(so)], ["Available for Sale", num(q - so)], ["To be Received", num(po)], ["Reorder Point", num(i.reorder) if i.reorder is not None else ""]], "Stock")]
         if cost and stock.method(b, i) == "FIFO":
             right.append(table(["Date in", "From", ("Left", "r"), ("Rate", "r"), ("Value", "r")], [[date(l.date), l.document.number if l.document_id else "Opening stock", num(l.left), fm(l.rate), fm(l.left * l.rate)] for l in ItemLot.objects.filter(item=i, left__gt=0).select_related("document")], title="FIFO lots still in stock", empty="No stock"))
-        items.append({"span": 6, "title": "", "blocks": right})
+        items.append({"span": 6, "title": "", "blocks": right + godowns.of_item(b, i)})
     return [{"b": "cards", "items": items}]
 
 

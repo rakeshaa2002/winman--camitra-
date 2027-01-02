@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import forms, links, prefs, rules, secret, stock, store
+from . import forms, godowns, groups, links, prefs, projects, rules, secret, stock, store
 from .access import Access, part_of
 from .assets import month_end
 from .books import Books, balance, day, live
@@ -57,6 +57,8 @@ def save(b: Books, a: Access, s: dict, button: str, ok: list[str], why: str) -> 
     a.need(page, "e" if s["key"] else "c")
     if page == "expenses" and s["tab"] == 2:
         return _bulk_expenses(b, a, s, ok)
+    if button == "Start Timer" and page == "timesheet":
+        s["v"]["Time Spent"] = s["v"].get("Time Spent") or "0:00"
     need(b, a, s, draft)
     if page not in TY:
         return _master(b, a, s, button, ok)
@@ -601,6 +603,9 @@ def _master(b: Books, a: Access, s: dict, button: str, ok=()) -> dict:
     old = record(b, page, s["key"]) if s["key"] else None
     before = {f: rules.value_of(b, page, old, f) for f in ("Shipping Address", "Billing Address", *spec("workflowFields")["Customer"])} if old is not None and page in ("customers", "vendors") else None
     s["ok"], s["bank_right"] = list(ok), spec("ticks")[1] in a.ticks
+    s.pop("mark", None)  # only groups.py says that an item belongs to a group or a set
+    if old is not None:
+        check_open(b, page, old)
     x = {"customers": _party, "vendors": _party, "items": _item, "coa": _account, "assets": _asset}.get(page, _simple)(b, a, s, old, button)
     s.pop("ok"), s.pop("bank_right")
     Paper.objects.filter(book=b.book, key__in=[f["key"] for f in s.get("files") or []]).update(about=f"{page}:{x.key}")
@@ -735,7 +740,7 @@ def _item(b: Books, a: Access, s: dict, old, button) -> Item:
         stop("Enter the rate of the opening stock", "Opening Stock Rate per Unit")
     x.reorder = D(v["Reorder Point"]) if v.get("Reorder Point") not in (None, "") else None
     x.vendor = b.parties.get(v.get("Preferred Vendor"))
-    x.data = {**(x.data or {}), "pref": v.get("Tax Preference") or "Taxable", "exempt": v.get("Exemption Reason") or "" if not taxable else "", "desc": v.get("Description") or "", "pdesc": v.get("Description 2") or "", "v": _kept(s, {"Name"})}
+    x.data = {**(x.data or {}), **(s.get("mark") or {}), "pref": v.get("Tax Preference") or "Taxable", "exempt": v.get("Exemption Reason") or "" if not taxable else "", "desc": v.get("Description") or "", "pdesc": v.get("Description 2") or "", "v": _kept(s, {"Name"})}
     now = (x.open_qty, x.open_rate, x.method, x.cost, x.track)
     if was is not None and was[4] != x.track and x.lines.exists():
         stop("This item stands in entries. Whether its stock is counted cannot be changed any more.")
@@ -814,8 +819,8 @@ def _simple(b: Books, a: Access, s: dict, old, button) -> Simple:
     status, on = (old.status if old is not None else "Active"), b.today
     if page == "timesheet":
         mins = _minutes(v.get("Time Spent"))
-        if not mins:
-            stop("Enter the time, for example 1:30", "Time Spent")
+        if not mins and button != "Start Timer" and not (old is not None and old.data.get("timer")):
+            stop("Enter the time, for example 1:30, or the start and the end: 9:00-11:30", "Time Spent")
         on = day(v.get("Date")) or b.today
         p = next((p for p in Simple.objects.filter(book=b.book, page="projects") if p.name == v.get("Project Name")), None)
         if p is None:
@@ -823,6 +828,18 @@ def _simple(b: Books, a: Access, s: dict, old, button) -> Simple:
         own.update({"Date": str(on), "Project": p.name, "Task": v.get("Task Name") or "", "Time": f"{mins // 60:02d}:{mins % 60:02d}", "User": v.get("User") or "", "Customer Name": p.data.get("Customer Name") or ""})
         status, name = (old.status if old is not None and old.status in ("Billed", "Invoiced") else "Unbilled" if v.get("Billable") else "Non-Billable"), v.get("Task Name") or ""
     elif page == "projects":
+        if len(v.get("Description") or "") > 2000:
+            stop("The description has more than 2000 letters", "Description")
+        if old is not None and old.name != name and Simple.objects.filter(book=b.book, page="timesheet", data__Project=old.name).exists():
+            for t in Simple.objects.filter(book=b.book, page="timesheet", data__Project=old.name):
+                t.data["Project"] = name
+                t.data["v"] = {**(t.data.get("v") or {}), "Project Name": name}
+                t.save()
+        for k, rows in tables.items():
+            if k.startswith("Task"):
+                for r in rows:
+                    r += [""] * (5 - len(r))
+                    r[4] = r[4] not in (False, "No")
         own["Customer Name"] = b.parties[v["Customer Name"]].name if v.get("Customer Name") in b.parties else ""
         own.update({"cust": v.get("Customer Name") or "", "Rate Per Hour": v.get("Rate Per Hour") or "", "Billing Method": v.get("Billing Method") or ""})
     elif page == "pricelists":
@@ -837,30 +854,30 @@ def _simple(b: Books, a: Access, s: dict, old, button) -> Simple:
         if not own["lines"]:
             stop("Type a budget for at least one account")
     elif page == "transfers":
-        status = "Draft" if "Draft" in button or a.waits else "Transferred"
+        status = "Draft" if "Draft" in button or a.waits else "In Transit"
         on, rows = day(v.get("Date")) or b.today, [r for r in tables.get("Items", []) if len(r) > 2 and r[0] and D(r[2])]
-        places = [v.get("From Godown"), v.get("To Godown")]
         if not rows:
             stop("Choose an item and the quantity to transfer")
-        if places[0] and places[0] == places[1]:
-            stop("Source and destination are the same place")
-        own.update({"items": [[r[0], r[2]] for r in rows], "Date": str(on)})
-    elif page in ("composite", "itemgroups"):
-        own["table"] = next(iter(tables.values()), [])
+        godowns.check(b, v.get("From Godown") or "", v.get("To Godown") or "", rows, x.pk, status == "Draft")
+        own.update({"items": [[r[0], r[2]] for r in rows], "Date": str(on), "Quantity": num(sum((D(r[2]) for r in rows), ZERO))})
     if name and page not in ("timesheet", "transfers") and Simple.objects.filter(book=b.book, page=page, name__iexact=name).exclude(pk=x.pk).exists():
         stop(f"{z['one']} {name} is there already")
+    if page == "itemgroups":
+        tables = {groups.grid_name(): groups.save_group(b, a, s, x)}
+        own.pop("Stock on Hand", None)
+    elif page == "composite":
+        own["item"] = groups.save_set(b, a, s, x).key
+    elif page == "timesheet" and button == "Start Timer":
+        projects.start_timer(b, a, x)
+    if page in ("itemgroups", "composite"):
+        x.data.pop("table", None)
     x.name, x.status, x.date = name[:200], status, on
     x.data = {**(x.data or {}), **own, "tables": tables, "v": _kept(s, set())}
     x.save()
     return x
 
 
-def _minutes(text) -> int:
-    t = str(text or "").strip()
-    m = re.fullmatch(r"(\d{1,3}):([0-5]\d)", t)
-    if m:
-        return int(m[1]) * 60 + int(m[2])
-    return int(D(t) * 60) if re.fullmatch(r"\d{1,3}(\.\d+)?", t) else 0
+_minutes = projects.minutes
 
 
 __all__ = ["allocate", "key_for", "month_end", "options", "save", "secret", "snapshot", "spec", "tds_section"]

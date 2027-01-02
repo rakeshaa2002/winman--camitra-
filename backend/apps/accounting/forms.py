@@ -20,7 +20,7 @@ from django.db.models import Q
 from apps.core.exceptions import BusinessRuleError
 from apps.gst import rules as gst_rules
 
-from . import links, lists, stock, store
+from . import godowns, groups, links, lists, projects, stock, store
 from .access import Access
 from .assets import month_end
 from .books import Books, balance, day, live
@@ -40,7 +40,7 @@ OPEN_STATE = {"quotes": "Sent", "salesorders": "Open", "challans": "Open", "purc
               "journals": "Published", "adjust": "Adjusted", "receipts": "Paid", "payments": "Paid", "boe": "Paid", "eway": "Not Generated"}
 TABLE_TEXT = re.compile(r"^(Salutation, First|Account Holder|User, Email|Task Name, D|Item Name, SKU|Table of items|One line for each account|Date\*, Expense Account)")
 NO_TABLE_TABS = {"Invoices", "Child invoices", "Child expenses", "Child bills", "Receives", "Bills"}
-SHOWN_HELP = re.compile(r"^(at most|typed first|HH:MM|residual|depreciation starts|warning when|shown as|only for persons|our debit|15 char|12 digits|13 digits|one or more|an open bill|for example|Markup|search by name|bill by bill|next number|with a percentage)")
+SHOWN_HELP = re.compile(r"^(at most|typed first|HH:MM|residual|depreciation starts|warning when|shown as|only for persons|our debit|15 char|12 digits|13 digits|one or more|an open bill|for example|Markup|search by name|bill by bill|next number|with a percentage|empty:|every item)")
 
 
 class Ask(Exception):
@@ -72,7 +72,7 @@ def parse(raw: str) -> list[dict]:
 
 def sections(page: str, tab: int = 0) -> list[tuple[str, list[dict]]]:
     z = page_spec(page)
-    tabs, out, seen = z.get("tabsForm"), [], set()
+    tabs, out, seen, more = z.get("tabsForm"), [], set(), spec("formMore").get(page) or {}
     for head, rows in z["form"]:
         if page == "assets" and head == "New Asset Type":
             continue
@@ -81,7 +81,7 @@ def sections(page: str, tab: int = 0) -> list[tuple[str, list[dict]]]:
         if page != "expenses" and tabs and head and not head.startswith(tabs[tab]):
             continue
         fields = []
-        for raw in rows:
+        for raw in [y for raw in rows for y in (raw, *more.get(raw.partition("|")[0].strip(), []))]:
             for f in parse(raw):
                 name = f["l"]
                 if name in seen and page == "items":  # Account and Description stand twice
@@ -150,6 +150,11 @@ def hidden(b: Books, a: Access, s: dict, f: dict) -> bool:
 
 
 # ------------------------------------------------ dates, rates, prices
+
+def default_tax(b: Books) -> str:
+    """The tax rate of Settings, Default Tax Preference."""
+    return str((b.setting("taxpref") or {}).get("intra") or "18")
+
 
 def terms(b: Books) -> dict[str, int]:
     own = {t["name"]: int(t.get("days") or 0) for t in b.setting("terms") or []}
@@ -268,8 +273,10 @@ def start(b: Books, a: Access, page: str, q: dict) -> dict:
         if q.get(k) in b.accounts:
             v[l] = q[k]
     if page == "items":
-        v.update({"Account": "sales", "Account 2": "cogs", "Intra State Tax Rate": (b.setting("taxpref") or {}).get("intra", "18"), "Inter State Tax Rate": (b.setting("taxpref") or {}).get("inter", "18"), "Unit": options("unit")[0], "Tax Preference": "Taxable"})
+        v.update({"Account": "sales", "Account 2": "cogs", "Intra State Tax Rate": default_tax(b), "Inter State Tax Rate": (b.setting("taxpref") or {}).get("inter", "18"), "Unit": options("unit")[0], "Tax Preference": "Taxable"})
         v["Inventory Valuation Method"] = next((x for x in fields_arg(page, "Inventory Valuation Method") if x.startswith(b.setting("costing") or "FIFO")), v.get("Inventory Valuation Method"))
+    elif page in ("itemgroups", "timesheet"):
+        v.update({"Intra State Tax Rate": default_tax(b)} if page == "itemgroups" else {"Billable": True})
     elif page == "adjust":
         v["Account"] = "cogs"
     elif page in ("customers", "vendors"):
@@ -341,8 +348,8 @@ def next_number(b: Books, page: str, on: dt.date) -> str:
         n = Asset.objects.filter(book=b.book).count() + 1
         return f"FA-{n:03d}"
     if page == "transfers":
-        n = Simple.objects.filter(book=b.book, page="transfers").count() + 1
-        return f"TO-{n:05d}"
+        used = [int(m[1]) for x in Simple.objects.filter(book=b.book, page="transfers") if (m := re.fullmatch(r"TO-(\d+)", str((x.data.get("v") or {}).get("Transfer Order#") or x.data.get("Transfer Order#") or x.name)))]
+        return f"TO-{max(used, default=0) + 1:05d}"
     return store.next_number(b, TY[page], on, take=False) if page in TY else ""
 
 
@@ -378,6 +385,8 @@ def check_open(b: Books, page: str, x):
     """Whether a record may be changed at all: not in a locked month, not when it is matched with the bank."""
     if page == "timesheet" and x.status in ("Billed", "Invoiced"):
         stop("This time stands on an invoice. Void the invoice first, then it can be changed.")
+    if page == "transfers" and x.status == "Transferred":
+        stop("These goods have arrived. Make a new transfer order to move them back.")
     if page not in TY:
         return
     if page == "invoices" and live(x) and not pref(b, "edit_sent"):
@@ -576,9 +585,15 @@ def _load_master(b: Books, s: dict, x, copy: bool):
             if c and not isinstance(d[c], (list, dict)) and f["l"] not in (d.get("v") or {}):
                 v[f["l"]] = d[c]
         s["g"] = dict(d.get("tables") or {})
+        if page in ("itemgroups", "composite"):
+            groups.load(b, s, x, copy)
+        if page == "transfers":
+            v.update({"Transfer Order#": next_number(b, page, b.today)} if copy else {"Date": str(x.date or b.today)})
         if page == "timesheet":
             v.update({"Project Name": d.get("Project"), "Task Name": d.get("Task"), "Time Spent": d.get("Time"), "Billable": x.status != "Non-Billable"})
         if page == "projects":
+            if copy:
+                v["Project Name"] = f"{x.name} (copy)"
             v["Customer Name"] = next((p.key for p in b.parties.values() if p.name == d.get("Customer Name")), d.get("cust") or "")
         if page == "budgets":
             per = len(budget_columns(v.get("Budget Period")))
@@ -616,7 +631,7 @@ def pick_party(b: Books, a: Access, s: dict, keep: bool = False):
         if page in ("expenses", "recexpenses") and d.get("acc"):
             v["Expense Account"] = d["acc"]
         if page in ("bills", "recbills") and d.get("acc") and len(s["lines"]) == 1 and not s["lines"][0].get("item"):
-            s["lines"][0] = {"acc": d["acc"], "qty": "1", "rate": "0", "gst": "18" if x.treatment == "Registered Business - Regular" else ""}
+            s["lines"][0] = {"acc": d["acc"], "qty": "1", "rate": "0", "gst": default_tax(b) if x.treatment == "Registered Business - Regular" else ""}
         if d.get("rcm") or (x.treatment == "Unregistered Business" and d.get("acc") == "rent"):
             v[RCM] = True
 
@@ -702,7 +717,24 @@ def change(b: Books, a: Access, s: dict, what: str) -> dict:
             s["x"]["pto"] = "cash" if s["x"].get("pmode") == "Cash" else ("bank" if "bank" in b.accounts else "cash")
     elif kind == "v":
         _value(b, a, s, rest)
+    elif kind == "g":
+        _grid_change(b, s, rest)
     return s
+
+
+def _grid_change(b: Books, s: dict, key: str):
+    """An item that was chosen in a small table brings its prices."""
+    page = s["page"]
+    for r in s["g"].get(key) or []:
+        i = b.items.get(r[0]) if r else None
+        if i is None:
+            continue
+        if page == "composite":
+            r += [""] * (4 - len(r))
+            r[1], r[2], r[3] = r[1] or "1", r[2] if r[2] not in ("", None) else num(i.rate), r[3] if r[3] not in ("", None) else num(i.cost)
+        elif page == "pricelists" and key == "Rates":
+            r += [""] * (3 - len(r))
+            r[1] = fm(i.cost if s["v"].get("Type") == "Purchases" else i.rate)
 
 
 def _value(b: Books, a: Access, s: dict, l: str):
@@ -764,9 +796,11 @@ def _value(b: Books, a: Access, s: dict, l: str):
     elif l == "Purchase Date" and page == "assets":
         v["Put to use on"] = v["Depreciation Start Date"] = v[l]
     elif l == "Intra State Tax Rate":
-        v["Inter State Tax Rate"] = v[l]
-    elif l == "Project Name" and page == "timesheet":
-        pass
+        v["Inter State Tax Rate"] = v.get(l) or ""
+    elif l in ("Project Name", "Task Name") and page == "timesheet":
+        v["Billable"] = projects.billable(projects.project_of(b, v.get("Project Name")), v.get("Task Name") or "")
+    elif l in ("Item Group Name", "Attribute", "Options") and page == "itemgroups":
+        groups.regroup(s)
     elif l == "Price List" and page in ITEMS:
         for row in s["lines"]:
             if row.get("item"):
@@ -791,7 +825,7 @@ def _line_change(b: Books, a: Access, s: dict, rest: str):
     if k == "item":
         item = b.items.get(l.get("item"))
         if item is None:  # an account line
-            lines[int(n)] = {"qty": "1", "rate": "0", "gst": "18"}
+            lines[int(n)] = {"qty": "1", "rate": "0", "gst": default_tax(b)}
             return
         if page != "adjust":
             buy = scope(s)
@@ -806,7 +840,7 @@ def _line_change(b: Books, a: Access, s: dict, rest: str):
     elif k == "acc" and page != "journals":
         l.pop("item", None)
         l["qty"] = l.get("qty") or "1"
-        l.setdefault("gst", "18")
+        l.setdefault("gst", default_tax(b))
     elif k in ("qty", "rate", "disc", "nq", "dr", "cr", "cess"):
         l[k] = _n(s, l.get(k)) if str(l.get(k) or "").strip() else ""
         if k == "dr" and D(l.get("dr")):
@@ -1059,13 +1093,15 @@ def _party_fields(fields: list[dict], page: str) -> list[dict]:
 
 def _field(b: Books, a: Access, s: dict, f: dict) -> dict:
     v, k, page = s["v"].get(f["l"]), f["k"], s["page"]
-    out = {"l": f["l"], "name": f.get("show") or f["l"], "k": k, "a": f["a"], "must": bool(f["must"]), "v": "" if v is None else v}
+    out = {"l": f["l"], "name": f.get("show") or ("" if k == "table" and ", " in f["l"] else f["l"]), "k": k, "a": f["a"], "must": bool(f["must"]), "v": "" if v is None else v}
     if f["l"] in ("Bank Details",) or f["l"].startswith("Account Holder"):
         if not a.may("See full bank account numbers"):
             return {**out, "k": "show", "v": "Only for persons with the right to see full bank account numbers."}
     help_ = f.get("help") or (f["note"] if SHOWN_HELP.match(f["note"] or "") else "")
     if s["page"] == "expenses" and f["l"] == "Distance" and pref(b, "mileage_unit") == "Mile":
         help_ = "miles"
+    if page == "itemgroups" and f["l"] == "Options":
+        help_ += ". With two attributes write a semicolon between them: colour; size, and black, grey; small, large"
     if help_:
         out["help"] = help_[0].upper() + help_[1:]
     if k == "list" and f["a"] == "tax":
@@ -1082,6 +1118,12 @@ def _field(b: Books, a: Access, s: dict, f: dict) -> dict:
         out["v"] = num(v)
     if k == "show":
         out["text"] = _shown(b, s, f)
+    if k == "table" and page == "projects" and f["l"].startswith("Task"):
+        for r in s["g"].get(grid_key(f)) or []:
+            if len(r) > 4 and r[0] and r[4] in ("", None):  # a task can be billed until the tick is taken out
+                r[4] = True
+            elif len(r) > 4 and r[4] in ("Yes", "No"):
+                r[4] = r[4] == "Yes"
     if k in ("table", "bills", "accounts"):
         out.update(k="grid", key=grid_key(f), cols=grid_columns(s, f) if k != "accounts" else [], rows=s["g"].get(grid_key(f)) or [])
         if k == "accounts":
@@ -1112,6 +1154,10 @@ def _field(b: Books, a: Access, s: dict, f: dict) -> dict:
         out["link"] = {"text": "Copy billing address", "do": "copy_address"}
     if f["l"] in ("Selling Price", "Cost Price") and page == "composite":
         out["link"] = {"text": "Copy from total", "do": "total_" + ("sell" if f["l"][0] == "S" else "cost")}
+    if k == "table" and page == "itemgroups":
+        out["link"] = {"text": "Copy to all", "do": "copy_all"}
+    if k == "table" and page == "projects" and f["l"].startswith("Task"):
+        out["link"] = {"text": "Import tasks from existing projects", "do": "import_tasks"}
     return out
 
 
@@ -1199,11 +1245,13 @@ def table(b: Books, a: Access, s: dict) -> dict | None:
         return {"kind": "grid", "key": "T", "title": "", "fixed": True, "cols": [{"c": "Item Details", "k": "show"}, {"c": "Assessable Value", "k": "num"}, {"c": "Customs Duty", "k": "num"}, {"c": "Taxable Amount", "k": "show"},
                 {"c": "Tax", "k": "tax inter", "text": {"0": f"IGST{r[4]}" if r[4] not in ("", None) else ""}}, {"c": "Tax Amount", "k": "num"}], "rows": s["g"]["T"]}
     if page == "transfers":
-        rows = s["g"].get("Items") or []
-        have = stock.on_hand(b)
+        rows, frm = s["g"].get("Items") or [], s["v"].get("From Godown")
+        own = record(b, page, s["key"]) if s["key"] else None
+        have = godowns.stock_at(b, own.pk if own else None)
         for r in rows:
             if r and r[0] in b.items:
-                r[1] = num(have.get(b.items[r[0]].pk, (ZERO,))[0])
+                there = have.get(b.items[r[0]].pk, {})
+                r[1] = num(there.get(frm, ZERO) if frm else sum(there.values(), ZERO))
         return {"kind": "grid", "key": "Items", "title": "", "cols": [{"c": "Item Details", "k": "item track", "text": {str(n): said(b, s, "item", "", r[0]) for n, r in enumerate(rows)}}, {"c": "Current Availability", "k": "show"}, {"c": "Transfer Quantity", "k": "num"}], "rows": rows}
     return None
 

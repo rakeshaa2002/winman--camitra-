@@ -16,10 +16,11 @@ from django.db.models import Count, F, Sum
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import ledger, stock
+from . import groups, ledger, stock
 from .access import Access
 from .books import Books, HOLD, balance, day, live, state
 from .models import Account, Allocation, Asset, BankMatch, DocumentLine, Document, Simple
+from .projects import hhmm, minutes, project_hours as _project_hours, since
 from .spec import options, page as page_spec, spec
 from .sums import D, ZERO
 from .text import cur, date, drcr, fm, num
@@ -379,9 +380,11 @@ def _assets(b: Books, page, cols) -> list[Row]:
 
 def _simple(b: Books, page, cols) -> list[Row]:
     rows = []
-    hours = _project_hours(b) if page == "projects" else {}
+    more = _project_hours(b) if page == "projects" else groups.cells(b, page) if page in ("itemgroups", "composite") else {}
     for x in Simple.objects.filter(book=b.book, page=page):
-        o, d = {}, {**x.data, **hours.get(x.name, {})}
+        o, d = {}, {**x.data, **more.get(x.name if page == "projects" else x.key, {})}
+        if page == "timesheet" and d.get("timer"):
+            d["Time"] = f"{d.get('Time') or '00:00'}, running since {since(x)}"
         for c in cols:
             v = d.get(c, "")
             if c == "Status":
@@ -400,41 +403,6 @@ def _simple(b: Books, page, cols) -> list[Row]:
         _put(cols, row, o)
         rows.append(row)
     return rows
-
-
-def minutes(text) -> int:
-    m = re.fullmatch(r"\s*(\d{1,3}):(\d{2})\s*", str(text or ""))
-    if m:
-        return int(m[1]) * 60 + int(m[2])
-    return int(D(text) * 60) if re.fullmatch(r"\s*\d+(\.\d+)?\s*", str(text or "")) else 0
-
-
-def hhmm(n: int) -> str:
-    return f"{n // 60:02d}:{n % 60:02d}"
-
-
-def _project_hours(b: Books) -> dict:
-    """Hours of the projects, added up from the time sheet."""
-    out = {}
-    got = defaultdict(lambda: defaultdict(int))
-    for t in Simple.objects.filter(book=b.book, page="timesheet"):
-        if t.data.get("counted"):  # its hours stand in the project already (demo client, import)
-            continue
-        k, m = got[t.data.get("Project")], minutes(t.data.get("Time"))
-        k["all"] += m
-        if t.status != "Non-Billable":
-            k["bill"] += m
-            k["done" if t.status == "Invoiced" else "open"] += m
-    for p in Simple.objects.filter(book=b.book, page="projects"):
-        k = got.get(p.name)
-        if k is None:
-            continue
-        rate, old = D(p.data.get("Rate Per Hour")), lambda c: minutes(p.data.get(c))  # noqa: E731
-        out[p.name] = {"Logged Hours": hhmm(old("Logged Hours") + k["all"]), "Billable Hours": hhmm(old("Billable Hours") + k["bill"]), "Billed Hours": hhmm(old("Billed Hours") + k["done"]),
-                       "Unbilled Hours": hhmm(old("Unbilled Hours") + k["open"])}
-        if rate:
-            out[p.name]["Unbilled Amount"] = str(D(p.data.get("Unbilled Amount")) + rate * k["open"] / 60)
-    return out
 
 
 def rows_of(b: Books, page: str, a: Access, only=None) -> list[Row]:

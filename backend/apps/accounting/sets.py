@@ -25,7 +25,7 @@ def possible(b, x) -> int:
 
 
 def item_of(b, x) -> Item:
-    """The item that the set is in the stock. It is made when the first set is put together."""
+    """The item that the set is in the stock. Sets saved before this existed (demo client) get it when the first set is put together."""
     have = b.items.get(x.data.get("item") or "")
     if have:
         return have

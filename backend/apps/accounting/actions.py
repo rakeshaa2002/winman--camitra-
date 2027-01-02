@@ -16,7 +16,7 @@ from django.db.models import ProtectedError, Q
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import forms, links, lists, save as saving, store
+from . import forms, godowns, groups, links, lists, projects, save as saving, store
 from .access import Access
 from .assets import depreciated, month_end
 from .books import Books, balance, day, live, state
@@ -272,6 +272,8 @@ def _delete(c: Do):
         store.remove(c.b, c.x)
     else:
         try:
+            if c.page in ("itemgroups", "composite"):
+                groups.remove(c.b, c.x)
             c.x.delete()
         except ProtectedError:
             return {"say": {"title": "Cannot be deleted", "text": "It is used in entries. Mark it as inactive."}}
@@ -297,7 +299,9 @@ def _used(c: Do) -> bool:
         return any(t.data.get("Project") == x.name for t in Simple.objects.filter(book=c.b.book, page="timesheet"))
     if page == "timesheet":
         return x.status in ("Billed", "Invoiced")
-    return False
+    if page == "transfers":
+        return x.status == "Transferred" and bool(x.data.get("items"))
+    return page in ("itemgroups", "composite") and groups.used(c.b, x)
 
 
 def _inactive(c: Do):
@@ -314,6 +318,8 @@ def _inactive(c: Do):
             pass
         c.x.status = "Active"
     c.x.save()
+    if c.page in ("itemgroups", "composite"):
+        groups.follow(c.b, c.x)
     c.log(f"{'Inactive' if off else 'Active'}: {title_of(c.x)}")
     return {"toast": f"{'Inactive' if off else 'Active'}: {title_of(c.x)}"}
 
@@ -637,11 +643,11 @@ def _make_sets(c: Do):
 
 
 def _transfer_received(c: Do):
-    c.a.need(c.page, "e")
-    c.x.status = "Transferred"
-    c.x.save()
-    c.log(f"Received: {title_of(c.x)}")
-    return {"toast": f"Received: {title_of(c.x)}"}
+    return godowns.received(c)
+
+
+def _timer(c: Do):
+    return projects.timer_do(c)
 
 
 # ------------------------------------------------ parties
@@ -979,7 +985,7 @@ ACTIONS = {
     "Convert to Bill": _go("bills/new?from={key}"), "Create Credit Note": _go("creditnotes/new?from={key}"), "Create Vendor Credits": _go("vendorcredits/new?from={key}"), "Create Debit Note": _go("invoices/new?debit={key}"), "Make Recurring": _make_recurring,
     "Create Invoice": _create_invoice, "Create Bill": _go("bills/new?from={key}"), "Create Expense": lambda c: {"go": f"expenses/new?from={c.x.key}"} if c.page == "recexpenses" else {"go": f"expenses/new?project={c.x.key}"}, "Create Quote": lambda c: {"go": f"quotes/new?party={c.x.data.get('cust') or ''}&project={c.x.key}"},
     "Create Retainer Invoice": lambda c: {"go": f"retainers/new?party={c.x.data.get('cust') or ''}&project={c.x.key}"}, "Create Recurring Invoice": lambda c: {"go": f"recinvoices/new?party={c.x.data.get('cust') or ''}&project={c.x.key}"}, "Create e-Way Bill": _go("eway/new?of={key}"), "Create Bill of Entry": _go("boe/new?of={key}"),
-    "Adjust Stock": _go("adjust/new?item={key}"), "Log Time": _go("timesheet/new?project={key}"), "View Budgets Vs Actuals": _go("reports/bva?budget={key}"), "New Transaction": _new_transaction, "Create Project": _make_project,
+    "Adjust Stock": _go("adjust/new?item={key}"), "Log Time": _go("timesheet/new?project={key}"), "Start Timer": _timer, "Stop Timer": _timer, "View Budgets Vs Actuals": _go("reports/bva?budget={key}"), "New Transaction": _new_transaction, "Create Project": _make_project,
     "Approve": _approve, "Reject": _reject, "Open it": _open, "Publish": _open, "Void": _void, "Delete": _delete, "Mark as Inactive": _inactive, "Mark as Active": _inactive, "Write Off": _write_off, "Apply to Invoice": _apply, "Apply To Bills": _apply, "Apply to Bill": _apply,
     "Use Credits": _use_credits, "Use Retainers and Advances": _use_credits, "Apply Credits to Bill": _use_credits, "Take off": _take_off, "Refund": _refund, "Cheque bounced": _bounced, "Expected Payment Date": _expected,
     "Mark As Accepted": _accepted, "Mark As Declined": _mark("Declined", "Declined:", ("Sent", "Accepted", "Approved", "Customer Viewed")), "Stop": _stop_resume, "Resume": _stop_resume,

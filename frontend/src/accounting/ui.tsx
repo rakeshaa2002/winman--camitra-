@@ -269,25 +269,27 @@ export function DateIn({ v, take, label, today, ph = "dd-mm-yyyy", cls = "" }: {
 export function TextIn({ v, take, soon, num, label, ph, cls = "", area, unit, onUnit, off, rows, auto, secret, max, id }: {
   v: string; take: (v: string) => void; soon?: (v: string) => void; num?: boolean; label: string; ph?: string; cls?: string; area?: boolean; unit?: string; onUnit?: () => void; off?: boolean; rows?: number; auto?: boolean; secret?: boolean; max?: number; id?: string;
 }) {
-  const [t, setT] = useState(v), on = useRef(false), timer = useRef(0), last = useRef(v), now = useRef({ take, soon, t });
+  const [t, setT] = useState(v), typed = useRef(false), el = useRef<HTMLInputElement & HTMLTextAreaElement>(null), timer = useRef(0), last = useRef(v), now = useRef({ take, soon, t });
   now.current = { take, soon, t };
-  useEffect(() => { last.current = v; if (!on.current) setT(v); }, [v]);
-  useEffect(() => () => { clearTimeout(timer.current); if (now.current.t !== last.current) now.current.take(now.current.t); }, []);
+  // what the server fills in is taken over even when the cursor stands here already, unless something was typed
+  useEffect(() => { last.current = v; if (!typed.current) { setT(v); if (num && el.current === document.activeElement) requestAnimationFrame(() => { if (!typed.current) el.current?.select(); }); } }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { clearTimeout(timer.current); if (typed.current && now.current.t !== last.current) now.current.take(now.current.t); }, []);
   const clean = (x: string) => (num ? x.replace(/[,\s₹]/g, "") : x);
-  const done = () => { clearTimeout(timer.current); const x = clean(now.current.t); if (x !== last.current) { last.current = x; now.current.take(x); } if (x !== now.current.t) setT(x); };
+  const done = () => { clearTimeout(timer.current); if (!typed.current) return; typed.current = false; const x = clean(now.current.t); if (x !== last.current) { last.current = x; now.current.take(x); } if (x !== now.current.t) setT(x); };
   const p = {
     id, className: `in ${cls}`, value: t, placeholder: ph, "aria-label": label, readOnly: off, maxLength: max, autoFocus: auto,
     onChange: (e: { target: { value: string } }) => {
       const x = e.target.value;
       if (num && !/^[-\d.,\s₹]*$/.test(x)) return;
+      typed.current = true;
       setT(x);
       if (now.current.soon) { clearTimeout(timer.current); timer.current = window.setTimeout(() => { const y = clean(now.current.t); if (y !== last.current) { last.current = y; now.current.soon!(y); } }, 280); }
     },
-    onFocus: (e: { target: HTMLInputElement | HTMLTextAreaElement }) => { on.current = true; if (num) e.target.select(); },
-    onBlur: () => { on.current = false; done(); },
+    onFocus: (e: { target: HTMLInputElement | HTMLTextAreaElement }) => { if (num) e.target.select(); },
+    onBlur: done,
   };
-  if (area) return <textarea {...p} rows={rows} />;
-  return <><input {...p} type={secret ? "password" : "text"} autoComplete={secret ? "new-password" : "off"} inputMode={num ? "decimal" : undefined} onKeyDown={(e) => { if (e.key === "Enter") done(); }} />{unit && (onUnit ? <button type="button" tabIndex={-1} className="unit" title="Percent or rupees" onClick={onUnit}>{unit}</button> : <span className="unit">{unit}</span>)}</>;
+  if (area) return <textarea {...p} ref={el} rows={rows} />;
+  return <><input {...p} ref={el} type={secret ? "password" : "text"} autoComplete={secret ? "new-password" : "off"} inputMode={num ? "decimal" : undefined} onKeyDown={(e) => { if (e.key === "Enter") done(); }} />{unit && (onUnit ? <button type="button" tabIndex={-1} className="unit" title="Percent or rupees" onClick={onUnit}>{unit}</button> : <span className="unit">{unit}</span>)}</>;
 }
 
 // ------------------------------------------------ small parts

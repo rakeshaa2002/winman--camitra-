@@ -1,10 +1,10 @@
 """What a document was made from. A line that came from an order, an unbilled expense or the time sheet says so in `src`
-("salesorder-2:0", "expense-7:0", "time:ts3"); the sources follow when the document is saved, voided or deleted."""
+("salesorder-2:0", "expense-7:0", "time:ts3,ts4", "fixed:pr1,ts3"); the sources follow when the document is saved, voided or deleted."""
 from __future__ import annotations
 
-from . import store
+from . import projects, store
 from .books import Books, live
-from .models import Document, Simple
+from .models import Document
 from .prefs import pref
 from .sums import D, ZERO
 
@@ -62,12 +62,8 @@ def use(b: Books, doc: Document, lines: list[dict], sign: int = 1):
         if not src:
             continue
         key, _, n = src.rpartition(":")
-        if key == "time":
-            t = Simple.objects.filter(book=b.book, page="timesheet", key=n).first()
-            if t:
-                t.status = "Invoiced" if sign > 0 else "Unbilled"
-                t.data["invoice"] = doc.key if sign > 0 else ""
-                t.save()
+        if key in ("time", "fixed"):
+            projects.mark(b, key, n, doc.key if sign > 0 else "")
             continue
         x = b.document(key)
         if x is None:

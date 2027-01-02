@@ -23,7 +23,7 @@ from django.db.models import ProtectedError
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import forms, out, save as saving, statement as st, stock, store
+from . import forms, groups, out, save as saving, statement as st, stock, store
 from .access import Access
 from .books import HOLD, Books, day
 from .forms import Ask, stop
@@ -501,6 +501,8 @@ class Run:
         x = forms.record(b, s["page"], got["key"])
         if old is None:
             self.made["new"].append([type(x).__name__, x.pk, x.name])
+            if s["page"] in ("itemgroups", "composite"):  # they bring items with them
+                self.made["new"] += [["Item", i.pk, i.name] for i in groups.items_of(b, x)]
         return {"text": x.name}
 
     def _again(self, name: str, old) -> dict | None:
@@ -607,7 +609,7 @@ class Run:
         if any(row[0].lower() == task.lower() for row in rows):
             return {"state": "old", "text": f"{task}, {x.name}", "why": "Is there already"}
         g = lambda l: self.get(r, l) if self.has(l) else None  # noqa: E731
-        rows.append([task, g("Description") or "", num(g("Rate Per Hour") or 0), num(g("Budget Hours") or 0), "Yes" if g("Billable") in (None, True) else "No"])
+        rows.append([task, g("Description") or "", num(g("Rate Per Hour") or 0), num(g("Budget Hours") or 0), g("Billable") in (None, True)])
         self._save(s, x)
         return {"text": f"{task}, {x.name}"}
 
@@ -883,8 +885,7 @@ def _fill_simple(run: Run, s: dict, unit):
             if str(g(l)).lower() not in places:
                 stop(f"{l}: the godown {g(l)} is not there. Add it in Settings, Godowns.")
             v[l] = places[g(l).lower()]
-        have = stock.on_hand(b)
-        s["g"]["Items"] = [[g("Item", x), num(have.get(b.items[g("Item", x)].pk, (ZERO,))[0]), t(g("Transfer Quantity", x))] for x in unit if g("Item", x)]
+        s["g"]["Items"] = [[g("Item", x), "", t(g("Transfer Quantity", x))] for x in unit if g("Item", x)]
     elif page == "projects":
         v["Add budget for this project"] = bool(g("Budget Type") or g("Total Budget Hours or Cost"))
     elif page == "timesheet":

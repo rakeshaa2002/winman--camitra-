@@ -4,12 +4,11 @@ Unbilled Items, Include Open Sales Orders, Add Landed Cost, copies and totals.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+import re
 
-from . import forms, links, stock
+from . import forms, groups, links, projects, stock
 from .access import Access
 from .books import Books, balance, day, live
-from .lists import minutes
 from .models import Document, Simple
 from .spec import options
 from .sums import D, ZERO, r2
@@ -83,17 +82,7 @@ def opening(b: Books, a: Access, s: dict, q: dict):
 
 def project_lines(b: Books, p: Simple, to, expenses: bool, sort: str) -> list[dict]:
     """The unbilled time of a project and, when wanted, its expenses, as lines of an invoice."""
-    own, out = D(p.data.get("Rate Per Hour")), []
-    table = next((r for k, r in (p.data.get("tables") or {}).items() if k.startswith("Task")), [])
-    rates = {r[0]: D(r[2]) for r in table if len(r) > 2 and D(r[2])}
-    rows = [t for t in Simple.objects.filter(book=b.book, page="timesheet", data__Project=p.name, status="Unbilled").order_by("date", "id") if not to or not t.date or t.date <= to]
-    groups = defaultdict(list)
-    for t in rows:
-        groups[(t.key,) if "each" in sort.lower() or not sort else ((t.data.get("User") if "user" in sort.lower() else t.data.get("Task")) or "",)].append(t)
-    for g in groups.values():
-        for t in g:  # every entry keeps its own line, so that it is marked as billed one by one
-            out.append({"desc": ", ".join(x for x in (p.name, t.data.get("Task"), t.data.get("User"), date(t.date), t.data.get("Notes")) if x), "acc": "service" if "service" in b.accounts else "sales", "qty": num((D(minutes(t.data.get("Time"))) / 60).quantize(D("0.01"))),
-                        "rate": num(rates.get(t.data.get("Task"), own)), "gst": "18", "src": f"time:{t.key}"})
+    out = projects.lines(b, p, to, sort)
     if expenses:
         out += [x for _, x in unbilled(b, _customer(b, p)) if b.document(x["src"].rpartition(":")[0]).data.get("proj") in (p.name, p.key)]
     return out
@@ -109,7 +98,7 @@ def unbilled(b: Books, party: str) -> list[tuple[list[str], dict]]:
         name = ", ".join(b.account_of[l.account_id].name for l in x.lines.all() if l.account_id)
         gst = next((l.gst for l in x.lines.all() if l.gst is not None), None)
         out.append(([x.data.get("ref") or x.number or "Expense", "Expense", date(x.date), name, fm(x.sub)], {"desc": f"{name}, {date(x.date)}", "acc": next((b.account_of[l.account_id].key for l in x.lines.all() if l.account_id), "sales"), "qty": "1", "rate": num(r2(x.sub * markup)),
-                                                                                                                     "gst": num(gst) if gst is not None else "18", "src": f"{x.key}:0"}))
+                                                                                                                     "gst": num(gst) if gst is not None else forms.default_tax(b), "src": f"{x.key}:0"}))
     for x in Document.objects.filter(book=b.book, kind="bill", lines__data__cust=party).distinct().order_by("date", "id"):
         if not live(x):
             continue
@@ -220,7 +209,7 @@ def _landed(b, a, s, do, v):
     acc = next((k for k in ("freight", "transport", "cogs") if k in b.accounts), "")
     if v is None:
         return _win(do, do, [{"key": "acc", "l": "Account", "k": "account", "a": "expense", "v": acc, "text": b.accounts[acc].name if acc else "", "must": True}, {"key": "amt", "l": "Amount", "k": "money", "v": "", "must": True},
-                             {"key": "gst", "l": "Tax", "k": "tax", "a": "", "v": "18", "text": "GST18"}], note="Freight, loading and the like on this bill. The amount joins the cost of the goods in the ratio of their value.")
+                             {"key": "gst", "l": "Tax", "k": "tax", "a": "", "v": forms.default_tax(b), "text": f"GST{forms.default_tax(b)}"}], note="Freight, loading and the like on this bill. The amount joins the cost of the goods in the ratio of their value.")
     if not v.get("acc"):
         forms.stop("Choose the account", "acc")
     if D(v.get("amt")) <= 0:
@@ -228,4 +217,63 @@ def _landed(b, a, s, do, v):
     _put(s, [{"acc": v["acc"], "desc": "Landed cost", "qty": "1", "rate": num(v["amt"]), "gst": v.get("gst") or "", "landed": 1}])
 
 
-TOOLS = {"itemize": _itemize, "copy_address": _address, "total_sell": _total, "total_cost": _total, "Add Items in Bulk": _bulk, "Include Unbilled Items": _unbilled, "Include Open Sales Orders": _orders, "Add Landed Cost": _landed}
+def _import_tasks(b, a, s, do, v):
+    """Tasks of another project, with their rates and budgets. What is there already stays."""
+    have = [p for p in Simple.objects.filter(book=b.book, page="projects").exclude(key=s.get("key") or "") if projects.grid(p, "Task") or p.data.get("table")]
+    if not have:
+        forms.stop("No other project has tasks")
+    if v is None:
+        return _win(do, "Import tasks", [{"key": "p", "l": "Project", "k": "list", "a": "project", "v": "", "must": True}], yes="Import")
+    p = next((p for p in have if p.name == v.get("p")), None)
+    if p is None:
+        forms.stop("Choose the project", "p")
+    key = next(forms.grid_key(f) for f in forms.fields_of("projects") if f["l"].startswith("Task Name"))
+    rows = [r for r in s["g"].get(key) or [] if any(str(c).strip() for c in r if not isinstance(c, bool))]
+    names = {str(r[0]).lower() for r in rows}
+    rows += [list(r) for r in projects.grid(p, "Task") or [[r[0], "", "", "", True] for r in (p.data.get("table") or [])[1:]] if str(r[0]).lower() not in names]
+    s["g"][key] = rows
+
+
+def _paste(b, a, s, do, v):
+    """Lines copied from Excel, from the cell in which they were pasted. Names are looked up in the lists; what is not found stays empty and is named."""
+    from .text import read_date
+    g, r0, c0 = str(v.get("g") or ""), int(v.get("r") or 0), int(v.get("c") or 0)
+    t = forms.table(b, a, s) or {}
+    cols = t["cols"] if t.get("key") == g else next((forms.grid_columns(s, f) for f in forms.fields_of(s["page"], s["tab"]) if f["k"] in ("table", "bills") and forms.grid_key(f) == g), None)
+    if cols is None or len(v.get("rows") or []) > 1000:
+        forms.stop("At most 1,000 lines can be pasted at a time" if cols else "Nothing can be pasted here")
+    look = lambda have, *names: {" ".join(str(getattr(x, n) or "").lower().split()): x.key for x in have.values() for n in names if getattr(x, n)}  # noqa: E731
+    by, missing = {"account": look(b.accounts, "code", "name"), "party": look(b.parties, "name"), "item": look(b.items, "sku", "name")}, []
+    rows = s["g"].setdefault(g, [])
+    for n, line in enumerate(v["rows"]):
+        while len(rows) <= r0 + n:
+            rows.append([""] * len(cols))
+        row = rows[r0 + n]
+        row += [""] * (len(cols) - len(row))
+        for m, raw in enumerate(line):
+            if c0 + m >= len(cols):
+                break
+            k, text = cols[c0 + m]["k"].split(" ")[0], str(raw).strip()
+            got = text
+            if text and k in by:
+                got = by[k].get(" ".join(text.lower().split()), "")
+            elif text and k == "date":
+                got = read_date(text, b.today)
+                got = str(got) if got else ""
+            elif text and k == "num":
+                digits = re.sub(r"[,\s\u20b9]|^Rs\.?", "", text)
+                got = digits if re.fullmatch(r"-?\d*\.?\d+", digits) else ""
+            elif text and k == "tax":
+                digits = re.search(r"\d+(\.\d+)?", text)
+                got = num(digits[0]) if digits else ""
+            elif k == "tick":
+                got = text.lower() in ("yes", "y", "true", "1", "x")
+            if text and got == "":
+                missing.append(text)
+            row[c0 + m] = got
+    if missing:
+        names = list(dict.fromkeys(missing))
+        s["said"] = f"Not found or not readable, so left empty: {', '.join(names[:6])}" + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+
+
+TOOLS = {"itemize": _itemize, "copy_all": groups.copy_all, "import_tasks": _import_tasks, "paste": _paste, "copy_address": _address, "total_sell": _total, "total_cost": _total, "Add Items in Bulk": _bulk, "Include Unbilled Items": _unbilled, "Include Open Sales Orders": _orders, "Add Landed Cost": _landed}

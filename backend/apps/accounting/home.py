@@ -6,7 +6,7 @@ from collections import defaultdict
 
 from django.db.models import Count, Max, Q, Sum
 
-from . import ledger, lists
+from . import ledger, lists, projects as work
 from .access import Access, MODULE, books_of, own_role, part_of
 from .assets import add_months, month_end
 from .books import Books, balance, day, live, state
@@ -236,8 +236,11 @@ def banks(b: Books, bal: dict) -> list[list]:
 
 
 def projects(b: Books) -> list[dict]:
-    hours, out = lists._project_hours(b), []
-    for p in Simple.objects.filter(book=b.book, page="projects").exclude(status="Inactive"):
+    """The projects with "Add to the watchlist on my dashboard"; all of them as long as none has it."""
+    hours, out = work.project_hours(b), []
+    all_ = list(Simple.objects.filter(book=b.book, page="projects").exclude(status="Inactive").order_by("id"))
+    watched = [p for p in all_ if (p.data.get("v") or {}).get("Add to the watchlist on my dashboard")]
+    for p in (watched or all_)[:12]:
         d = {**p.data, **hours.get(p.name, {})}
         spent = sum((x.sub for x in Document.objects.filter(book=b.book, kind="expense", status="Unbilled", data__proj=p.name)), ZERO)
         out.append({"go": f"projects/{p.key}", "v": [p.name, d.get("Customer Name") or "", str(d.get("Unbilled Hours") or "0"), rs(D(d.get("Unbilled Amount"))), rs(spent)]})

@@ -371,6 +371,26 @@ def _names(key: str, title: str, page: str, hint: str, used: str):
     return draw, save_
 
 
+def _godown(b: Books, a: Access, name: str, q) -> list[dict]:
+    """With branches, each godown says to which one it belongs: between two GSTINs goods move with a tax invoice."""
+    out, names = _godown_names(b, a, name, q), [r["name"] for r in b.setting("branches") or []]
+    if names:
+        main, of = b.book.org.get("short") or b.book.org.get("name"), b.setting("godown_branches") or {}
+        out[0]["cols"].insert(1, ["Branch", "list", [main, *names]])
+        for r in out[0]["rows"]:
+            r["v"].insert(1, of.get(r["key"]) or main)
+    return out
+
+
+def _godown_save(b: Books, a: Access, name: str, v: dict, ok) -> dict:
+    said = _godown_names_save(b, a, name, v, ok)
+    names, rows = {r["name"] for r in b.setting("branches") or []}, [r.get("v") or [] for r in v.get("rows") or []]
+    of = {str(r[0]).strip(): r[1] for r in rows if len(r) > 2 and str(r[0] or "").strip() and r[1] in names}
+    if names and of != (b.setting("godown_branches") or {}):
+        keep(b, "Branches of the godowns", b.setting("godown_branches") or {}, of, godown_branches=of)
+    return said
+
+
 def _stands(b: Books, key: str, name: str) -> bool:
     from .models import DocumentLine, Simple
     if key == "cost_centres":
@@ -986,7 +1006,7 @@ def _bankrules(b: Books, a: Access, name: str, q) -> list[dict]:
     return [{"b": "table", "cols": ["Rule Name", "Apply To", "Criteria", "Record As", "Account", "Tax"], "rows": rows, "empty": "No rule for all clients yet"}, {"b": "note", "t": "These rules hold for the bank lines of all clients. They are made and changed in Banking, Manage Rules: tick \"For all clients of the firm\"."}, {"b": "links", "rows": [["Manage Rules", "banking/rules"]]}]
 
 
-_godown, _godown_save = _names("godowns", "Godown", "Godowns", "With two godowns or more, an item moves between them with a Transfer Order, and Warehouse shows in the forms. The value of the stock is one for the client.", "Transfer Orders, invoices, bills, stock reports")
+_godown_names, _godown_names_save = _names("godowns", "Godown", "Godowns", "With two godowns or more, an item moves between them with a Transfer Order, and Warehouse shows in the forms. The value of the stock is one for the client.", "Transfer Orders, invoices, bills, stock reports")
 _tags, _tags_save = _names("cost_centres", "Cost centre / Branch", "Cost Centres", "Each line of a document can have a cost centre, and every report can be seen for one of them.", "Sales, purchases, journals, every report")
 
 PAGES = {"Organisation Profile": _profile, "Opening Balances": _opening, "Branches and GSTINs": _branches, "Godowns": _godown, "Branding": _branding, "Customer Portal": _portal, "GST Settings": _gst, "Tax Rates": _rates, "Default Tax Preference": _taxpref, "Tax Exemptions": _exempt, "TDS and TCS Rates": _tds,
