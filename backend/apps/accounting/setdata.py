@@ -81,7 +81,7 @@ def contents(b: Books, a: Access) -> list[tuple[str, bytes]]:
         made.append((f"{title}.xlsx", out.file([sheet(b, a, key, {"per": "Custom", "from": str(b.book.start), "to": str(b.today)})], "XLSX")))
     trail = out.Sheet("Activity Logs", [b.book.org.get("name") or ""], [(c, False) for c in ("Time", "Person", "What", "Number", "Text", "Reason", "Old", "New")])
     for e in BookEvent.objects.filter(book=b.book).order_by("id"):
-        trail.lines.append(out.Line([f"{timezone.localtime(e.at):%d-%m-%Y %H:%M:%S}", e.who, e.action, e.number, e.text, e.why, json.dumps(e.old, ensure_ascii=False, default=str)[:30000] if e.old else "", json.dumps(e.new, ensure_ascii=False, default=str)[:30000] if e.new else ""]))
+        trail.lines.append(out.Line([f"{timezone.localtime(e.at):%d-%m-%Y %H:%M:%S}", e.who, e.action, e.number, e.text, e.why, json.dumps(e.old, ensure_ascii=False, default=str)[:32000] if e.old else "", json.dumps(e.new, ensure_ascii=False, default=str)[:32000] if e.new else ""]))
     made.append(("Activity Logs.xlsx", out.file([trail], "XLSX")))
     keep = {"org": {k: v for k, v in b.book.org.items() if k not in ("logo", "signpic")}, "settings": b.book.settings, "start": str(b.book.start)}
     made.append(("Settings.json", json.dumps(keep, ensure_ascii=False, indent=1, default=str).encode("utf-8")))

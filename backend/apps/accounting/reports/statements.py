@@ -10,6 +10,7 @@ from ..models import BankMatch, Document, Entry, EntryLine, Simple
 from ..spec import spec
 from ..sums import D, ZERO, r2
 from ..text import date, fm
+from ..text import share
 from .base import C, Ctx, R, Rep, go_doc, more, pair, party, spans
 
 ONE = dt.timedelta(1)
@@ -186,7 +187,7 @@ def ratio(x: Ctx) -> Rep:
         current, short = v("ci", "stk", "tr", "cash", "stla", "oca"), v("stb", "tp", "ocl", "stp")
         sales, cost, buy = p.v.get("rev", ZERO), p.total("pur", "chg"), p.v.get("pur", ZERO)
         q = lambda a, z: str((a / z).quantize(D("0.01"))) if z else "-"  # noqa: E731
-        pc = lambda a, z: f"{(100 * a / z).quantize(D('0.1'))}%" if z else "-"  # noqa: E731
+        pc = lambda a, z: f"{share(a, z)}%" if z else "-"  # noqa: E731
         whole = lambda a, z: str(int((a / z * days).quantize(D(1)))) if z else "-"  # noqa: E731
         return [q(current, short), q(current - v("stk"), short), q(v("ltb", "stb"), v("sc", "rs", "cur")), pc(sales - cost, sales), pc(p.net, sales), q(cost, v("stk")), whole(v("tr"), sales), whole(v("tp"), buy)]
     now = one(x.start, x.to)

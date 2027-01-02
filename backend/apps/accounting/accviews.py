@@ -9,6 +9,8 @@ from . import accountant
 from .access import enter
 from .views import asks, once
 
+PASTED = 1_000_000  # letters of one paste that are read
+
 
 @api_view(["GET", "POST"])
 @asks
@@ -33,7 +35,7 @@ def bulk(request, client):
         return reply(once(request, lambda: accountant.save_bulk(b, a, rows, d.get("ok") or [])))
     b, a = enter(request, client)
     a.need("expenses", "c")
-    return reply(accountant.pasted(b, str(d.get("text") or "")[:400000]) if d.get("do") == "paste" else accountant.bulk(b, a, rows))
+    return reply(accountant.pasted(b, str(d.get("text") or "")[:PASTED]) if d.get("do") == "paste" else accountant.bulk(b, a, rows))
 
 
 @api_view(["GET", "POST"])

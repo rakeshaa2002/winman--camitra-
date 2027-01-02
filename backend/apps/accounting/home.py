@@ -17,7 +17,7 @@ from .portal import for_client
 from .prefs import on
 from .spec import options, page as page_spec, spec
 from .sums import D, ZERO, r2
-from .text import date, drcr, fm, month, num, rs
+from .text import date, drcr, fm, month, num, rs, share
 
 MONEY = ("Cash", "Bank", "Payment Clearing")
 PLUS = {"Item": "items", "Customer": "customers", "Vendor": "vendors", "Voucher": "vouchers", "Manual Journal": "journals", "Log Time": "timesheet", "Upload a document": "documents", "Quote": "quotes", "Sales Order": "salesorders", "Delivery Challan": "challans",
@@ -209,7 +209,7 @@ def home(b: Books, a: Access, q: dict) -> dict:
         "cash": {"period": per("cf"), "line": line, "side": [[f"Cash as on {date(f)}", rs(opening)], ["Incoming", rs(inn)], ["Outgoing", rs(out)], [f"Cash as on {date(min(to, today))}", rs(run)]]},
         "banks": banks(b, bal) if a.part("Banking") else [],
         "income": {"period": per("ie"), "basis": basis, "bars": bars, "sum": [rs(sum((x[1] for x in bars), ZERO)), rs(sum((x[2] for x in bars), ZERO))]},
-        "top": {"period": per("te"), "rows": [[b.accounts[k].name, fm(v), num((100 * v / top[0][0]).quantize(D("0.1"))), f"reports/acctx?acc={k}"] for v, k in top]},
+        "top": {"period": per("te"), "rows": [[b.accounts[k].name, fm(v), num(share(v, top[0][0])), f"reports/acctx?acc={k}"] for v, k in top]},
         "projects": projects(b) if a.module("Time Tracking") and a.can("projects") else [],
         "asked": for_client(b, a),
         "watch": [[x.name, drcr(bal.get(x.key, ZERO)), f"reports/acctx?acc={x.key}"] for x in b.accounts.values() if x.watch],
@@ -219,7 +219,7 @@ def home(b: Books, a: Access, q: dict) -> dict:
 
 def _share(now, late) -> list[str]:
     all_ = now + late
-    return [num((100 * now / all_).quantize(D("0.1"))), num((100 * late / all_).quantize(D("0.1")))] if all_ else ["0", "0"]
+    return [num(share(now, all_)), num(share(late, all_))] if all_ else ["0", "0"]
 
 
 def banks(b: Books, bal: dict) -> list[list]:

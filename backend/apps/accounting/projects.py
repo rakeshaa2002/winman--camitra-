@@ -15,7 +15,7 @@ from django.utils import timezone
 from .books import Books
 from .models import DocumentLine, Simple
 from .sums import D, ZERO, r2
-from .text import date, fm, num
+from .text import date, fm, num, share
 
 CLOCK = r"(\d{1,2})(?:[:.]([0-5]\d))?\s*(am|pm)?"
 
@@ -195,7 +195,7 @@ def blocks(b: Books, p: Simple) -> list[dict]:
     if how.startswith("Total") and total:
         cost = "Cost" in how
         used, of = (worth, f"{fm(worth)} of {fm(total)}") if cost else (D(all_) / 60, f"{hhmm(all_)} of {num(total)} hours")
-        out.append(facts([["Budget", how], ["Used", of], ["Share", f"{num((used * 100 / total).quantize(D('0.1')))}%" + (", over the budget" if used > total else "")]], "Budget"))
+        out.append(facts([["Budget", how], ["Used", of], ["Share", f"{num(share(used, total))}%" + (", over the budget" if used > total else "")]], "Budget"))
     for c, title, at in (("Task", "Tasks", 3), ("User", "Users", 3)):
         plan = {str(_at(r, 0)): D(_at(r, at)) for r in grid(p, c) if _at(r, 0)}
         rows = {**{n: [0, 0, 0, ZERO] for n in plan}, **by[c]}

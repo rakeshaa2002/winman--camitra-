@@ -24,7 +24,7 @@ from ..models import Document
 from ..posting import NAME
 from ..spec import options, spec
 from ..sums import D, ZERO
-from ..text import date, fm, num
+from ..text import date, fm, num, share
 
 
 class Qty(Decimal):
@@ -210,7 +210,7 @@ def pair(x: Ctx, heads: list[Span]) -> bool:
 def more(vals: list) -> list:
     a, z = (v.v if isinstance(v, C) else v for v in vals)
     a, z = a or ZERO, z or ZERO
-    return [a - z, f"{(100 * (a - z) / abs(z)).quantize(D('0.1'))}%" if z else ""]
+    return [a - z, f"{share(a - z, abs(z))}%" if z else ""]
 
 
 def compared(x: Ctx, make) -> Rep:

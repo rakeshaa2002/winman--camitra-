@@ -13,7 +13,7 @@ from ..links import order_done
 from ..models import Allocation, Document, DocumentLine, ItemLot, StockMove
 from ..spec import spec
 from ..sums import D, ZERO, allowed, r2
-from ..text import date, fm, num
+from ..text import date, fm, num, share
 from .base import C, Ctx, Qty, R, Rep, go_doc, go_party, name_of, party, state_cell
 from .statements import x_cols
 
@@ -165,7 +165,7 @@ def abc(x: Ctx) -> Rep:
     for name, v, go in got:
         k = "A" if 100 * run < a * all_ else "B" if 100 * run < z * all_ else "C"  # the item that crosses a limit still belongs to the class before it
         run += v
-        rows.append(R([name, v, f"{(100 * v / all_).quantize(D('0.1'))}%", k], go=go))
+        rows.append(R([name, v, f"{share(v, all_)}%", k], go=go))
     return Rep(x_cols("abc"), rows, (1,), note=f"A: the first {a}% of the sales, B: up to {z}%, C: the rest.")
 
 

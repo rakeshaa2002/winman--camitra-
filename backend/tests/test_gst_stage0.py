@@ -618,7 +618,7 @@ def test_h_no_login_can_be_read_back(gstr1, portal, api, client_meera, reviewer)
     for pattern in _addresses(get_resolver()):
         for pk in {reg.id, gstr1.id, req.id, session.id, client_meera.id}:
             for name in ("GST_PORTAL", "EINVOICE_PORTAL", "GSP"):
-                path = "/" + re.sub(r"<int:(reg|ret|request|session|imp|kept|challan|remark|task|file)_id>", str(pk), pattern).replace("<str:step>", "validate").replace("<int:client_id>", str(client_meera.id)).replace("<str:portal>", name).replace("<str:table>", "B2B").replace("<int:row_id>", str(GstInvoice.objects.get().id))
+                path = "/" + re.sub(r"<int:(reg|ret|request|session|imp|kept|challan|remark|task|file)_id>", str(pk), pattern).replace("<str:step>", "validate").replace("<int:client_id>", str(client_meera.id)).replace("<int:client>", str(client_meera.id)).replace("<str:portal>", name).replace("<str:table>", "B2B").replace("<int:row_id>", str(GstInvoice.objects.get().id))
                 path = path.replace("<str:key>", "B2B").replace("<str:kind>", "customers").replace("<int:line_no>", "1").replace("<int:entry_id>", "1")
                 if path.startswith("/admin") or "/gst" not in path:
                     continue

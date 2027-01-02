@@ -924,7 +924,7 @@ def _delete(b, a, x, v, ok, keys):
     ls = _chosen_lines(b, x, keys, "un", "Excluded")
     if "lines" not in ok:
         raise Ask(ask="sure", title=f"Delete {len(ls)} {'line' if len(ls) == 1 else 'lines'} of the bank", text=f"The amount in the bank changes by {fm(sum((l.amount for l in ls), ZERO))}. Delete only lines that are not on the real statement, for example from a wrong file. To leave a line out of the books use Exclude.", yes="Delete", code="lines")
-    store.log(b, "bank", "Bank lines deleted: " + "; ".join(f"{date(l.date)} {l.text} {fm(l.amount)}" for l in ls)[:1500], "banking", x.key, exception=True)
+    store.log(b, "bank", "Bank lines deleted: " + "; ".join(f"{date(l.date)} {l.text} {fm(l.amount)}" for l in ls)[:2000], "banking", x.key, exception=True)
     BankLine.objects.filter(pk__in=[l.pk for l in ls]).delete()
     return {"toast": "Deleted", "clear": 1}
 

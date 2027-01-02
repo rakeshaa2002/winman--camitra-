@@ -34,6 +34,11 @@ def cur(v, code: str | None) -> str:
     return f"{code} {fm(v)}" if code and code != "INR" else fm(v)
 
 
+def share(part, whole) -> str:
+    """How much `part` is of `whole`, in per cent with one decimal."""
+    return str(round(100 * part / whole, 1))
+
+
 def num(v) -> str:
     """A quantity or a rate, without zeros at its end."""
     v = D(v).normalize()
