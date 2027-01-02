@@ -220,6 +220,7 @@ def _profile(b: Books, a: Access, name: str, q) -> list[dict]:
          field("ids", "GSTIN, PAN, TAN, CIN, Udyam number", "show", text=" | ".join(x for x in (o.get("gstin"), o.get("pan") or c.pan, o.get("tan"), o.get("cin"), o.get("udyam")) if x) or "-"), field("tan", "TAN", v=o.get("tan") or ""), field("cin", "CIN", v=o.get("cin") or ""), field("udyam", "Udyam number", v=o.get("udyam") or ""),
          {**(field("start", "Books start date", "date", str(b.book.start), must=True) if moved else field("start", "Books start date", "show", text=date(b.book.start))), "help": "" if moved else "There are entries, so it stays"}, field("cur", "Base Currency", "show", text="INR - Indian Rupee"), field("fy", "Fiscal Year", "show", text="April - March"),
          {**field("basis", "Report Basis", "seg", prefs.pref(b, "basis"), must=True), "opts": options("basis")}, field("lang", "Organisation Language", "list", o.get("lang") or "English", a="language", text=o.get("lang") or "English"), field("tz", "Time Zone", "show", text="(GMT 5:30) India Standard Time"), field("df", "Date Format", "show", text="dd-Mon-yyyy")]
+    F.append(field("own", "These are the books of our own firm", "sw", bool(b.setting("own")), help="Then the clients of CA Mitra can be added as projects, with their GST and TDS tasks in the time sheet"))
     out = [{"b": "fields", "rows": F}, {"b": "note", "t": "Name, PAN and address came from the client record of CA Mitra. They are never asked twice."}]
     if b.book.demo:
         out.append({"b": "danger", "t": "This is a demo client. Its numbers are never sent to a government site.", "do": "Remove the demo client"})
@@ -251,9 +252,13 @@ def _profile_save(b: Books, a: Access, name: str, v: dict, ok) -> dict:
         if Document.objects.filter(book=b.book).exclude(kind="open").exists():
             stop("There are entries already, so the start date stays", "start")
         b.book.start = start
+    own = bool(v["own"]) if "own" in v else bool(b.setting("own"))
+    if own and not b.setting("own"):
+        from .ownwork import check
+        check(b)
     diff = {k: x for k, x in new.items() if x != (o.get(k) or ("" if k != "stub" else False))}
     hide = lambda d: {k: ("a picture" if k == "logo" and x else x) for k, x in d.items()}  # noqa: E731
-    keep(b, "Organisation Profile changed", hide({k: o.get(k) for k in diff}), hide(diff), org=diff, **({"basis": v["basis"]} if v.get("basis") in options("basis") else {}))
+    keep(b, "Organisation Profile changed", hide({k: o.get(k) for k in diff}), hide(diff), org=diff, own=own, **({"basis": v["basis"]} if v.get("basis") in options("basis") else {}))
     if start:
         b.load()
         store.post_opening(b)

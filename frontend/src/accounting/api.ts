@@ -11,7 +11,7 @@ export interface Answer {
   go?: string; win?: WinSpec; toast?: string; say?: { title: string; text: string }; ask?: Ask; download?: string; print?: [string, string][]; how?: string; copies?: string[]; mailto?: string; open?: string; tab?: string; menu?: [string, string][];
   link?: { title: string; path: string; text: string }; attach?: { page: string; key: string }; clear?: number; cheque?: Cheque; cheques?: Cheque[];
 }
-export interface Cheque { payee: string; amount: string; words: string; date: string; no?: string }
+export interface Cheque { payee: string; amount: string; words: string; date: string; no?: string; digits: string; pay: string; at: Record<string, number[]> }
 export interface Col { c: string; r?: boolean | number; w?: number; off?: boolean }
 export interface ListData {
   page: string; title: string; one: string; view: string; views: { name: string; n: number; own?: boolean; mine?: boolean; fav?: boolean }[]; sort: string; dir: number; n: number; all: number; pg: number; per: number;

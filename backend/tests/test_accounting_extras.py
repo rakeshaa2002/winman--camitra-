@@ -316,3 +316,145 @@ def test_expenses_pasted_from_excel(desk):  # noqa: F811
     row = dict(zip(cols, got[2]))
     assert (row["Date"], row["Expense Account"], row["Amount"], row["Paid Through"]) == ("2026-12-05", rent.key, "1250.50", "")
     assert "No such bank" in str(desk.got)
+
+
+# ------------------------------------------------ the work of the firm itself (I7)
+
+def own_books(desk):
+    from apps.core.models import Client
+    from apps.gst.models import GstRegistration, GstTask
+    firm = desk.book.client.firm
+    c = Client.objects.create(firm=firm, name="Hebbal Motors", pan="AAAPH1234K", date_of_birth=dt.date(1980, 1, 1))
+    reg = GstRegistration.objects.create(firm=firm, client=c, gstin="29AAAPH1234K1Z5", valid_from=dt.date(2020, 4, 1))
+    GstTask.objects.create(firm=firm, registration=reg, kind=GstTask.ITC04, period_start=dt.date(2026, 4, 1), period_end=dt.date(2026, 9, 30), due_date=dt.date(2026, 10, 25))
+    v = {f["key"]: f.get("v") for b in desk.get("settings?page=Organisation Profile")["blocks"] if b["b"] == "fields" for f in b["rows"] if f["k"] not in ("show", "grey")}
+    assert desk.post("settings", {"page": "Organisation Profile", "do": "Save", "v": {**v, "own": True}})["toast"] == "Saved"
+    return c
+
+
+def add_clients(desk, **v):
+    w = desk.post("tool", {"page": "projects", "do": "Add clients of the firm"})["win"]
+    g = next(f for f in w["fields"] if f["key"] == "g")
+    return desk.post("tool", {"page": "projects", "do": "Add clients of the firm", "v": {"how": "Based on Project Hours", "rate": "1500", "g": g.get("v") or g.get("rows"), **v}})
+
+
+def test_clients_of_the_firm_become_projects_with_their_tasks(desk):  # noqa: F811
+    assert "Add clients of the firm" not in desk.get("list/projects")["menu"]
+    c = own_books(desk)
+    assert "Add clients of the firm" in desk.get("list/projects")["menu"]
+    add_clients(desk)
+
+    p = Simple.objects.get(book=desk.book, page="projects", name="Hebbal Motors")
+    x = Books(desk.book).parties[p.data["cust"]]
+    assert (x.data["client"], x.gstin, x.state) == (c.pk, "29AAAPH1234K1Z5", "29")
+    tasks = [t[0] for t in desk.get("pick/list?of=task&project=Hebbal Motors")["items"]]
+    assert "ITC-04, 29AAAPH1234K1Z5, 01-Apr-2026 to 30-Sep-2026" in tasks
+    assert add_clients_again(desk) == "All clients of the firm are here already."
+
+
+def add_clients_again(desk):
+    return desk.post("tool", {"page": "projects", "do": "Add clients of the firm"}).get("say")
+
+
+def test_hours_and_fee_for_each_client(desk):  # noqa: F811
+    own_books(desk)
+    add_clients(desk)
+    log(desk, "Hebbal Motors", "GST return", "2:30")
+    seen = desk.get("reports/hfc")
+    row = next(r for r in seen["rows"] if str(r["v"][0]).startswith("Hebbal") or "Hebbal" in str(r["v"][0]))
+    assert "3,750.00" in str(row["v"]) and "2.5" in str(row["v"])
+
+
+def test_only_one_client_holds_the_books_of_the_firm(desk):  # noqa: F811
+    from apps.accounting import demo, ownwork
+    from apps.core.exceptions import BusinessRuleError
+    own_books(desk)
+    with pytest.raises(BusinessRuleError, match="holds the books of the firm already"):
+        ownwork.check(Books(demo.load(desk.book.client.firm, "nandi")))
+
+
+def test_a_disputed_invoice_moves_in_the_ageing(desk):  # noqa: F811
+    from apps.accounting.openitems import debts
+    b = Books(desk.book)
+    d = next(o.doc for o in debts(b, "ar", b.today) if o.doc.kind == "invoice" and o.left > 0)
+    assert "Mark as doubtful or disputed" in desk.get(f"record/invoices/{d.key}")["more"]
+    was = desk.get("reports/ar3")["rows"]
+    desk.act("invoices", d.key, "Mark as doubtful or disputed", {"m": "Disputed", "n": "Wrong colour"})
+    now = desk.get("reports/ar3")["rows"]
+    assert was != now and "shown so in the ageing" in str(desk.get(f"record/invoices/{d.key}"))
+    assert str(was[-1]["v"]) == str(now[-1]["v"])  # the total stays
+
+
+def test_hsn_by_words(desk):  # noqa: F811
+    assert any(r[0].startswith("94") for r in desk.get("pick/list?of=hsn&q=furniture")["items"])
+
+
+# ------------------------------------------------ recurring documents (D14, D19, D24, D25)
+
+def test_the_day_after_a_short_month():
+    from apps.accounting.recurring import step
+    assert step(dt.date(2027, 1, 31), "Month", 31) == dt.date(2027, 2, 28) and step(dt.date(2027, 2, 28), "Month", 31) == dt.date(2027, 3, 31)
+    assert step(dt.date(2024, 2, 29), "Year", 29) == dt.date(2025, 2, 28) and step(dt.date(2027, 1, 1), "2 Weeks") == dt.date(2027, 1, 15)
+    assert step(dt.date(2026, 11, 30), "3 Months", 30) == dt.date(2027, 2, 28) and step(dt.date(2027, 1, 1), "Every 45 Days") == dt.date(2027, 2, 15)
+
+
+def night(desk, on):
+    from apps.accounting import recurring
+    b = Books(desk.book)
+    b.book.today = on
+    n = recurring.due(b)
+    checks(Books(desk.book))
+    return n
+
+
+def test_each_profile_makes_its_entry_on_its_day(desk):  # noqa: F811
+    had = {k: Document.objects.filter(book=desk.book, kind=k).count() for k in ("invoice", "bill", "expense")}
+    assert night(desk, dt.date(2026, 12, 31)) == 0
+    assert night(desk, dt.date(2027, 1, 10)) == 3  # rent on the 1st, plant care on the 5th, internet on the 10th
+    assert night(desk, dt.date(2027, 1, 10)) == 0
+    now = {k: Document.objects.filter(book=desk.book, kind=k).count() for k in had}
+    assert now == {k: n + 1 for k, n in had.items()}
+    rent = Document.objects.get(book=desk.book, kind="bill", data__src="recbill-1", date=dt.date(2027, 1, 1))
+    assert rent.status == "Draft" and rent.sub == D(55000)
+    plants = Document.objects.get(book=desk.book, kind="invoice", data__src="recinvoice-2", date=dt.date(2027, 1, 5))
+    assert plants.status == "Draft"
+    net = Document.objects.get(book=desk.book, kind="expense", data__src="recexpense-1", date=dt.date(2027, 1, 10))
+    assert net.total == D(1770) and net.status == "Draft"
+    from apps.accounting.models import Sent
+    assert "is a draft. Enter: Invoice#" in Sent.objects.get(book=desk.book, page="expenses", key=net.key).subject
+    assert Document.objects.get(book=desk.book, key="recbill-1").data["nextd"] == "2027-02-01"
+
+
+def test_missed_days_are_made_and_the_end_is_the_end(desk):  # noqa: F811
+    x = Document.objects.get(book=desk.book, key="recexpense-1")
+    x.data["exp"] = "2027-02-28"
+    x.party = None  # without a vendor no number is needed
+    x.save()
+    assert Document.objects.filter(book=desk.book, kind="expense", data__src=x.key).count() == 0
+    night(desk, dt.date(2027, 3, 20))
+    days = [d.date for d in Document.objects.filter(book=desk.book, kind="expense", data__src=x.key).order_by("date")]
+    assert days == [dt.date(2027, 1, 10), dt.date(2027, 2, 10)]
+    assert not Document.objects.filter(book=desk.book, kind="expense", data__src=x.key, status="Draft").exists()
+    x.refresh_from_db()
+    assert x.status == "Expired"
+
+
+def test_a_recurring_journal(desk):  # noqa: F811
+    j = Document.objects.filter(book=desk.book, kind="journal", status="Published").order_by("id").first()
+    w = desk.act("journals", j.key, "Make Recurring")["win"]
+    assert [f["l"] for f in w["fields"]][:3] == ["Repeat Every", "Custom: every", "Custom: unit"]
+    desk.act("journals", j.key, "Make Recurring", {"f": "Custom", "n": "10", "u": "Days", "d": "2027-01-02"})
+    night(desk, dt.date(2027, 1, 12))
+    made = Document.objects.filter(book=desk.book, kind="journal", data__src=j.key).order_by("date")
+    assert [d.date for d in made] == [dt.date(2027, 1, 2), dt.date(2027, 1, 12)] and {d.total for d in made} == {j.total}
+
+
+def test_a_profile_from_the_past_asks_first(desk):  # noqa: F811
+    desk.form("recinvoices", "from=recinvoice-2", **{"Profile Name": "Plants again", "Repeat Every": "Custom"})
+    s = desk.got["s"]["v"]
+    s.update({"Start On": "2026-12-01", "Custom: every": "2", "Custom: unit": "Weeks", "Never Expires": True})
+    first = desk.save("Save")
+    assert "Starts in the past" in str(first), first
+    key = desk.save("Save", ok=["past"])["key"]
+    assert Document.objects.get(book=desk.book, key=key).data["freq"] == "Every 2 Weeks"
+    assert desk.get(f"form/recinvoices?key={key}")["s"]["v"]["Repeat Every"] == "Custom"

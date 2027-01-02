@@ -94,6 +94,9 @@ def _list(b: Books, a: Access, arg: str, q: dict, on) -> list[list]:
         return [[s[:2], s[5:], s[:2], ""] for s in options("state")]
     if arg == "tds":
         return [["", "No TDS", "", ""]] + [[t[0], tds_text(t[0]), f"{num(t[3])}% company, {num(t[4])}% others" if t[3] is not None and t[4] is not None else "", ""] for t in spec("tds")]
+    if arg == "hsn":  # the list of the GST network, from the GST part
+        from apps.gst.hsn_list import find
+        return [[r["value"], r["label"], "", ""] for r in find(q.get("q") or "")["rows"]]
     if arg == "s3":
         return [[r[0], r[1], "", r[2] if len(r) > 2 and isinstance(r[2], str) else ""] for r in spec("s3")]
     if arg == "terms":
@@ -118,7 +121,8 @@ def _list(b: Books, a: Access, arg: str, q: dict, on) -> list[list]:
         p = Simple.objects.filter(book=b.book, page="projects", name=q.get("project") or "").first()
         own = [r[0] for r in next((rows for k, rows in (p.data.get("tables") or {}).items() if k.startswith("Task")), [])] if p else []
         own += [r[0] for r in (p.data.get("table") or [])[1:]] if p else []
-        return [[t, t, "", ""] for t in dict.fromkeys([*own, *(b.setting("tasks") or [])]) if t]
+        from .ownwork import tasks
+        return [[t, t, "", ""] for t in dict.fromkeys([*own, *(b.setting("tasks") or []), *tasks(b, p)]) if t]
     if arg == "godown":
         return [[g, g, "", ""] for g in b.setting("godowns") or []]
     if arg == "year":

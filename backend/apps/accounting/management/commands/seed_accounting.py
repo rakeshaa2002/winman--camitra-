@@ -20,6 +20,8 @@ def wanted() -> dict:
     data = json.loads((HERE / "spec.json").read_text(encoding="utf-8"))
     data.pop("demo")
     data.update(json.loads((HERE / "more.json").read_text(encoding="utf-8")))
+    for group, rows in data.pop("reportsMore").items():  # reports of ours, in the groups of the brief
+        next(g[1] for g in data["reports"] if g[0] == group).extend(rows)
     out = {}
     for section, value in data.items():
         for n, (k, v) in enumerate(value.items() if section in BY_KEY else [("*", value)]):

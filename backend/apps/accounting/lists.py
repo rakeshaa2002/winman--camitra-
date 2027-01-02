@@ -553,7 +553,8 @@ def show(b: Books, page: str, a: Access, q: dict) -> dict:
 
 def menu(b: Books, page: str, a: Access) -> list[str]:
     """The list menu. What the role may not do is left out."""
-    return [g for g in page_spec(page)["gear"] if g != "Sort by" and not (g.startswith("Import") and not a.can(page, "c")) and not (g.startswith("Export") and not a.may("Export data to a file"))]
+    own = ["Add clients of the firm"] if page == "projects" and b.setting("own") and a.rank > 1 and a.can(page, "c") else []
+    return own + [g for g in page_spec(page)["gear"] if g != "Sort by" and not (g.startswith("Import") and not a.can(page, "c")) and not (g.startswith("Export") and not a.may("Export data to a file"))]
 
 
 def bulk(page: str, a: Access) -> list[str]:

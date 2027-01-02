@@ -16,7 +16,7 @@ from django.db.models import ProtectedError, Q
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import forms, godowns, groups, links, lists, projects, save as saving, store
+from . import forms, godowns, groups, links, lists, projects, recurring, save as saving, store
 from .access import Access
 from .assets import depreciated, month_end
 from .books import Books, balance, day, live, state
@@ -124,8 +124,12 @@ def _make_recurring(c: Do):
     if to:
         return {"go": f"{to}/new?from={c.x.key}"}
     if c.v is None:
-        return win(c.name, "Make Recurring", [field("f", "Repeat Every", "list", c.x.data.get("freq") or "Month", a="repeat", text=c.x.data.get("freq") or "Month", must=True), field("d", "Next journal on", "date", str(c.x.date + dt.timedelta(30)), must=True), field("e", "Ends On", "date", "")])
-    return c.set("Recurring:", freq=c.must("f", "Repeat Every"), nextd=str(c.day()), exp=c.v.get("e") or None)
+        return win(c.name, "Make Recurring", [field("f", "Repeat Every", "list", c.x.data.get("freq") or "Month", a="repeat", text=c.x.data.get("freq") or "Month", must=True), field("n", "Custom: every", "num", "", help="Only for Custom"), field("u", "Custom: unit", "seg", "Days", opts=list(recurring.UNITS)),
+                                              field("d", "Next journal on", "date", str(recurring.step(c.x.date, "Month")), must=True), field("e", "Ends On", "date", "")])
+    f, on = c.must("f", "Repeat Every"), c.day()
+    if on <= c.x.date:
+        stop("The next journal is after this one", "d")
+    return c.set("Recurring:", freq=recurring.custom(c.v.get("n"), c.v.get("u") or "Days") if f == "Custom" else f, nextd=str(on), dom=on.day, exp=c.v.get("e") or None)
 
 
 def _project_invoice(c: Do):
@@ -399,6 +403,25 @@ def _expected(c: Do):
     return c.set(f"Expected on {date(c.day())}:", exppay=str(c.day()), expnote=c.v.get("n") or None)
 
 
+def _doubt(c: Do):
+    """Doubtful and disputed: the columns of the ageing in Schedule III. No entry is made."""
+    has = ["Not marked", "Disputed"] if c.page in ("bills", "vendors") else ["Not marked", "Doubtful", "Disputed", "Disputed and doubtful"]
+    c.a.need(c.page, "e")
+    if c.v is None:
+        return win(c.name, c.name, [field("m", "Mark", "seg", c.x.data.get("mark") or has[0], opts=has), field("n", "Reason", "area", c.x.data.get("markwhy") or "")], "Save",
+                   note="For the ageing of receivables and payables in Schedule III. " + ("It counts for all open amounts of this party; a mark on one document goes before it." if c.page in ("customers", "vendors") else "The entry stays as it is."))
+    m, why = str(c.v.get("m") or ""), str(c.v.get("n") or "").strip()[:300]
+    if m not in has:
+        stop("Choose a mark of the list", "m")
+    new = {"mark": m if m != has[0] else None, "markwhy": why if m != has[0] else None}
+    if c.page in TY:
+        return c.set(f"{m}:", why, **new)
+    c.x.data = {k: z for k, z in {**c.x.data, **new}.items() if k not in new or z}
+    c.x.save()
+    c.log(f"{m}: {title_of(c.x)}", why)
+    return {"toast": f"{m}: {title_of(c.x)}"}
+
+
 def _sources(c: Do, kinds) -> list[Document]:
     return [d for d in Document.objects.filter(book=c.b.book, party_id=c.x.party_id, kind__in=kinds).order_by("due", "date", "id") if live(d) and balance(d) > 0]
 
@@ -561,7 +584,8 @@ def _print_cheque(c: Do):
     if not ch:
         stop("This payment is not by cheque")
     if c.v is None:
-        return {"cheque": {"date": date(ch.get("date")), "pay": c.b.party_of[c.x.party_id].company or c.b.party_of[c.x.party_id].name, "words": words(c.x.total) , "amount": fm(c.x.total), "no": ch.get("no"), "payee": True},
+        from .banking import cheque_places
+        return {"cheque": {"date": date(ch.get("date")), "digits": (day(ch.get("date")) or c.x.date).strftime("%d%m%Y"), "at": cheque_places(c.b.accounts.get(c.x.data.get("via") or "")), "pay": c.b.party_of[c.x.party_id].company or c.b.party_of[c.x.party_id].name, "words": words(c.x.total) , "amount": fm(c.x.total), "no": ch.get("no"), "payee": True},
                 **win(c.name, "Print Cheque", [field("x", "Cheque", "show", text=f"{ch.get('no') or '-'}, {rs(c.x.total)}"), field("s", "After printing", "seg", "Yes, cheque printed correctly", opts=["Yes, cheque printed correctly", "Not yet printed, keep cheque in to-be printed list"])], "Save", cheque=1)}
     done = str(c.v.get("s") or "").startswith("Yes")
     return c.set("Cheque printed:" if done else "Cheque stays in the list to be printed:", printed=1 if done else None)
@@ -987,7 +1011,7 @@ ACTIONS = {
     "Create Retainer Invoice": lambda c: {"go": f"retainers/new?party={c.x.data.get('cust') or ''}&project={c.x.key}"}, "Create Recurring Invoice": lambda c: {"go": f"recinvoices/new?party={c.x.data.get('cust') or ''}&project={c.x.key}"}, "Create e-Way Bill": _go("eway/new?of={key}"), "Create Bill of Entry": _go("boe/new?of={key}"),
     "Adjust Stock": _go("adjust/new?item={key}"), "Log Time": _go("timesheet/new?project={key}"), "Start Timer": _timer, "Stop Timer": _timer, "View Budgets Vs Actuals": _go("reports/bva?budget={key}"), "New Transaction": _new_transaction, "Create Project": _make_project,
     "Approve": _approve, "Reject": _reject, "Open it": _open, "Publish": _open, "Void": _void, "Delete": _delete, "Mark as Inactive": _inactive, "Mark as Active": _inactive, "Write Off": _write_off, "Apply to Invoice": _apply, "Apply To Bills": _apply, "Apply to Bill": _apply,
-    "Use Credits": _use_credits, "Use Retainers and Advances": _use_credits, "Apply Credits to Bill": _use_credits, "Take off": _take_off, "Refund": _refund, "Cheque bounced": _bounced, "Expected Payment Date": _expected,
+    "Use Credits": _use_credits, "Use Retainers and Advances": _use_credits, "Apply Credits to Bill": _use_credits, "Take off": _take_off, "Refund": _refund, "Cheque bounced": _bounced, "Expected Payment Date": _expected, "Mark as disputed": _doubt, "Mark as doubtful or disputed": _doubt,
     "Mark As Accepted": _accepted, "Mark As Declined": _mark("Declined", "Declined:", ("Sent", "Accepted", "Approved", "Customer Viewed")), "Stop": _stop_resume, "Resume": _stop_resume,
     "Mark as Delivered": _mark("Delivered", "Delivered:"), "Mark as Returned": _mark("Returned", "Returned:"), "Convert to Open": _mark("Open", "Open:"), "Mark as Cancelled": _mark("Cancelled", "Cancelled:", ("Draft", "Open", "Pending Approval")), "Mark as Received": _transfer_received,
     "Receive goods": _receive, "Mark shipment as fulfilled": _shipped, "Cancel Items": _cancel_items, "Generate e-Invoice (IRN)": _einvoice, "Create Reverse Journal": _reverse_journal, "Save as Template": _template_journal, "Link to Vendor": _link, "Link to Customer": _link,

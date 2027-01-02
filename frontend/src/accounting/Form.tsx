@@ -220,8 +220,22 @@ function Control({ z, f }: { z: FormApi; f: FormField }) {
     case "cheque": return <span className="fl">{f.parts?.map((p) => p.date ? <DateIn key={p.l} label={`Cheque ${p.ph}`} ph={p.ph} v={p.v} today={today} take={(x) => z.edit(`v:${p.l}`, (s) => { s.v[p.l] = x; })} /> : <TextIn key={p.l} label={`Cheque ${p.ph}`} ph={p.ph} v={p.v} take={(x) => z.edit(`v:${p.l}`, (s) => { s.v[p.l] = x; })} />)}</span>;
     case "grid": return <Grid z={z} g={f.key!} cols={f.cols ?? []} rows={f.rows ?? []} />;
     case "auto": return <span className="fl"><TextIn label={f.name} v={v} take={set} /><button type="button" tabIndex={-1} className="ib" aria-label="Number series" title="Number series" onClick={() => z.here.go("settings/Number series")}><Ic n="gear" /></button></span>;
+    case "hsn": return <span className="fl"><TextIn label={f.name} v={v} take={set} /><button type="button" className="ib" aria-label="Search the HSN/SAC list" title="Search the HSN/SAC list" onClick={() => { const id = openWin("HSN/SAC list", <HsnList here={z.here} take={(x) => { closeWin(id); set(x); }} />, { w: 640 }); }}><Ic n="search" /></button></span>;
     default: return <TextIn label={f.name} v={v} take={set} />;
   }
+}
+
+/** Codes of the GST network, by digits or by words. */
+function HsnList({ here, take }: { here: Here; take: (code: string) => void }) {
+  const [t, setT] = useState(""), [rows, setRows] = useState<[string, string, string, string][] | null>(null);
+  useEffect(() => {
+    if (t.trim().length < 2) { setRows(null); return; }
+    let on = true;
+    const w = setTimeout(() => source(here, "list", "hsn", { q: t })().then((x) => { if (on) setRows(x.items as [string, string, string, string][]); }, (e) => toast(why(e), true)), 250);
+    return () => { on = false; clearTimeout(w); };
+  }, [t, here]);
+  return <><input className="in" autoFocus aria-label="Code or words" placeholder="Code or words, for example 9403 or wooden furniture" value={t} onChange={(e) => setT(e.target.value)} />
+    <div style={{ maxHeight: 380, overflow: "auto", marginTop: 10 }}>{rows && (rows.length ? <table className="t tight"><tbody>{rows.map((r) => <tr key={r[0]} className="go" tabIndex={0} onClick={() => take(r[0])} onKeyDown={(e) => e.key === "Enter" && take(r[0])}><td className="nw"><b>{r[0]}</b></td><td>{r[1]}</td></tr>)}</tbody></table> : <Empty t="Nothing found" p="Try fewer words, or the first digits" />)}</div></>;
 }
 
 function Files({ z, f }: { z: FormApi; f: FormField }) {

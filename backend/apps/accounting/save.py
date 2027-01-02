@@ -384,8 +384,21 @@ def _document(b: Books, a: Access, s: dict, draft: bool, ok, old) -> dict:
         if day(d["date"]) < inv.date:
             stop(f"The credit note is older than the invoice of {date(inv.date)}", date_label(page))
     if page.startswith("rec"):
-        d.update(profile=v.get("Profile Name") or "", freq=v.get("Repeat Every") or "Month", nextd=v.get("Start On") or v.get("Start Date") or str(b.today), exp="" if v.get("Never Expires") else v.get("Ends On") or "")
+        from . import recurring
+        every = recurring.custom(v.get("Custom: every"), v.get("Custom: unit") or "Days") if v.get("Repeat Every") == "Custom" else v.get("Repeat Every") or "Month"
+        d.update(profile=v.get("Profile Name") or "", freq=every, nextd=v.get("Start On") or v.get("Start Date") or str(b.today), exp="" if v.get("Never Expires") else v.get("Ends On") or "")
         d["date"] = d["nextd"]
+        on = day(d["nextd"])
+        d["dom"] = on.day
+        if d["exp"] and day(d["exp"]) < on:
+            stop("It ends before it starts", "Ends On")
+        if on < b.today and (old is None or str(old.data.get("nextd")) != str(d["nextd"])):
+            if getattr(b, "quiet", False):  # from another program: what is past was made there
+                while on < b.today:
+                    on = recurring.step(on, every, d["dom"])
+                d["nextd"] = str(on)
+            elif "past" not in ok:
+                raise Ask(ask="sure", title="Starts in the past", yes="Yes, make them", code="past", text=f"{date(on)} is over. The entries of all days since then are made at the next nightly run, at most {recurring.AT_MOST} at a time. To begin later, choose another start.")
     if page in BUY and d.get("cust") is None and any(l.get("billable") and not l.get("cust") for l in d["lines"]):
         stop("A billable line needs a customer")
     return d

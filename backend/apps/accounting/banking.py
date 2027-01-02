@@ -349,6 +349,8 @@ def head(b: Books, a: Access, x: Account) -> dict:
     last = Reconciliation.objects.filter(book=b.book, account=x, status="Reconciled").order_by("-end").first()
     bank = x.type in ("Bank", "Credit Card")
     gear = [g for g in spec("bank")["gear"] if bank or g in ("Edit", "Mark as Inactive", "Delete")]
+    if x.type == "Bank":
+        gear.insert(gear.index("Undo Last Import"), CHEQUE)
     return {"key": x.key, "name": x.name, "type": x.type, "bank": fm(at_bank(b, x)) if bank else "", "books": fm(in_books(b, x)), "n": BankLine.objects.filter(book=b.book, account=x, state="un").count(), "tabs": spec("bank")["tabs"] if bank else ["Overview", "All Transactions"],
             "gear": gear, "out": options("moneyOut"), "in": options("moneyIn"), "to": date(last.end) if last else "", "can": {k: a.can("banking", k) for k in "ced"}, "others": [[y.key, y.name] for y in money_accounts(b)], "payout": x.type == "Payment Clearing", "codes": CODES, "seps": SEPS, "demo": bool(b.book.demo)}
 
@@ -729,6 +731,33 @@ def do(b: Books, a: Access, x: Account, name: str, v: dict | None, ok: list[str]
     return f(b, a, x, v, ok, keys)
 
 
+CHEQUE = "Cheque positions"
+
+
+def cheque_places(x: Account | None) -> dict[str, list]:
+    """Where each part stands on the cheques of a bank, in mm: from the left, from the top, width."""
+    own = (x.data.get("chequeat") if x else None) or {}
+    return {k: own.get(k) or place for k, _, *place in spec("chequeLayout")}
+
+
+def _cheque_places(b, a, x, v, ok, keys):
+    a.need("banking", "e")
+    if v is None:
+        at = cheque_places(x)
+        return win(CHEQUE, f"Cheque positions of {x.name}", [field("g", "Parts", "grid", [[t, *map(num, map(D, at[k]))] for k, t, *_ in spec("chequeLayout")], cols=[["Part", "show"], ["From the left, mm", "num"], ["From the top, mm", "num"], ["Width, mm", "num"]])], "Save", wide=780,
+                   note="Measured on a cheque of 202 x 92 mm. Print one on plain paper first and hold it against a cheque of the bank. In the print window choose no margins and 100% size.")
+    new = {}
+    for (k, t, *_), r in zip(spec("chequeLayout"), v.get("g") or []):
+        at = [D(c) for c in (r + [""] * 4)[1:4]]
+        if not (0 <= at[0] < 202 and 0 <= at[1] < 92 and 0 < at[2] <= 202 - at[0]):
+            stop(f"{t}: this is not on the cheque (202 x 92 mm)")
+        new[k] = [float(c) for c in at]
+    x.data = {**x.data, "chequeat": new}
+    x.save()
+    store.log(b, "settings", f"Cheque positions of {x.name}", "banking", x.key)
+    return {"toast": "Saved"}
+
+
 def _need_open(l: BankLine):
     if l.state != "un":
         stop("This line is booked already. Open the page again.", code="changed")
@@ -1012,6 +1041,6 @@ def _undo_import(b, a, x, v, ok, keys):
 
 
 DO = {"Match": _match, "Match all best matches": _match_all, "Book all recognized": _rule_all, "Save": _categorize, "Categorize": _many, "Exclude": _exclude, "Restore": _restore, "Delete lines": _delete, "Unmatch": _unjoin, "Uncategorize": _unjoin, "Add Transaction": _add,
-      "Create New Transaction": _rest, "Edit": lambda b, a, x, v, ok, keys: account_window(b, a, x, v), "Mark as Inactive": _inactive, "Delete": _remove, "Undo Last Import": _undo_import}
+      "Create New Transaction": _rest, "Edit": lambda b, a, x, v, ok, keys: account_window(b, a, x, v), "Mark as Inactive": _inactive, "Delete": _remove, "Undo Last Import": _undo_import, CHEQUE: _cheque_places}
 
 __all__ = ["MODE", "ONE", "month_end"]

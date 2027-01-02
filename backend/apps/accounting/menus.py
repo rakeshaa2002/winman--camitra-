@@ -5,7 +5,7 @@ import datetime as dt
 
 from apps.core.exceptions import BusinessRuleError
 
-from . import store
+from . import ownwork, store
 from .access import Access
 from .actions import booked, field, win
 from .assets import depreciated, method, month_end
@@ -21,7 +21,7 @@ from .text import date, fm, month, num
 
 def tool(b: Books, a: Access, page: str, do: str, v: dict | None, ok: list[str]) -> dict:
     a.need(page)
-    f = {"Run depreciation": _depreciation, "Asset Types": _types, "New Asset Type": _type, "Journal Templates": lambda *x: {"go": "journals?view=Templates"}, "Recurring Journals": lambda *x: {"go": "journals?view=Recurring"}}.get(do)
+    f = {"Run depreciation": _depreciation, "Asset Types": _types, "New Asset Type": _type, "Journal Templates": lambda *x: {"go": "journals?view=Templates"}, "Recurring Journals": lambda *x: {"go": "journals?view=Recurring"}, ownwork.ADD: ownwork.add}.get(do)
     if f is None:
         raise BusinessRuleError(f"{do}: this is not possible here.")
     return f(b, a, v, ok)

@@ -161,6 +161,7 @@ export function printNode(what: ReactNode, title: string) {
   root.render(<HereContext.Provider value={{ go: noop, toast, fresh: noop } as unknown as Here}>{what}<Ready /></HereContext.Provider>);
 }
 function printCheques(all: Cheque[]) {
-  printNode(<>{all.map((c, n) => <div key={n} className="cheque"><span className="d">{[...(c as unknown as { digits?: string }).digits ?? c.date].join(" ")}</span><span className="ap">A/C PAYEE ONLY</span><b className="p">{(c as unknown as { pay?: string }).pay ?? c.payee}</b><span className="w">{c.words}</span><b className="a">{c.amount}/-</b></div>)}</>, "Cheque");
+  const at = (c: Cheque, k: string) => ({ left: `${c.at[k]![0]}mm`, top: `${c.at[k]![1]}mm`, width: `${c.at[k]![2]}mm` });
+  printNode(<>{all.map((c, n) => <div key={n} className="cheque"><span className="d" style={at(c, "d")}>{[...c.digits].map((x, i) => <i key={i}>{x}</i>)}</span><span className="ap" style={at(c, "ap")}>A/C PAYEE ONLY</span><b className="p" style={at(c, "p")}>{c.pay}</b><span className="w" style={at(c, "w")}>{c.words}</span><b className="a" style={at(c, "a")}>{c.amount}/-</b></div>)}</>, "Cheque");
 }
 export { St };

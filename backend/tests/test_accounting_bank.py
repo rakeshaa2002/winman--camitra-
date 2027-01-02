@@ -432,3 +432,16 @@ def test_receipt_demo_statement_and_attached_statement(desk, settings, tmp_path)
     desk.book.demo = ""
     desk.book.save()
     assert desk.api.post(f"{desk.base}bank/bank/statement", {"do": "read", "demo": "1"}, format="multipart").status_code == 400
+
+
+def test_a_cheque_is_printed_where_the_bank_has_its_boxes(desk):
+    d = desk.get("bank/bank")
+    assert "Cheque positions" in d["gear"] and "Cheque positions" not in desk.get("bank/cash")["gear"]
+    rows = next(f for f in desk.post("bank/bank", {"do": "Cheque positions"})["win"]["fields"] if f["key"] == "g")["v"]
+    rows[0][1] = "150"
+    assert desk.post("bank/bank", {"do": "Cheque positions", "v": {"g": rows}})["toast"] == "Saved"
+    x = next(x for x in Document.objects.filter(book=desk.book, kind="payment").order_by("id") if x.data.get("cheque") and x.data.get("via") == "bank")
+    c = desk.post(f"act/payments/{x.key}", {"do": "Print Cheque"})["cheque"]
+    assert c["at"]["d"] == [150.0, 8.0, 40.0] and len(c["digits"]) == 8 and c["digits"][4:] in ("2026", "2027")
+    rows[1][1] = "199"
+    assert "not on the cheque" in desk.post("bank/bank", {"do": "Cheque positions", "v": {"g": rows}}, 400)["detail"]

@@ -8,7 +8,7 @@ from collections import defaultdict
 from django.db.models import Q
 from django.utils import timezone
 
-from .. import gstbooks as gst, lists, openitems
+from .. import gstbooks as gst, lists, openitems, projects
 from ..assets import month_end
 from ..books import day
 from ..models import Allocation, BookEvent, Document, Sent, Simple
@@ -170,12 +170,19 @@ def prd(x: Ctx) -> Rep:
         if t.data.get("Project") == p.name and not t.data.get("counted"):
             r, h = g.setdefault(t.data.get("Task") or "No task", [ZERO] * 4), D(lists.minutes(t.data.get("Time"))) / 60
             r[0] += h
-            if t.status == "Invoiced":
+            if t.status in ("Invoiced", "Billed"):
                 r[1] += h
             elif t.status != "Non-Billable":
                 r[2] += h
-                r[3] += h * D(d.get("Rate Per Hour"))
+                r[3] += h * projects.rate_of(p, t.data.get("Task"), t.data.get("User"))
     return Rep(x_cols("prd"), [R([k, *(Qty(r2(q)) for q in v[:3]), r2(v[3])], go=f"projects/{p.key}") for k, v in g.items()], (1, 2, 3, 4), pick=pick)
+
+
+def hfc(x: Ctx) -> Rep:
+    """Hours and fee for each client, of the period."""
+    from ..ownwork import fees
+    h = lambda m: Qty(r2(D(m) / 60))  # noqa: E731
+    return Rep(x_cols("hfc"), [R([who, *map(h, r[:4]), r2(r[4]), r2(r[5])]) for who, r in fees(x.b, x.start, x.to)], (1, 2, 3, 4, 5, 6), note="A fixed fee counts when it is invoiced; its open hours have no amount of their own.")
 
 
 # ------------------------------------------------ currency
@@ -266,5 +273,5 @@ def gaps(x: Ctx) -> Rep:
     return Rep(x_cols("gaps"), rows)
 
 
-ALL = {"taxs": taxs, "tdss": tdss, "tdsr": tdsr, "g1": g1, "g3b": g3b, "g2b": g2b, "selfi": selfi, "hsn": hsn, "gstrec": gstrec, "tsd": tsd, "prs": prs, "prd": prd, "fxr": fxr, "fxu": fxu, "mails": mails, "log": log, "exc": exc,
+ALL = {"taxs": taxs, "tdss": tdss, "tdsr": tdsr, "g1": g1, "g3b": g3b, "g2b": g2b, "selfi": selfi, "hsn": hsn, "gstrec": gstrec, "tsd": tsd, "prs": prs, "prd": prd, "hfc": hfc, "fxr": fxr, "fxu": fxu, "mails": mails, "log": log, "exc": exc,
        "portal": portal, "gaps": gaps}

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 
-from . import final, ledger, out, reports, store
+from . import final, ledger, out, reports, store, taxaudit
 from .access import Access
 from .actions import field, win
 from .books import Books
@@ -21,7 +21,7 @@ from .sums import D, ZERO, r2
 from .text import date, drcr, fm, rs
 from .yearend import ONE, closed, name_of, year
 
-TABS = [["bs", "Balance Sheet"], ["pl", "Statement of Profit and Loss"], ["cf", "Cash Flow Statement"], ["notes", "Notes to Accounts"], ["map", "Mapping"]]
+TABS = [["bs", "Balance Sheet"], ["pl", "Statement of Profit and Loss"], ["cf", "Cash Flow Statement"], ["notes", "Notes to Accounts"], ["map", "Mapping"], ["audit", "Tax audit"]]
 UDIN = re.compile(r"\d{2}\d{6}[A-Z0-9]{10}")
 SIDES = {"L": "Liabilities", "A": "Assets", "I": "Income", "E": "Expenses"}
 
@@ -49,6 +49,8 @@ def page(b: Books, a: Access, q: dict) -> dict:
         d["rep"] = rep
     elif tab == "notes":
         d["notes"], d["heads"] = [_shown(b, n, start, to) for n in notes(b, start, to, fmt)], [date(to), date(start - ONE)]
+    elif tab == "audit":
+        d["blocks"] = taxaudit.shown(b, a, start, to)
     else:
         d |= mapping(b, to)
     return d
@@ -56,7 +58,7 @@ def page(b: Books, a: Access, q: dict) -> dict:
 
 def title(tab: str, start, to) -> str:
     return {"bs": f"Balance Sheet as at {date(to)}", "pl": f"Statement of Profit and Loss for the period {date(start)} to {date(to)}", "cf": f"Cash Flow Statement for the period {date(start)} to {date(to)}",
-            "notes": "Notes to Accounts", "map": "Mapping of the ledgers"}[tab]
+            "notes": "Notes to Accounts", "map": "Mapping of the ledgers", "audit": f"Lists for the tax audit, {date(start)} to {date(to)}"}[tab]
 
 
 def why_draft(b: Books, start, to) -> list[str]:
@@ -192,7 +194,7 @@ def mapping(b: Books, to) -> dict:
 
 def do(b: Books, a: Access, what: str, key: str, q: dict, v: dict | None, ok: list[str]) -> dict:
     a.need("final")
-    f = {"format": _format, "map": _map, "text": _text, "table": _table, "prev": _prev, "sign": _sign, "file": _file, "itr": _send}.get(what)
+    f = {"format": _format, "map": _map, "text": _text, "table": _table, "prev": _prev, "sign": _sign, "file": _file, "itr": _send, "blocks": taxaudit.opening}.get(what)
     if f is None:
         stop("This is not possible here")
     if what != "file":
@@ -312,6 +314,7 @@ def _sign(b, a, key, start, to, v, ok):
 # ------------------------------------------------ PDF and Excel
 
 PARTS = [["bs", "Balance Sheet"], ["pl", "Statement of Profit and Loss"], ["cf", "Cash Flow Statement"], ["notes", "Notes to Accounts"]]
+LISTS = ["audit", "Lists for the tax audit"]  # working papers: only as Excel
 
 
 def _file(b, a, key, start, to, v, ok):
@@ -319,9 +322,9 @@ def _file(b, a, key, start, to, v, ok):
     kind = "XLSX" if key == "XLSX" else "PDF"
     if v is None:
         rest = why_draft(b, start, to) if kind == "PDF" else []
-        return win("file", "Final accounts as PDF" if kind == "PDF" else "Final accounts as Excel", [field(k, t, "tick", True) for k, t in PARTS], "Make the file",
+        return win("file", "Final accounts as PDF" if kind == "PDF" else "Final accounts as Excel", [field(k, t, "tick", k != "audit") for k, t in (PARTS if kind == "PDF" else [*PARTS, LISTS])], "Make the file",
                    note=f"It is marked DRAFT: {'. '.join(rest)}." if rest else "On the letterhead of the firm, with place for the signatures." if kind == "PDF" else "Totals and lines are formulas; the lines take their amounts from the notes.")
-    want = [k for k, _ in PARTS if v.get(k)]
+    want = [k for k, _ in (PARTS if kind == "PDF" else [*PARTS, LISTS]) if v.get(k)]
     if not want:
         stop("Choose at least one part")
     return {"download": f"final/file?y={name_of(start)}&as={kind}&parts={','.join(want)}"}
@@ -332,8 +335,10 @@ def file(b: Books, a: Access, q: dict):
     a.need_more("Export data to a file")
     start, end = year(b, q.get("y"))
     to, kind = min(end, b.today), "XLSX" if q.get("as") == "XLSX" else "PDF"
-    want = [k for k, _ in PARTS if k in (q.get("parts") or "").split(",")] or [k for k, _ in PARTS]
-    made = sheets(b, start, to, want)
+    asked = (q.get("parts") or "").split(",")
+    lists = kind == "XLSX" and "audit" in asked
+    want = [k for k, _ in PARTS if k in asked] or ([] if lists else [k for k, _ in PARTS])
+    made = [*sheets(b, start, to, want), *(taxaudit.sheets(b, a, start, to) if lists else [])]
     data = out.file([s for _, s in made], "XLSX", out.FORMATS[2]) if kind == "XLSX" else _pdf(b, made, start, to)
     store.log(b, "export", f"Final accounts {name_of(start)} as {kind}", "final")
     return out.answer(data, kind, f"{b.book.org.get('short') or b.book.client.name} Final Accounts {name_of(start)}")

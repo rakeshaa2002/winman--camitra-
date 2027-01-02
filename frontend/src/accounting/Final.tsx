@@ -2,7 +2,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { PageProps } from "./Books";
-import type { Answer } from "./api";
+import type { Answer, Block } from "./api";
+import { Blocks } from "./Blocks";
 import { Body, type ReportData } from "./Reports";
 import { perform } from "./run";
 import { Busy, Empty, Ic, pop, why } from "./ui";
@@ -12,7 +13,7 @@ interface Note { k: string; n: string; title: string; text: string; check: boole
 interface Mapped { key: string; v: string[]; line: string; itr: string; pl: boolean; stuck: boolean; go: string }
 interface FinalData {
   tab: string; tabs: [string, string][]; year: string; years: [string, string][]; format: string; formats: string[]; client: string; title: string; sub: string; can: boolean; export: boolean; open: number; typed: boolean; draft: string[];
-  rep?: ReportData; notes?: Note[]; heads?: string[]; rows?: Mapped[]; lines?: [string, string, string][]; itr?: [string, string, string][];
+  rep?: ReportData; notes?: Note[]; heads?: string[]; rows?: Mapped[]; lines?: [string, string, string][]; itr?: [string, string, string][]; blocks?: Block[];
 }
 
 export default function Final({ here, query }: PageProps) {
@@ -51,6 +52,9 @@ export default function Final({ here, query }: PageProps) {
             {n.check && <p className="note">This is ready text. Read it and change what does not fit this client.</p>}
             {d.can && <button type="button" className="btn link" onClick={() => void run("text", n.k)}>{n.text ? "Edit the text of this note" : "Write a text for this note"}</button>}
           </section>))}</div>}
+        {d.blocks && <div className="audit">
+          <p className="note" style={{ padding: "0 20px 6px" }}>Working papers out of the books. They show what to look at; a CA decides what goes into the tax audit report.{d.can && <> <button type="button" className="btn link" onClick={() => void run("blocks")}>Values of the blocks at the beginning of the year</button></>}</p>
+          <Blocks blocks={d.blocks} /></div>}
         {d.rows && <>
           <p className="note" style={{ padding: "0 20px 12px" }}>Each ledger is mapped once. The line decides where it stands in the statements and in the ITR. &quot;Not mapped&quot; must be empty before the accounts are final.</p>
           {d.rows.length ? <div className="ofl"><table className="t tight"><thead><tr><th>Ledger</th><th>Account Type</th><th>Statement line</th><th>Line of the ITR (Part A-BS, Part A-P&amp;L)</th><th className="r">Closing Balance</th></tr></thead><tbody>

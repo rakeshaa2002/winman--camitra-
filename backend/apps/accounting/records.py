@@ -83,6 +83,8 @@ def more(b: Books, a: Access, page: str, x, s: str) -> list[str]:
         names.insert(1, "Assign Owner")
     elif page == "invoices":
         names = ["Start Reminders" if n == "Stop Reminders" else n for n in names]
+    if page in ("invoices", "bills", "customers", "vendors") and a.can(page, "e"):
+        names.insert(next((n for n, x in enumerate(names) if x in ("Void", "Delete", "Mark as Inactive", "Mark as Active")), len(names)), "Mark as disputed" if page in ("bills", "vendors") else "Mark as doubtful or disputed")
     return names
 
 
@@ -104,7 +106,7 @@ def _flags(b: Books, page: str, x, s: str) -> list[dict]:
     """At most two lines of warning under the title."""
     out = []
     if page not in TY:
-        return out
+        return [{"text": f"{x.data['mark']}: shown so in the ageing of Schedule III.", "tone": ""}] if page in ("customers", "vendors") and x.data.get("mark") else out
     d, v = x.data, b.party_of.get(x.party_id)
     add = lambda text, tone="": out.append({"text": text, "tone": tone})  # noqa: E731
     if x.kind == "bill" and live(x) and v:
@@ -117,6 +119,8 @@ def _flags(b: Books, page: str, x, s: str) -> list[dict]:
             add(f"The usual section of this vendor is {tds_text(v.data['tds'])}, but this bill has no TDS.")
     if x.void_reason:
         add(f"Void: {x.void_reason}. The number stays used" + (" and is counted in GSTR-1, documents issued." if x.kind in ("invoice", "creditnote") else "."), "bad")
+    if d.get("mark"):
+        add(f"{d['mark']}: shown so in the ageing of Schedule III.")
     if d.get("cash10"):
         add(f"Cash to {d['cash10']} is more than Rs 10,000 on one day. Section 36(4): not allowed as an expense. It is in the list for the tax audit.")
     if d.get("answer"):

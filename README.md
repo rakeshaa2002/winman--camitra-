@@ -888,6 +888,27 @@ when it is (`reconcile.work`).
 **The whole way in a browser**: `backend/tests/browser/tds_journey.cjs` goes from a new file to the tax audit report, in Chrome. It writes, so give it a
 server with a throwaway database. How to start it stands at its top.
 
+## Accounting
+
+`apps/accounting/`, screens in `frontend/src/accounting/`, under **Accounting**. A client of CA Mitra can have books: double entry, sales, purchases, banking, stock, assets, projects, year end and final accounts. What is built, decided and open stands in `reference/accounting-pack/PROGRESS.md` (kept out of the public repository, like the brief).
+
+- **Rows, not code.** Pages, menus, lists, forms, reports, rights and ready accounts are rows of `AcSpec`, filled by `manage.py seed_accounting` from `official/spec.json` (the owner's) and `official/more.json` (what the product adds: limits, notes, layouts). A new field or menu entry starts there. React draws what the server sends and works out nothing.
+- **One way into the books.** `save.py` checks a form, `store.py` writes the document, `posting.py` makes its entry. Every number of a ledger or a report comes from `EntryLine` through `ledger.py`. Posted entries and the audit trail are locked by PostgreSQL triggers: a document is made void with a reason, its number stays used. `health.py` holds the checks that must always be true (both sides equal, sub-ledgers agree with their ledger, stock, GST).
+- **Who may what.** `Access` joins the role in CA Mitra (partner, reviewer, preparer) with the role in the books; the server asks it for each call. Entries of an Article wait for approval, and nobody approves their own.
+- **Banking** (`banking.py`, `statement.py`, `recon.py`): statement from CSV, XLSX or PDF, best match, rules, reconciliation. No bank password is ever asked. Where a cheque is printed is set for each bank.
+- **Imports** (`imports.py`, `importdocs.py`, `importbal.py`, `tally.py`): a preview is a real run that is taken back; an import can be undone. Large ones run as a job.
+- **To the rest of CA Mitra** (`connect.py`, `gstsend.py`): documents go into the GST and TDS modules after a question, profit and depreciation into the income tax sheet. A person sends each of them; nothing is filed.
+- **Final accounts** (`final.py`, `finalpage.py`) in four formats, with notes, mapping and the lists for the tax audit (`taxaudit.py`): cash above the limit, small enterprises paid late, TDS not deducted or not paid, depreciation by block, loans in cash. They say DRAFT until the year is closed and every ledger is mapped.
+- **The firm's own work** (`ownwork.py`): one client is marked as the books of the firm (Settings, Organisation Profile). Its projects are the clients of CA Mitra, the time sheet offers their open GST and TDS tasks, and the report Hours and Fee by Client shows what each of them cost and paid.
+
+```powershell
+..\venv\Scripts\python.exe manage.py seed_accounting            # after any change to official/*.json
+..\venv\Scripts\python.exe manage.py seed_accounting --demo 1   # two demo clients for firm 1; never for a live firm
+..\venv\Scripts\python.exe manage.py accounting_daily           # every night: checks, reminders, recurring and scheduled work
+```
+
+`accounting_daily` has to be started by the server's scheduler once a day. Without it recurring documents, reminders, scheduled reports and the nightly checks do not run. It sends nothing: mails are made ready, a person sends them.
+
 ## Points for a CA to confirm (marked VERIFY in `apps/taxrules/seed_data.py`)
 
 1. Rule 2BB allowances under the new regime: the guide allowed helper / academic / uniform allowances in both regimes;

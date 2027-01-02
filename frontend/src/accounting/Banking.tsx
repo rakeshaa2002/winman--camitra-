@@ -79,7 +79,7 @@ function AccountPage({ here, at, query }: { here: Here; at: string; query: Recor
     "Import Statement": () => go(`banking/${at}/import`), "Manage Transaction Rules": () => go(`banking/${at}/rules`), "Reconciliation History": () => go(`banking/${at}/history`),
     "Bank Reconciliation Statement": () => go(`reports/brs?acc=${at}`), "Cheque Register": () => go(`reports/chq?acc=${at}`),
   };
-  const may: Record<string, boolean> = { "Import Statement": d.can.c, Edit: d.can.e, "Mark as Inactive": d.can.e, Delete: d.can.d, "Undo Last Import": d.can.d };
+  const may: Record<string, boolean> = { "Import Statement": d.can.c, Edit: d.can.e, "Cheque positions": d.can.e, "Mark as Inactive": d.can.e, Delete: d.can.d, "Undo Last Import": d.can.d };
   const bank = d.tabs.length > 2;
   return (
     <>

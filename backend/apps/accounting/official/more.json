@@ -176,6 +176,9 @@
   "cash_day": 10000,
   "b2c_large": 100000,
   "msme_days": 15,
+  "loan_cash": 20000,
+  "use_days": 180,
+  "tds_not_allowed": 30,
   "abc": [
    70,
    90
@@ -199,6 +202,22 @@
   "fxu": "Booked at the end of the month with a currency adjustment, and turned back on the next day.",
   "ageing3": "Counted from the due date. A party or an invoice is marked doubtful or disputed on its own page.",
   "exc": "Changes of posted, approved, filed or locked entries."
+ },
+ "tableNotes": {
+  "invoices": "",
+  "bills": "A line can stand on an account without an item, for example Rent Expense. Customer Details has the tick Billable."
+ },
+ "chequeLayout": [
+  ["d", "Date, eight digits", 153, 8, 40],
+  ["ap", "A/C PAYEE ONLY", 12, 6, 30],
+  ["p", "Pay to", 28, 22, 130],
+  ["w", "Amount in words", 34, 31, 120],
+  ["a", "Amount in figures", 158, 39, 36]
+ ],
+ "reportsMore": {
+  "Projects and Timesheet": [
+   ["Hours and Fee by Client", ["Customer Name", "Logged Hours", "Billable Hours", "Billed Hours", "Unbilled Hours", "Billed Amount", "Unbilled Amount"], "hfc", "I"]
+  ]
  },
  "folders": [
   "Purchase bills",
@@ -5040,6 +5059,9 @@
   ]
  ],
  "formMore": {
+  "recinvoices": {"Repeat Every*": ["Custom: every | num | I | only for Custom", "Custom: unit | seg Days, Weeks, Months, Years | I"]},
+  "recexpenses": {"Repeat Every*": ["Custom: every | num | I | only for Custom", "Custom: unit | seg Days, Weeks, Months, Years | I"]},
+  "recbills": {"Repeat Every*": ["Custom: every | num | I | only for Custom", "Custom: unit | seg Days, Weeks, Months, Years | I"]},
   "itemgroups": {
    "Tax Preference*": [
     "HSN Code* | hsn | I | every item of the group gets it",

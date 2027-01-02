@@ -212,7 +212,7 @@ table.lines{border-collapse:collapse;width:100%;min-width:880px;table-layout:fix
 .fl.name{display:grid;grid-template-columns:92px 1fr 1fr}.f .fl>.in{min-width:0}
 .paper .box{background:var(--green);color:#fff;border-radius:6px;display:grid;place-items:center;padding:14px;align-self:center;text-align:center}
 .in1{padding:12px 0}.card .in1 .pad{padding:0 16px 10px}.card .in1 .figs{padding:4px 16px 12px}.card .in1 h3{font-size:12.5px;color:var(--slate)}.card .in1 .t th:first-child,.card .in1 .t td:first-child{padding-left:16px}
-.cheque{position:relative;width:202mm;height:92mm;page-break-after:always;font-size:13px;color:#000}.cheque>*{position:absolute}.cheque .d{right:9mm;top:8mm;letter-spacing:3.2mm}.cheque .ap{left:12mm;top:6mm;border:1px solid #000;border-width:1px 0;transform:rotate(-12deg);font-size:10px}.cheque .p{left:28mm;top:22mm}.cheque .w{left:34mm;top:31mm;width:125mm;line-height:8mm}.cheque .a{right:14mm;top:39mm}
+.cheque{position:relative;width:202mm;height:92mm;page-break-after:always;font-size:13px;color:#000;overflow:hidden}.cheque>*{position:absolute}.cheque .d{display:flex}.cheque .d i{flex:1;text-align:center;font-style:normal}.cheque .ap{border:1px solid #000;border-width:1px 0;transform:rotate(-12deg);font-size:10px;text-align:center}.cheque .w{line-height:8mm}
 .printing{display:none}
 
 /* home */

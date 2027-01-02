@@ -145,7 +145,7 @@ def hidden(b: Books, a: Access, s: dict, f: dict) -> bool:
             or (p == "expenses" and l.startswith("Odometer") and v.get("Calculate mileage using") != "Odometer reading") or (l == "Percentage" and p == "pricelists" and "percentage" not in (v.get("Item Rate") or ""))
             or (l == "Currency" and p == "pricelists" and "percentage" in (v.get("Item Rate") or "")) or (l == "Total Project Cost" and v.get("Billing Method") != "Fixed Cost for Project")
             or (l == "Rate Per Hour" and v.get("Billing Method") != "Based on Project Hours") or (l in ("Budget Type", "Total Budget Hours or Cost") and not v.get("Add budget for this project"))
-            or (l in ("Ends On",) and bool(v.get("Never Expires"))) or (l == "TDS amount" and not (v.get("Tax deducted?") or "").startswith("Yes")) or (p == "adjust" and l == "Reverse the input tax credit?" and v.get("Mode of adjustment") == "Value Adjustment")
+            or (l in ("Ends On",) and bool(v.get("Never Expires"))) or (l.startswith("Custom: ") and v.get("Repeat Every") != "Custom") or (l == "TDS amount" and not (v.get("Tax deducted?") or "").startswith("Yes")) or (p == "adjust" and l == "Reverse the input tax credit?" and v.get("Mode of adjustment") == "Value Adjustment")
             or (l.startswith("Track") and v.get("Type") == "Services") or (f.get("stock") and v.get("Type") == "Services"))
 
 
@@ -501,7 +501,7 @@ def load(b: Books, a: Access, s: dict, x, copy: bool):
             if any(f["l"] == name for f in fields_of(page)) and not copy:
                 v[name] = str(d["exp"])
     if page.startswith("rec") and page != "receipts" and not copy:
-        v.update({"Profile Name": d.get("profile") or "", "Repeat Every": d.get("freq") or "Month", "Start On": str(d.get("nextd") or x.date), "Start Date": str(d.get("nextd") or x.date)})
+        v.update({"Profile Name": d.get("profile") or "", "Repeat Every": "Custom" if str(d.get("freq") or "").startswith("Every ") else d.get("freq") or "Month", "Start On": str(d.get("nextd") or x.date), "Start Date": str(d.get("nextd") or x.date)})
     elif page.startswith("rec") and page != "receipts":
         v.update({"Start On": str(b.today), "Start Date": str(b.today)})
     f = s["x"]
@@ -1078,7 +1078,7 @@ def draw(b: Books, a: Access, s: dict) -> dict:
     rec = s.get("key") and record(b, page, s["key"])
     title = f"{'Edit' if rec else 'New'} {'Retail Invoice' if s.get('retail') else z['one']}" + (f" {getattr(rec, 'number', '') or getattr(rec, 'name', '')}" if rec else "")
     return {"title": title, "tabs": z.get("tabsForm") or [], "subtabs": [x["title"] for x in out[1:]] if tabbed else [], "sub": sub, "sections": out, "table": table(b, a, s), "totals": totals(b, a, s), "below": _below(b, a, s),
-            "buttons": buttons(a, s), "hint": s.pop("hint", ""), "said": s.pop("said", ""), "num": number_label(page), "date": date_label(page), "note": z.get("tableNote") or "", "paper": beside(b, a, s)}
+            "buttons": buttons(a, s), "hint": s.pop("hint", ""), "said": s.pop("said", ""), "num": number_label(page), "date": date_label(page), "note": spec("tableNotes").get(page, z.get("tableNote") or ""), "paper": beside(b, a, s)}
 
 
 def _party_fields(fields: list[dict], page: str) -> list[dict]:
